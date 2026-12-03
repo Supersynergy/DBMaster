@@ -1,120 +1,78 @@
 <p align="center">
-  <img src="assets/dbviewy.svg" alt="DBviewy database and search logo" width="128" height="128">
+  <img src="assets/dbviewy.svg" alt="DBMaster" width="118" height="118">
 </p>
 
-<h1 align="center">DBviewy</h1>
+<h1 align="center">DBMaster</h1>
 
-<p align="center"><strong>Open, search and edit tables on your desktop.</strong></p>
+<p align="center"><strong>Tabellen durchsuchen. Quellen verbinden. Treffer bis zur Originalzeile prüfen.</strong></p>
 
 <p align="center">
-  <a href="#try-it-with-six-orders">Quickstart</a> ·
-  <a href="https://github.com/Supersynergy/DBviewy/releases">Mac downloads</a> ·
-  <a href="#build-from-source">Build from source</a> ·
-  <a href="#workbook-safety">Workbook safety</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="LICENSE">MIT license</a>
+  <a href="https://github.com/Supersynergy/DBviewy/releases/tag/dbmaster-v0.22.2-build.20261203.135"><strong>macOS-Download</strong></a> ·
+  <a href="#in-einer-minute-starten">Schnellstart</a> ·
+  <a href="FEATURES.md">Funktionskatalog</a> ·
+  <a href="#dbmaster-oder-excel">Excel-Vergleich</a> ·
+  <a href="LICENSE">MIT-Lizenz</a>
 </p>
 
-DBviewy is a native fork of [Octa](https://github.com/thorstenfoltz/octa), based
-on Octa 0.22.1. Open an Excel workbook, CSV file, SQLite database or Parquet
-file and work with it in a tabbed grid. Run DuckDB SQL on open tables without
-moving them to another app.
+DBMaster ist eine native Desktop-App für Leute, die nicht erst eine Arbeitsmappe bauen wollen, um Daten zu verstehen. Öffne eine Datei, frage mehrere Tabellen mit SQL ab oder suche nach einem Lead über verschiedene Quellen hinweg. Ein Treffer zeigt **woher er kommt** und **warum er passt**.
 
-## Install on Apple Silicon
+> **English:** A local desktop data workbench for tabular files and databases. Built for cross-source lead lookup, source-row evidence, DuckDB SQL and spreadsheet-style editing. This release offers an Apple Silicon app and a source snapshot.
 
-Download the DBviewy arm64 ZIP and its checksum from the
-[DBviewy releases](https://github.com/Supersynergy/DBviewy/releases).
-The Mac preview is signed locally, not notarised. Follow the
-[macOS installation guide](pkg/README-macos.md) before opening it.
-The source is available for other platforms.
+## Was DBMaster besonders macht
 
-## Try it with six orders
-
-<img src="assets/dbviewy-quickstart.svg" alt="Illustrated orders sample. The two paid orders in West total 148.50, and the price of order DV-104 is 59.00." width="960">
-
-<!-- dbviewy-quickstart -->
-
-Open the [six-order CSV](samples/features/dbviewy-orders.csv). Double-click
-a cell in the **result** column, enter the formula and press **Enter**.
-Row numbers start below the header. The first result cell is `E1`.
-
-| Enter in | Formula | Expected number |
-| --- | --- | --- |
-| `E1` | `=SUMIFS(D1:D6,B1:B6,"West",C1:C6,"Paid")` | 148.50 |
-| `E2` | `=COUNTIFS(B1:B6,"West",C1:C6,"Paid")` | 2 |
-| `E3` | `=XLOOKUP("DV-104",A1:A6,D1:D6,-1)` | 59.00 |
-
-Choose **File → Save as…** and give the new file an `.xlsx` extension.
-The three results are saved as numbers. The original CSV stays unchanged.
-See the [formula guide](docs/usage/formulas.md) for range rules, fixed
-references and the German function names.
-
-You can get the same paid total from the original CSV without opening
-the desktop app. Run this from the repository root:
-
-```sh
-cargo run --release --locked --bin octa -- \
-  --sql samples/features/dbviewy-orders.csv -f json \
-  -q "SELECT CAST(SUM(amount) AS DOUBLE) AS paid_west FROM data WHERE region = 'West' AND status = 'Paid'"
-```
-
-<!-- /dbviewy-quickstart -->
-
-The query returns `[{"paid_west":148.5}]`. The quickstart is checked by
-[automated tests](tests/dbviewy_quickstart.rs); see the separate
-[50-workflow test catalog](tests/dbviewy_workflows/README.md) for local
-databases, file formats, formulas, SQL and CLI examples.
-
-## What DBviewy adds
-
-| Workflow | How it works |
+| Aufgabe | So hilft DBMaster |
 | --- | --- |
-| **Find rows while you type** | Press `Ctrl+F` to focus instant search. Use the options menu to switch between Filter and Highlight, or limit the search to a column. `Esc` clears the query. |
-| **Edit from the grid or ribbon** | Enter a cell address in the name box to jump there. Use the formula bar to edit the selected cell, or collapse the ribbon for more table space. |
-| **Work across sheets and tables** | Open workbooks from Finder on macOS. Choose an individual sheet or database table, or open all tables from a local SQLite or DuckDB database. Opening all tables loads them into memory. |
-| **Restore columns one at a time** | Reopen a folded column from its header without restoring the other folded columns. |
-| **Keep pictures with the data** | Store thumbnails in a portable SQLite catalogue and browse them without a separate image folder. |
-| **Ask with text or voice** | Smartchat uses the same draft as the assistant panel. DBviewy adds a SYC Free profile and optional local Parakeet dictation. |
+| **Leads in mehreren Dateien und Tabellen finden** | E-Mails und IDs exakt prüfen. Ähnliche Firmen- und Personennamen separat anzeigen, mit Quelle, Spalte und Treffergrund. |
+| **Treffer nachvollziehen statt blind zusammenführen** | Zur geprüften Originalzeile springen, zwei Belege vergleichen, Mehrdeutigkeiten erkennen und die Datei im Dateimanager anzeigen. |
+| **Große Tabellen ohne Komplettimport ansehen** | Geeignete Quellen seitenweise öffnen. Die Lead-Suche kann unterstützte lokale Dateien direkt durchsuchen, ohne sie als Tabs zu laden. |
+| **Tabellen verbinden und Regeln prüfen** | Mit DuckDB SQL, Joins, Beziehungsansicht, zusammengesetzten Schlüsseln und nachvollziehbaren Beziehungsformeln arbeiten. |
+| **Tabellen weiterbearbeiten** | Zellwerte und Formeln im Raster bearbeiten; Daten bereinigen, vergleichen, visualisieren und als separate Datei exportieren. |
 
-The grid, SQL, file readers, database and cloud connectors, charts, CLI and MCP
-server come from Octa. See the [upstream guide](https://thorstenfoltz.github.io/octa/)
-for their documentation. Upstream downloads install **Octa**, not DBviewy.
+## In einer Minute starten
 
-## Workbook safety
+1. Download: [DBMaster für macOS (Apple Silicon)](https://github.com/Supersynergy/DBviewy/releases/tag/dbmaster-v0.22.2-build.20261203.135) laden, ZIP entpacken und `DBMaster.app` öffnen. Dieser Build wurde auf macOS 15 (arm64) geprüft. Das Paket ist ad-hoc signiert, nicht notarisiert. [Gatekeeper kann die heruntergeladene App beim ersten Start blockieren](https://support.apple.com/de-de/102445). Für diesen Release gibt es keine geprüften Windows- oder Linux-Downloads.
+2. Datei öffnen: Probiere das [Bestellbeispiel mit sechs Zeilen](samples/features/dbviewy-orders.csv). Für Datenbanken oder Arbeitsmappen kannst du zuerst eine einzelne Tabelle bzw. ein Blatt auswählen.
+3. Lead-Suche öffnen: Auf der Startseite **Lead-Suche** wählen und unter **Quellen und Suchbereich → Dateien hinzufügen** die gewünschten Quellen angeben. E-Mail, ID, Firma oder Person eingeben und suchen. Für eine Liste von Eingaben auf **Lead-Stapelsuche** wechseln.
+4. Beleg prüfen: **Originalzeile** öffnet einen unterstützten Treffer schreibgeschützt. Unter **Trefferquelle** lässt sich auf eine Datei oder Tabelle eingrenzen und ihr Speicherort anzeigen.
 
-For supported cell-value edits to an existing `.xlsx` file, DBviewy patches
-the worksheet in the original workbook. Replace or clear text, numbers
-and booleans without removing the cell's style, or fill a blank in an
-existing row within the opened data. You can also correct existing dates,
-clock times and durations without changing their formats. Other sheets, formulas
-and filters stay in place. Excel may recalculate
-formulas after reopening; DBviewy does not recalculate the whole workbook.
+**Lead-Demo ohne eigene Daten:** Lade die fiktiven Dateien [Kontakte](https://raw.githubusercontent.com/Supersynergy/DBviewy/dbmaster-v0.22.2-build.20261203.135/samples/features/lead-demo-kontakte.csv) und [Import](https://raw.githubusercontent.com/Supersynergy/DBviewy/dbmaster-v0.22.2-build.20261203.135/samples/features/lead-demo-import.csv). Füge beide als Quellen hinzu. Die Suche nach `kontakt@example.invalid` zeigt zwei exakte Belege, je einen pro Datei. Mit `Musterfrima Nord` probierst du die Tippfehlersuche: Suche nach dem Vorschlag **Musterfirma Nord** und öffne dann **Originalzeile**.
 
-Clearing a cell is not secure redaction. Shared strings and cached
-formula results elsewhere in the file may retain the old value.
+<p align="center">
+  <img src="assets/dbviewy-quickstart.svg" alt="Illustration des Bestellbeispiels mit sechs Zeilen und den berechneten Ergebnissen" width="960">
+</p>
 
-Unsupported edits, such as changes to formula cells or the workbook structure,
-are refused by this save path. Use a separate export when you need a different
-table or file format. A filtered table export is not a copy of the full
-workbook.
+**Formelbeispiel:** Im Bestellbeispiel liefert `=SUMIFS(D1:D6,B1:B6,"West",C1:C6,"Paid")` den Wert **148,50**. Die dargestellte Syntax verwendet englische Funktionsnamen. Weitere Beispiele: [Formeln und deutsche Funktionsnamen](https://github.com/Supersynergy/DBviewy/blob/dbmaster-v0.22.2-build.20261203.135/docs/usage/formulas.md).
 
-## Build from source
+## DBMaster oder Excel?
 
-You need Git LFS for the bundled fonts and data, and Rust via
-[rustup](https://rustup.rs/). See Octa's
-[platform dependencies](https://thorstenfoltz.github.io/octa/getting-started/installation/)
-for macOS, Windows and Linux.
+| Wenn du … | DBMaster | Excel |
+| --- | --- | --- |
+| **eine sehr große Quelldatei direkt untersuchen** willst | Geeignete Dateien seitenweise im Raster öffnen oder direkt mit DuckDB abfragen. | Ein Arbeitsblatt fasst maximal **1.048.576 Zeilen**. Power Query und das Datenmodell sind getrennte Wege für größere Datenbestände. |
+| **mehrere Lead-Quellen mit Tippfehlern durchsuchen** willst | Ein Suchablauf für mehrere Dateien und Tabellen, mit exakter E-Mail-/ID-Evidenz, Namensvorschlägen und verifizierbaren Originalzeilen. | Power Query bietet Import und das Zusammenführen von Abfragen. Wähle Excel, wenn die Ergebnisse in einer Arbeitsmappe verarbeitet werden sollen. |
+| **SQL auf vorhandenen Dateien anwenden** willst | DuckDB SQL ist direkt verfügbar; bei unterstützten Quellen kann die Datei am Speicherort bleiben. | Power Query bietet wiederholbare Import- und Transformationsschritte. |
+| **eine Arbeitsmappe als fertiges Produkt** pflegen willst | Unterstützt ausgewählte Tabellenformeln und begrenzte, schonende Änderungen an bestehenden `.xlsx`-Dateien. | Die bessere Wahl für komplexe Arbeitsmappen, VBA, Office-Integration und gemeinsame Bearbeitung. |
+
+Quellen: [Excel-Grenzwerte](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits) · [Power Query und Laden ins Datenmodell](https://support.microsoft.com/en-us/excel/about-power-query-in-excel). Das ist ein Vergleich der Arbeitsabläufe, kein Geschwindigkeitsvergleich mit Excel.
+
+## Datei- und Funktionsumfang
+
+- Direkte Lead-Suche: CSV, TSV/TAB, DuckDB, SQLite, XLSX/XLSM, Parquet, JSONL/NDJSON. Das ist eine Teilmenge der Formate, die der Dateibrowser öffnen kann.
+- Weitere Formate im Editor: ältere Excel-Dateien, ODS, Arrow/Feather, Avro, ORC, GeoJSON und andere. Lesen, Bearbeiten, Export und Originalbelege haben je Format unterschiedliche Grenzen.
+- Auswertung und Automatisierung: Tabellenfilter, Diagramme, Pivot, Statistik, Schema- und Datenvergleich, DuckDB SQL, CLI und MCP. Der [Funktionskatalog](FEATURES.md) führt die Arbeitsabläufe mit Einstieg und Grenzen auf.
+- Privatsphäre: Lokale Dateisuche braucht keinen KI-Dienst. Optionale KI-, Cloud- oder Datenbankverbindungen können Daten an den konfigurierten Dienst übermitteln. Prüfe Datenquelle und Freigabe vor der Nutzung.
+- Excel-Sicherheit: Die schonende `.xlsx`-Speicherung ist auf unterstützte Zelländerungen begrenzt. Sie berechnet keine vollständigen Arbeitsmappen neu. Zum sicheren Entfernen sensibler Inhalte reicht das Löschen sichtbarer Zellen nicht aus.
+
+## Aus dem Quellcode starten
+
+Für den Quellbau brauchst du Rust, Git LFS und die [Systemabhängigkeiten des Octa-Unterbaus](https://thorstenfoltz.github.io/octa/getting-started/installation/).
 
 ```sh
-git clone https://github.com/Supersynergy/DBviewy.git
-cd DBviewy
+git clone --branch dbmaster-v0.22.2-build.20261203.135 https://github.com/Supersynergy/DBviewy.git DBMaster
+cd DBMaster
 git lfs pull
 cargo run --release --locked --bin octa
 ```
 
-To open a file directly, append `-- path/to/file.xlsx` to the last command.
-The binary is still named `octa` for compatibility.
+Der interne Binärname `octa` bleibt aus Kompatibilitätsgründen erhalten. DBMaster ist ein MIT-lizenzierter Fork von [Octa](https://github.com/thorstenfoltz/octa). Siehe [LICENSE](LICENSE), [NOTICE](NOTICE) und [Drittlizenzen](THIRD_PARTY_LICENSES.md). Die Adresse des bestehenden GitHub-Forks bleibt für alte Links unverändert.
 
-For changes in this fork, see the [changelog](CHANGELOG.md). For the original
-project and contributors, see [Octa on GitHub](https://github.com/thorstenfoltz/octa)
-and the [notices](NOTICE).
+Tipp für macOS: Im Finder kannst du eine unterstützte Datei über **Öffnen mit → DBMaster** öffnen. Das Standardprogramm bleibt eine Einstellung deines Mac-Accounts.
