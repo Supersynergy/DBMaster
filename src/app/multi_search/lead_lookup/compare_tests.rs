@@ -116,7 +116,7 @@ fn render(
                     ui.push_id(id, |ui| comp.pick_button(ui, id));
                 }
             }
-            comp.render(&ctx, &view, hits, None, false, false);
+            comp.render(&ctx, &view, hits, None, false, false, false);
         },
     );
     output.textures_delta.clear();

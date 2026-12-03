@@ -1373,7 +1373,7 @@ mod tests {
         let aliases = BTreeMap::from([(
             physical.clone(),
             (
-                super::super::NativeKind::Delimited { tsv: true },
+                super::super::NativeKind::Delimited { tsv: true, codec: None },
                 [alias.clone()].into(),
             ),
         )]);

@@ -51,6 +51,7 @@ mod original_view;
 mod parquet_origin;
 mod parquet_source;
 mod presets;
+mod result_kinds;
 mod result_sources;
 mod review;
 mod rules;
@@ -802,13 +803,13 @@ enum NativeKind {
     Xlsx,
     Parquet,
     Jsonl,
-    Delimited { tsv: bool },
+    Delimited { tsv: bool, codec: Option<octa::formats::compression::Codec> },
     ConflictingFormat,
 }
 
 const DIRECT_SOURCE_EXTENSIONS: &[&str] = &[
     "csv", "tsv", "tab", "duckdb", "ddb", "sqlite", "sqlite3", "db", "xlsx", "xlsm", "parquet", "pq", "parq",
-    "jsonl", "ndjson",
+    "jsonl", "ndjson", "gz", "zst",
 ];
 
 impl NativeKind {
@@ -838,11 +839,14 @@ impl NativeKind {
     }
 
     fn delimited(path: &Path) -> Option<Self> {
-        let ext = path.extension()?;
+        use octa::formats::compression;
+        let codec = compression::detect_codec(path);
+        let inner = codec.and_then(|_| compression::inner_file_name(path));
+        let ext = inner.as_deref().map(Path::new).unwrap_or(path).extension()?;
         if ext.eq_ignore_ascii_case("csv") {
-            Some(Self::Delimited { tsv: false })
+            Some(Self::Delimited { tsv: false, codec })
         } else if ext.eq_ignore_ascii_case("tsv") || ext.eq_ignore_ascii_case("tab") {
-            Some(Self::Delimited { tsv: true })
+            Some(Self::Delimited { tsv: true, codec })
         } else {
             None
         }
@@ -875,10 +879,10 @@ impl NativeKind {
     }
 
     fn capture(self, path: &Path) -> Result<NativeBinding> {
-        self.capture_pinned(path, None)
+        self.capture_pinned(path, None, &Control::default())
     }
 
-    fn capture_pinned(self, path: &Path, pinned: Option<&Path>) -> Result<NativeBinding> {
+    fn capture_pinned(self, path: &Path, pinned: Option<&Path>, control: &Control) -> Result<NativeBinding> {
         match self {
             Self::DuckDb => DuckBinding::capture(path, pinned).map(NativeBinding::DuckDb),
             Self::Sqlite => {
@@ -887,8 +891,8 @@ impl NativeKind {
             Self::Xlsx => xlsx::Binding::capture(path).map(NativeBinding::Xlsx),
             Self::Parquet => parquet_source::Binding::capture(path).map(NativeBinding::Parquet),
             Self::Jsonl => jsonl::Binding::capture(path, pinned).map(NativeBinding::Jsonl),
-            Self::Delimited { tsv } => {
-                delimited::Binding::detect(path, tsv, pinned).map(NativeBinding::Delimited)
+            Self::Delimited { tsv, codec } => {
+                delimited::Binding::detect_codec(path, tsv, pinned, codec, control).map(NativeBinding::Delimited)
             }
             Self::ConflictingFormat => Err(ExplicitFormatConflict.into()),
         }
@@ -1019,8 +1023,15 @@ impl NativeInputs {
     }
 
     fn split(self) -> NativeSplit {
+        self.split_controlled(&Control::default())
+    }
+
+    fn split_controlled(self, control: &Control) -> NativeSplit {
         let mut sources = NativeSplit::default();
         for asked in self.paths {
+            if control.stopped() {
+                break;
+            }
             let aliases = self.native_aliases.get(&asked);
             let Some(kind) = aliases
                 .map(|(kind, _)| *kind)
@@ -1038,12 +1049,12 @@ impl NativeInputs {
                 &asked
             };
             let pinned = aliases.map(|_| asked.as_path());
-            let binding = kind.capture_pinned(primary, pinned).and_then(|source| {
+            let binding = kind.capture_pinned(primary, pinned, control).and_then(|source| {
                 let mut covered = Vec::new();
                 if let Some((_, aliases)) = aliases {
                     anyhow::ensure!(source.canonical() == asked, "Native source path changed.");
                     for alias in aliases.iter().filter(|alias| *alias != primary) {
-                        let other = kind.capture_pinned(alias, pinned)?;
+                        let other = kind.capture_pinned(alias, pinned, control)?;
                         anyhow::ensure!(other.canonical() == asked, "Native source path changed.");
                         covered.push(other);
                     }
@@ -1187,6 +1198,39 @@ fn normalized(expr: &str) -> String {
     normalized_folded(&format!("lower(strip_accents({expr}))"))
 }
 
+/// Only person fields interpret a single comma between two name parts.
+/// Keep the original value untouched for display, grouping and provenance.
+fn normalized_person_folded(expr: &str) -> String {
+    const PART: &str = r"[\p{L}\p{M}]+(?:[-''’\p{Zs}]+[\p{L}\p{M}]+)*";
+    const SPACE: &str = "[[:space:]]";
+    let segment = |i| format!("regexp_replace(split_part({expr}, ',', {i}), '^{SPACE}+|{SPACE}+$', '', 'g')");
+    let given = segment(2);
+    let family = segment(1);
+    let ordered = format!(
+        "CASE WHEN contains({expr}, ',') THEN
+             CASE WHEN regexp_full_match({expr}, '^{SPACE}*{PART}{SPACE}*,{SPACE}*{PART}{SPACE}*$')
+                       AND {given} NOT IN ('jr', 'sr', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x')
+                  THEN concat({given}, ' ', {family})
+                  ELSE {expr} END ELSE {expr} END"
+    );
+    normalized_folded(&format!("({ordered})"))
+}
+
+fn normalized_person(expr: &str) -> String {
+    normalized_person_folded(&format!("lower(strip_accents({expr}))"))
+}
+
+/// Short alphabetic names accept only one adjacent swap. A general
+/// edit budget of one would admit too many unrelated three-letter names.
+fn short_name_swaps(needle: &str) -> String {
+    format!(
+        "CASE WHEN regexp_full_match({needle}, '[a-z]{{3}}') THEN [
+            concat(substr({needle}, 2, 1), left({needle}, 1), right({needle}, 1)),
+            concat(left({needle}, 1), right({needle}, 1), substr({needle}, 2, 1))
+         ] ELSE []::VARCHAR[] END"
+    )
+}
+
 #[cfg(test)]
 fn column_sql(source: &str, name: &str, role: Role, phase: Phase) -> String {
     column_sql_with_origin(source, name, role, phase, None, false, Scan::Lookup)
@@ -1316,8 +1360,9 @@ fn column_sql_with_company_aliases(
             } else {
                 String::new()
             };
-            let norm = normalized(&shown);
-            let needle = normalized("$1");
+            let normalize = if role == Role::Person { normalized_person } else { normalized };
+            let norm = normalize(&shown);
+            let needle = normalize("$1");
             // A whole word in a normalized exact name must already be
             // present in the case- and accent-folded text. Testing the
             // longest word first avoids running the regex over every row.
@@ -1364,8 +1409,11 @@ fn column_sql_with_company_aliases(
             // An alphanumeric block that survives name normalization also
             // exists before punctuation is folded. A block with a space is
             // retained conservatively. Most rows avoid regex and distance.
-            let norm = normalized_folded("folded");
-            let needle = normalized("$1");
+            let (norm, needle) = if role == Role::Person {
+                (normalized_person_folded("folded"), normalized_person("$1"))
+            } else {
+                (normalized_folded("folded"), normalized("$1"))
+            };
             // Only a confirmed company group adds these fragments. Test the
             // longest word of each registered spelling before normalizing the
             // row, and evaluate both kinds of evidence in one column scan.
@@ -1494,9 +1542,10 @@ fn column_sql_with_company_aliases(
             } else {
                 (witnesses, final_source, "")
             };
+            let swaps = short_name_swaps("needle");
             format!(
                 "WITH q AS (SELECT {needle} AS needle{q_alias}),
-                 limits AS (SELECT needle, length(needle) AS n{keys}{tokens},
+                 limits AS (SELECT needle, length(needle) AS n{keys}{tokens}, {swaps} AS short_swaps,
                     CASE WHEN n < 4 THEN 0 WHEN n < 8 THEN 1 WHEN n < 15 THEN 2 ELSE 3 END AS max_edits
                     FROM q),
                  widths AS (SELECT *, (n - max_edits) // (max_edits + 1) AS block FROM limits),
@@ -1506,15 +1555,18 @@ fn column_sql_with_company_aliases(
                         substr(needle, 3 * block + 4, block) AS s3 FROM widths),
                  words AS ({words}),
                  candidates AS (
-                    SELECT original, source_locator, needle, n, max_edits, s0, s1, s2, s3{keys}{mask},
+                    SELECT original, source_locator, needle, n, max_edits, s0, s1, s2, s3, short_swaps{keys}{mask},
                         CASE WHEN (contains(s0, ' ') OR contains(folded, s0))
                                OR (max_edits >= 1 AND (contains(s1, ' ') OR contains(folded, s1)))
                                OR (max_edits >= 2 AND (contains(s2, ' ') OR contains(folded, s2)))
+                               OR (n = 3 AND (contains(folded, short_swaps[1]) OR contains(folded, short_swaps[2])))
                                OR (max_edits >= 3 AND (contains(s3, ' ') OR contains(folded, s3))){gate}
                         THEN {norm} END AS norm
                     FROM words, params WHERE n >= 1),
                  distances AS (SELECT original, source_locator, n, max_edits{mask},
+                    list_contains(short_swaps, norm) AS short_swap,
                     CASE WHEN norm = needle THEN 0{alternate}
+                         WHEN short_swap THEN 1
                          WHEN max_edits > 0 AND abs(length(norm) - n) <= max_edits
                            AND (contains(norm, s0)
                                 OR (max_edits >= 1 AND contains(norm, s1))
@@ -1524,7 +1576,7 @@ fn column_sql_with_company_aliases(
                     FROM candidates),
                  scores AS (SELECT original, source_locator, distance,
                         {score} AS quality{mask}{marker}
-                    FROM distances WHERE distance <= max_edits{include}){witnesses}
+                    FROM distances WHERE distance <= max_edits OR short_swap{include}){witnesses}
                  SELECT left(hit.raw, 256), hit.distance, hit.quality, hit.locator, {scored_digest}{unpacked}{select}
                  FROM (SELECT unnest(arg_min(
                     struct_pack(raw := original, distance := distance, quality := quality, locator := source_locator{packed}{pack}),
@@ -1758,12 +1810,12 @@ fn search_file(
                 && stamp.check(path).is_ok()
         });
     let mut memo = repeat.and_then(|(shared, stamp)| {
-        let sql = format!("SELECT {}", normalized("$1"));
+        let sql = format!("SELECT CAST(to_json([{}, {}]) AS VARCHAR)", normalized("$1"), normalized_person("$1"));
         // Use the very same normaliser as the DuckDB scan (not a Rust
         // approximation). Different spellings can share a fuzzy scan only
         // when they have exactly the same SQL needle.
         let needle: String = conn.query_row(&sql, [query.text], |r| r.get(0)).ok()?;
-        (!needle.is_empty()).then_some(NativeMemo {
+        (needle != r#"["",""]"#).then_some(NativeMemo {
             shared,
             stamp,
             needle,
@@ -2313,7 +2365,7 @@ fn run_scoped(
     for stage in query.coverage_stages() {
         inputs.plan_coverage(&control.coverage, stage);
     }
-    let NativeSplit { duckdb: paths, pinned_duckdb, projected: projected_files } = inputs.split();
+    let NativeSplit { duckdb: paths, pinned_duckdb, projected: projected_files } = inputs.split_controlled(control);
     let projected_matcher = (!projected_files.is_empty())
         .then(loaded::ProjectedSearch::new)
         .transpose();
@@ -2927,6 +2979,7 @@ struct BatchReturn {
     query: String,
     scope: FieldScope,
     filter: ResultFilter,
+    result_kind: result_kinds::Filter,
     order: presets::Order,
     coverage: Option<Arc<coverage::Ledger>>,
     coverage_targets: Vec<loaded::Target>,
@@ -2968,6 +3021,7 @@ pub(super) struct LeadLookup {
     submitted_sources: BTreeSet<SourceKey>,
     filter: ResultFilter,
     group: Option<groups::SharedKey>,
+    result_kind: result_kinds::Filter,
     result_source: result_sources::Filter,
     snapshot: Snapshot,
     coverage: Option<Arc<coverage::Ledger>>,
@@ -3079,6 +3133,7 @@ impl LeadLookup {
             query: std::mem::replace(query, term.clone()),
             scope: std::mem::replace(&mut self.scope, next_scope),
             filter: std::mem::replace(&mut self.filter, ResultFilter::All),
+            result_kind: std::mem::take(&mut self.result_kind),
             order: std::mem::replace(&mut self.order, presets::Order::Rank),
             coverage: self.coverage.take(),
             coverage_targets: std::mem::take(&mut self.coverage_targets),
@@ -3133,6 +3188,7 @@ impl LeadLookup {
             *query = saved.query;
             self.scope = saved.scope;
             self.filter = saved.filter;
+            self.result_kind = saved.result_kind;
             self.order = saved.order;
             self.coverage = saved.coverage;
             self.coverage_targets = saved.coverage_targets;
@@ -3195,6 +3251,7 @@ impl LeadLookup {
         self.filter = search.filter;
         self.order = search.order;
         self.group = None;
+        self.result_kind = result_kinds::Filter::default();
         self.result_source = result_sources::Filter::default();
         self.import_scope = None;
         self.preset_scope = Some((template.name, search.scope));
@@ -3255,6 +3312,7 @@ impl LeadLookup {
         self.cancel();
         self.snapshot = Snapshot::default();
         self.group = None;
+        self.result_kind = result_kinds::Filter::default();
         self.result_source = result_sources::Filter::default();
         self.failure = None;
         self.origin_error = None;
@@ -3468,7 +3526,7 @@ impl LeadLookup {
                     }
                 };
                 publish(&lanes, None);
-                let NativeSplit { duckdb: paths, pinned_duckdb, projected: projected_files } = paths.split();
+                let NativeSplit { duckdb: paths, pinned_duckdb, projected: projected_files } = paths.split_controlled(&worker_control);
                 let projected_matcher = (!projected_files.is_empty()).then(loaded::ProjectedSearch::new).transpose();
                 for (path, binding) in &projected_files {
                     if worker_control.stopped() {
@@ -4184,7 +4242,7 @@ impl OctaApp {
         if choose_direct
             && let Some(paths) = rfd::FileDialog::new()
                 .add_filter(
-                    "CSV / TSV / DuckDB / SQLite / Excel / Parquet / JSONL / NDJSON",
+                    "CSV / TSV / CSV and TSV (gzip or zstd) / DuckDB / SQLite / Excel / Parquet / JSONL",
                     DIRECT_SOURCE_EXTENSIONS,
                 )
                 .pick_files()
@@ -4800,22 +4858,23 @@ impl OctaApp {
             ui, &lead.snapshot.hits, lead.rx.is_none(),
             has_sources && lead.snapshot.finished && !stale,
         );
-        if source_filter.changed {
+        let kind_changed = lead.result_kind.show(ui, &lead.snapshot.hits, lead.rx.is_none(), de);
+        if source_filter.changed || kind_changed {
             lead.compare.invalidate();
             lead.review.reset_consent();
         }
-        // Group all evidence first. A view filter cannot erase conflicts found
-        // in another source or promote a hidden reason to a visible rank.
-        let mut visible = grouped.ordered(
+        // Keep conflicts from all sources, but sort each visible row by its
+        // visible evidence, never by a hidden exact cell.
+        let visible = grouped.ordered_where(
             &lead.snapshot.hits,
             lead.filter,
             lead.group.as_ref(),
             lead.order,
+            |hit| lead.result_kind.matches(hit) && lead.result_source.matches(hit),
         );
-        let source_note = lead.result_source.active()
+        let source_note = (lead.result_source.active() || lead.result_kind.active())
             .then(|| octa::i18n::t("lead_result_source.single_note"));
         if let Some(note) = &source_note {
-            lead.result_source.retain(&mut visible);
             ui.small(note);
         }
         if lead.rx.is_some() {
@@ -4937,6 +4996,7 @@ impl OctaApp {
             program,
             rule_only,
             de,
+            lead.result_kind.active() || lead.result_source.active() || lead.filter != ResultFilter::All,
         );
         if let Some(ReviewChoice::Default(privacy)) =
             lead.review.render(ui, review_ready, None, source_note.as_deref())

@@ -200,6 +200,7 @@ impl Compare {
         rules: Option<&rules::Program<'_>>,
         rule_only: bool,
         de: bool,
+        filtered_results: bool,
     ) {
         if !self.open {
             return;
@@ -218,6 +219,13 @@ impl Compare {
             .max_width(width)
             .show(ctx, |ui| {
                 ui.label(t("lead_compare.decision_hint"));
+                if filtered_results {
+                    ui.small(label(
+                        de,
+                        "Der Vergleich zeigt alle Belege der gewählten Zeilen, auch ausgeblendete.",
+                        "The comparison shows all evidence for the selected rows, including hidden results.",
+                    ));
+                }
                 control_row(ui, |ui| {
                     let allowed = first.is_some() && second.is_some();
                     for choice in Choice::ALL {

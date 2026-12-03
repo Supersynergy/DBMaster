@@ -284,16 +284,32 @@ impl View {
         selected: Option<&SharedKey>,
         order: super::presets::Order,
     ) -> Vec<(&'v Row, Vec<&'h Hit>)> {
-        let mut rows = self.visible(hits, filter, selected);
+        self.ordered_where(hits, filter, selected, order, |_| true)
+    }
+
+    pub(super) fn ordered_where<'v, 'h>(
+        &'v self, hits: &'h [Hit], filter: ResultFilter,
+        selected: Option<&SharedKey>, order: super::presets::Order,
+        include: impl Fn(&Hit) -> bool,
+    ) -> Vec<(&'v Row, Vec<&'h Hit>)> {
+        let mut rows = self.visible_where(hits, filter, selected, include);
         order.sort(&mut rows);
         rows
     }
 
+    #[cfg(test)]
     pub(super) fn visible<'v, 'h>(
+        &'v self, hits: &'h [Hit], filter: ResultFilter, selected: Option<&SharedKey>,
+    ) -> Vec<(&'v Row, Vec<&'h Hit>)> {
+        self.visible_where(hits, filter, selected, |_| true)
+    }
+
+    fn visible_where<'v, 'h>(
         &'v self,
         hits: &'h [Hit],
         filter: ResultFilter,
         selected: Option<&SharedKey>,
+        include: impl Fn(&Hit) -> bool,
     ) -> Vec<(&'v Row, Vec<&'h Hit>)> {
         // With a filter, the first visible evidence determines a row's
         // position, rather than a hidden exact cell moving its fuzzy proof up.
@@ -310,7 +326,7 @@ impl View {
                     .indices
                     .iter()
                     .copied()
-                    .filter(|i| filter.matches(&hits[*i]))
+                    .filter(|i| filter.matches(&hits[*i]) && include(&hits[*i]))
                     .collect();
                 let first = *indices.first()?;
                 Some((first, row, indices.into_iter().map(|i| &hits[i]).collect()))

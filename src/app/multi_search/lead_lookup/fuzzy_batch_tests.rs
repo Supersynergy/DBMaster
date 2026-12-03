@@ -84,13 +84,16 @@ fn exhaustive(conn: &Connection, values: &[Value], queries: &[String]) -> Vec<(u
         "WITH q AS (SELECT {} AS needle),
          cells AS (SELECT value, slot, {} AS norm FROM {LOADED} WHERE length(value) <= 512),
          d AS (SELECT value, slot, length(needle) AS n,
-                      damerau_levenshtein(norm, needle) AS distance
+                      damerau_levenshtein(norm, needle) AS distance,
+                      regexp_full_match(needle, '[a-z]{{3}}') AND regexp_full_match(norm, '[a-z]{{3}}')
+                        AND list_sort(string_split(norm, '')) = list_sort(string_split(needle, '')) AS same_letters
                FROM cells, q)
          SELECT left(value, 256), slot, distance::UINTEGER,
                 round(10000.0 * (n - distance) / n)::UINTEGER AS quality
          FROM d
          WHERE distance <= CASE WHEN n <= 3 THEN 0 WHEN n <= 7 THEN 1
                                 WHEN n <= 14 THEN 2 ELSE 3 END
+            OR (distance = 1 AND same_letters)
          ORDER BY quality DESC, distance, value, slot LIMIT 2",
         normalized("$1::VARCHAR"),
         normalized("value"),
@@ -127,7 +130,7 @@ fn sparse_fuzzy_matches_independent_full_distance_oracle() {
     let conn = Connection::open_in_memory().unwrap();
     for (queries, samples) in [
         (
-            &["a", "Ωβ", "三二一", "b café", "éö-x-y", "a bc", "a b c d"][..],
+            &["a", "Ωβ", "三二一", "b café", "éö-x-y", "a bc", "a b c d", "ska", "asa", "a3b"][..],
             &[
                 "a",
                 "A",
@@ -150,6 +153,7 @@ fn sparse_fuzzy_matches_independent_full_distance_oracle() {
                 "a b c e",
                 "a b e d",
                 "a b e f",
+                "ask", "ksa", "sak", "sky", "skaq", "sk", "säa", "aas", "a3b", "ab3",
             ][..],
         ),
         (

@@ -175,7 +175,7 @@ fn delimited_tab(tab: &TabState) -> Option<(&std::path::Path, &std::path::Path, 
         return None;
     }
     let path = std::path::Path::new(tab.table.source_path.as_deref()?);
-    let super::NativeKind::Delimited { tsv } = super::NativeKind::delimited(path)? else {
+    let super::NativeKind::Delimited { tsv, codec: None } = super::NativeKind::delimited(path)? else {
         return None;
     };
     let (opened_as, pinned, _) = tab.lead_file_binding.as_ref()?;

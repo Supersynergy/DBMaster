@@ -757,7 +757,17 @@ workbook's search to its open tabs. Older Excel formats use loaded rows.
 
 For an eligible local CSV or TSV, DBMaster can read beyond the loaded
 page without loading the file into a tab. The file must have matching
-headers and a consistent record width. Eligible local Parquet files
+headers and a consistent record width. CSV, TSV and TAB accept UTF-8 or
+UTF-16 (little- or big-endian with a byte-order mark). This also works
+when opening a file in a table tab or loading it with regular `--sql`
+file import. UTF-16 tabs load more rows by replaying the input rather
+than seeking UTF-8 offsets. Saving to an existing marked UTF-16
+destination preserves its byte order; a new CSV or TSV uses UTF-8.
+You can also add those files compressed with gzip or Zstandard. DBMaster streams them
+without extracting them to disk. The decompressed-size limit in
+**Settings → Performance** applies. Opening an original row may take
+longer near the end of a compressed or UTF-16 file because the stream
+is read again. Eligible local Parquet files
 can also be searched across all row groups. DBMaster decodes the identity
 and rule columns, not the whole table. It preserves text IDs and exact
 integers, including unsigned 64-bit IDs. A relevant unsupported cell
@@ -765,7 +775,13 @@ type or an invalid read makes coverage incomplete. Files with pending
 local edits search their loaded rows instead. **Search coverage** flags
 partial tables and sources that change while the search is running.
 
-Enter an email, record ID, company, or person name. Open **Detailed search**
+Enter an email, record ID, company, or person name. Person fields can match
+`Schmidt, Anna` with `Anna Schmidt` in single and batch searches, including
+when a name contains a typo. The result retains the spelling in the source.
+This is name evidence, not proof of identity. Company names, emails and IDs
+do not use this name-order rule.
+
+Open **Detailed search**
 to combine name, company and city. You can leave the main input blank in this
 mode. Every supplied criterion must match the same row before ranking:
 names and companies allow a few edits; city uses normalized equality.
@@ -780,9 +796,19 @@ IDs preserve case and leading zeros. A long technical identifier with an
 exact ID match still checks for the same normalized name, but skips
 fuzzy name scoring. Names can otherwise match accents, punctuation and a
 small number of character edits, including adjacent transpositions.
+For very short names, DBMaster only suggests a swap of two neighbouring
+letters in a three-letter A–Z name. For example, `SKA` can suggest `SAK`,
+but not `SKY` or `SK`. This also applies to batch searches and name criteria.
 Each result says why it matched and names the file, schema, table and column.
 The list shows up to 60 results. **Exact** and **Similar** filter the
-results. **Original row** selects the verified row, including a DuckDB row
+results. With **Evidence kind**, narrow the displayed results to emails,
+IDs, companies, people, cities or email domains. You can combine that
+choice with **Result source** without running the search again. The
+single-search review table uses the visible evidence, but conflicts
+with hidden evidence still count. The separate candidate comparison
+shows all evidence for its two selected rows. In a batch, the kind filter only affects
+the evidence for the selected input; its status and batch export stay the same.
+**Original row** selects the verified row, including a DuckDB row
 outside the currently loaded page. DuckDB opens a read-only page at that row.
 In a loaded tab, reordering is fine; changed or indistinguishable duplicate
 rows are not selected. Existing filters stay in place. If a row is hidden

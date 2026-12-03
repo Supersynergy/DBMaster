@@ -186,6 +186,7 @@ pub(crate) struct TabState {
     /// Escape convention for quoted fields in the raw CSV/TSV view.
     pub(crate) raw_csv_escape: RawCsvEscape,
     pub(crate) bg_row_buffer: Option<Arc<Mutex<Vec<Vec<data::CellValue>>>>>,
+    pub(crate) bg_csv_error: Option<Arc<Mutex<Option<String>>>>,
     pub(crate) bg_loading_done: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) bg_can_load_more: bool,
     pub(crate) bg_file_exhausted: Arc<std::sync::atomic::AtomicBool>,

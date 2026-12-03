@@ -4,16 +4,20 @@ use crate::formats::FormatReader;
 use anyhow::Result;
 use std::{
     fs::File,
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
 };
 
 #[path = "delimited_prefix.rs"]
 mod delimited_prefix;
 
+#[path = "delimited_text.rs"]
+mod delimited_text;
+use delimited_text::{TextEncoding, Utf16Reader};
+
 pub(super) fn declared_separator(path: &Path) -> Option<u8> {
-    let mut file = File::open(path).ok()?;
-    delimited_prefix::read_prefix(&mut file).ok()?.map(|(delimiter, _)| delimiter)
+    let mut input = csv_input(path).ok()?;
+    delimited_prefix::read_prefix(&mut input).ok()?.map(|(delimiter, _)| delimiter)
 }
 
 pub struct CsvReader;
@@ -287,14 +291,47 @@ pub struct RepairPlan {
 
 // The CSV parser uses logical offsets from the header. Chunk retries must
 // translate SEEK_SET back to the physical file even after skipping metadata.
+type Utf16File = Utf16Reader<File, fn() -> bool>;
+
+enum CsvInput {
+    Raw(File),
+    Utf16(Box<Utf16File>),
+}
+
+impl Read for CsvInput {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Raw(file) => file.read(buf),
+            Self::Utf16(text) => text.read(buf),
+        }
+    }
+}
+
+fn csv_input(path: &Path) -> io::Result<CsvInput> {
+    let mut file = File::open(path)?;
+    let encoding = TextEncoding::probe(&mut file)?;
+    file.rewind()?;
+    if encoding == TextEncoding::Utf8 {
+        Ok(CsvInput::Raw(file))
+    } else {
+        Ok(CsvInput::Utf16(Box::new(Utf16Reader::new(file, encoding, (|| false) as fn() -> bool)?)))
+    }
+}
+
 struct CsvBody {
-    file: File,
+    input: CsvInput,
     offset: u64,
+}
+
+impl CsvBody {
+    fn seekable(&self) -> bool {
+        matches!(self.input, CsvInput::Raw(_))
+    }
 }
 
 impl Read for CsvBody {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.file.read(buf)
+        self.input.read(buf)
     }
 }
 
@@ -306,22 +343,32 @@ impl Seek for CsvBody {
             SeekFrom::Start(n) => SeekFrom::Start(start(n)?),
             from => from,
         };
-        self.file.seek(physical)?.checked_sub(self.offset)
+        let CsvInput::Raw(file) = &mut self.input else {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "Decoded CSV positions are not physical file offsets"));
+        };
+        file.seek(physical)?.checked_sub(self.offset)
             .ok_or_else(|| io::Error::other("CSV seek before the header"))
     }
 }
 
 fn streaming_reader(path: &Path, delimiter: u8) -> Result<csv::Reader<CsvBody>> {
-    let mut file = File::open(path)?;
-    let offset = if let Some((declared, bytes)) = delimited_prefix::read_prefix(&mut file)? {
+    let mut input = csv_input(path)?;
+    let offset = if let Some((declared, bytes)) = delimited_prefix::read_prefix(&mut input)? {
         anyhow::ensure!(declared == delimiter, "Declared delimiter differs from the selected delimiter.");
         bytes
     } else {
         0
     };
-    file.seek(SeekFrom::Start(offset))?;
+    match &mut input {
+        CsvInput::Raw(file) => { file.seek(SeekFrom::Start(offset))?; }
+        CsvInput::Utf16(_) => {
+            input = csv_input(path)?;
+            let mut prefix = [0; 10];
+            input.read_exact(&mut prefix[..offset as usize])?;
+        }
+    }
     Ok(csv::ReaderBuilder::new().delimiter(delimiter).has_headers(true)
-        .flexible(true).from_reader(CsvBody { file, offset }))
+        .flexible(true).from_reader(CsvBody { input, offset }))
 }
 
 fn read_delimited(path: &Path, delimiter: u8, format_name: &str) -> Result<DataTable> {
@@ -347,7 +394,8 @@ pub fn read_delimited_opts(
     format_name: &str,
     opts: &ReadOptions,
 ) -> Result<DataTable> {
-    let mut raw = std::fs::read(path)?;
+    let mut raw = Vec::new();
+    csv_input(path)?.read_to_end(&mut raw)?;
     let declared = delimited_prefix::split_prefix(&raw);
     if let Some((_, offset)) = declared {
         raw.drain(..offset as usize);
@@ -698,10 +746,8 @@ fn ragged_issue(expected: usize, lines: &[u64]) -> String {
 
 /// Read up to `max` bytes from the start of a file (best effort).
 fn read_prefix(path: &Path, max: usize) -> Option<Vec<u8>> {
-    use std::io::Read;
-    let f = std::fs::File::open(path).ok()?;
     let mut buf = Vec::new();
-    f.take(max as u64).read_to_end(&mut buf).ok()?;
+    csv_input(path).ok()?.take(max as u64).read_to_end(&mut buf).ok()?;
     Some(buf)
 }
 
@@ -773,11 +819,12 @@ pub fn load_csv_rows_chunk(
     let mut rdr = streaming_reader(path, delimiter)?;
 
     let mut record = csv::StringRecord::new();
+    let seekable = rdr.get_ref().seekable();
     let resume_at = resume
         .lock()
         .ok()
         .and_then(|r| r.clone())
-        .filter(|(records, _)| skip_rows > 0 && *records == skip_rows);
+        .filter(|(records, _)| seekable && skip_rows > 0 && *records == skip_rows);
     if let Some((_, position)) = resume_at {
         rdr.seek(position)?;
     } else {
@@ -824,7 +871,7 @@ pub fn load_csv_rows_chunk(
     }
 
     if let Ok(mut r) = resume.lock() {
-        *r = Some((skip_rows + loaded, rdr.position().clone()));
+        *r = seekable.then(|| (skip_rows + loaded, rdr.position().clone()));
     }
     if loaded < max_rows {
         exhausted.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -869,11 +916,72 @@ pub fn write_delimited_with(
     )
 }
 
+// Keep the existing destination's encoding when rewriting it. A new
+// destination still uses the configured UTF-8 output and optional BOM.
+enum CsvOutput {
+    Utf8(File),
+    Utf16 { file: File, little_endian: bool, pending: Vec<u8> },
+}
+
+impl CsvOutput {
+    fn open(path: &Path, original: &Path) -> io::Result<(Self, bool)> {
+        let encoding = match File::open(original) {
+            Ok(mut file) => TextEncoding::probe(&mut file)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => TextEncoding::Utf8,
+            Err(error) => return Err(error),
+        };
+        let mut file = File::create(path)?;
+        if encoding == TextEncoding::Utf8 {
+            return Ok((Self::Utf8(file), false));
+        }
+        let little_endian = encoding == TextEncoding::Utf16Le;
+        file.write_all(if little_endian { &[0xff, 0xfe] } else { &[0xfe, 0xff] })?;
+        Ok((Self::Utf16 { file, little_endian, pending: Vec::new() }, true))
+    }
+}
+
+impl Write for CsvOutput {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let Self::Utf16 { file, little_endian, pending } = self else {
+            let Self::Utf8(file) = self else { unreachable!() };
+            return file.write(bytes);
+        };
+        if bytes.is_empty() { return Ok(0); }
+        let n = bytes.len().min(8192);
+        let mut input = std::mem::take(pending);
+        input.extend_from_slice(&bytes[..n]);
+        let valid = match std::str::from_utf8(&input) {
+            Ok(_) => input.len(),
+            Err(error) if error.error_len().is_none() => error.valid_up_to(),
+            Err(error) => return Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        };
+        let text = std::str::from_utf8(&input[..valid])
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let mut encoded = Vec::with_capacity(text.len() * 2);
+        for unit in text.encode_utf16() {
+            encoded.extend_from_slice(&if *little_endian { unit.to_le_bytes() } else { unit.to_be_bytes() });
+        }
+        file.write_all(&encoded)?;
+        input.drain(..valid);
+        *pending = input;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Utf8(file) => file.flush(),
+            Self::Utf16 { file, pending, .. } if pending.is_empty() => file.flush(),
+            Self::Utf16 { .. } => Err(io::Error::new(io::ErrorKind::InvalidData, "Incomplete UTF-8 while writing UTF-16")),
+        }
+    }
+}
+
 /// The delimited half of [`write_slices`](crate::formats::write_slices): the
 /// header, then the rows of each slice, straight into `path` (the caller owns
 /// the temp and the rename).
 pub(crate) fn write_delimited_slices<T: std::borrow::Borrow<DataTable>>(
     path: &Path,
+    original: &Path,
     columns: &[ColumnInfo],
     slices: impl IntoIterator<Item = Result<T>>,
     opts: &crate::formats::write_options::CsvOptions,
@@ -884,7 +992,9 @@ pub(crate) fn write_delimited_slices<T: std::borrow::Borrow<DataTable>>(
     } else {
         opts.delimiter
     };
-    let mut wtr = delimited_writer(std::fs::File::create(path)?, opts, delimiter)?;
+    let (output, has_utf16_bom) = CsvOutput::open(path, original)?;
+    let opts = crate::formats::write_options::CsvOptions { bom: opts.bom && !has_utf16_bom, ..opts.clone() };
+    let mut wtr = delimited_writer(output, &opts, delimiter)?;
     if opts.write_header {
         write_delimited_header(&mut wtr, columns)?;
     }

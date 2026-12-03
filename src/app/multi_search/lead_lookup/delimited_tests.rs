@@ -55,6 +55,7 @@ fn quote_blocks_match_byte_oracle_at_arbitrary_read_boundaries() {
             for stride in [1, 2, 3, 5, 127, 128, 129, 255, 256, 511, BUFFER_BYTES] {
                 let mut reader = RecordReader {
                     file: file.try_clone().unwrap(),
+                    decoded: None,
                     left: RECORD_BYTES,
                     range_left: None,
                     delimiter,
@@ -593,4 +594,71 @@ fn spreadsheet_separator_normal_repair_chunk_and_paged_reads_agree() {
     let scan = large::ScanKind::Csv.scan_expr(&mismatch);
     let conn = duckdb::Connection::open_in_memory().unwrap();
     assert!(conn.query_row(&format!("SELECT count(*) FROM {scan}"), [], |r| r.get::<_, i64>(0)).is_err());
+}
+
+#[test]
+fn compressed_read_limits_refuse_one_extra_byte_but_allow_exact_eof() {
+    use std::io::Cursor;
+    for allowance in [0, 3, 4, 5] {
+        let mut reader = Decoded { reader: Box::new(Cursor::new(b"abcd")), remaining: allowance, input_allowance: Rc::new(Cell::new(0)) };
+        let mut out = Vec::new();
+        let result = reader.read_to_end(&mut out);
+        assert_eq!(out.len() as u64, 4.min(allowance));
+        assert_eq!(result.is_ok(), allowance >= 4);
+    }
+}
+
+#[test]
+fn compressed_input_checks_cancellation_and_caps_decoder_reads() {
+    let control = Control::default();
+    let mut input = CompressedInput {
+        inner: std::io::Cursor::new(b"abcd"),
+        control: &control,
+        allowance: Rc::new(Cell::new(2)),
+    };
+    let mut buffer = [0; 8];
+    assert_eq!(input.read(&mut buffer).unwrap(), 2);
+    assert!(input.read(&mut buffer).is_err());
+    input.allowance.set(2);
+    control.stop();
+    assert!(input.read(&mut buffer).is_err());
+    assert_eq!(input.inner.position(), 2);
+}
+
+#[test]
+fn utf16_decoder_handles_one_byte_chunks_and_rejects_malformed_text() {
+    struct Bytewise<T>(T);
+    impl<T: Read> Read for Bytewise<T> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let count = buf.len().min(1);
+            self.0.read(&mut buf[..count])
+        }
+    }
+    let text = "Größe\t0007\r\n東京\t😀";
+    let control = Control::default();
+    for (encoding, bom, byte_order) in [
+        (TextEncoding::Utf16Le, [0xff, 0xfe], u16::to_le_bytes as fn(u16) -> [u8; 2]),
+        (TextEncoding::Utf16Be, [0xfe, 0xff], u16::to_be_bytes as fn(u16) -> [u8; 2]),
+    ] {
+        let bytes = bom.into_iter().chain(text.encode_utf16().flat_map(byte_order)).collect::<Vec<_>>();
+        assert_eq!(TextEncoding::probe(&mut Bytewise(bytes.as_slice())).unwrap(), encoding);
+        let mut reader = Utf16Reader::new(Bytewise(bytes.as_slice()), encoding, || control.stopped()).unwrap();
+        let mut out = Vec::new();
+        let mut byte = [0];
+        while reader.read(&mut byte).unwrap() > 0 {
+            out.push(byte[0]);
+        }
+        assert_eq!(out, text.as_bytes());
+
+        for invalid in [vec![0x42], byte_order(0xd800).to_vec(), byte_order(0xdc00).to_vec()] {
+            let bytes = bom.into_iter().chain(invalid).collect::<Vec<_>>();
+            let mut reader = Utf16Reader::new(Bytewise(bytes.as_slice()), encoding, || control.stopped()).unwrap();
+            let mut out = Vec::new();
+            assert_eq!(reader.read_to_end(&mut out).unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert!(out.is_empty());
+        }
+    }
+    assert!(TextEncoding::probe(&mut &[0xff, 0xfe, 0, 0][..]).is_err());
+    assert!(TextEncoding::probe(&mut &[0, 0, 0xfe, 0xff][..]).is_err());
+    assert_eq!(TextEncoding::probe(&mut &b"\xef\xbb\xbfX"[..]).unwrap(), TextEncoding::Utf8);
 }

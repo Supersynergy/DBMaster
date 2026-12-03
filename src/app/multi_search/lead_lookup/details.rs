@@ -4,7 +4,7 @@
 use duckdb::types::Value;
 use octa::sql::quote_ident;
 
-use super::{MAX_QUERY_CHARS, Query, Role, label, normalized};
+use super::{MAX_QUERY_CHARS, Query, Role, label, normalized, normalized_person, short_name_swaps};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -229,9 +229,10 @@ impl<T> Columns<T> {
 // A WHERE predicate for a list of cells belonging to just one row. The
 // nonblank query and edit budget match the primary Name/Company scorer.
 fn predicate(facet: Facet, list: &str, term: &str) -> String {
-    let needle = normalized(term);
+    let normalize = if facet == Facet::Person { normalized_person } else { normalized };
+    let needle = normalize(term);
     let raw = if facet == Facet::City { "trim(v)" } else { "v" };
-    let cell = normalized(raw);
+    let cell = normalize(raw);
     let keep = if facet == Facet::City {
         format!("length({needle}) > 0 AND n = {needle}")
     } else {
@@ -239,8 +240,10 @@ fn predicate(facet: Facet, list: &str, term: &str) -> String {
         let budget = format!(
             "CASE WHEN {size} < 4 THEN 0 WHEN {size} < 8 THEN 1 WHEN {size} < 15 THEN 2 ELSE 3 END"
         );
+        let swaps = short_name_swaps(&needle);
         format!(
             "CASE WHEN {size} = 0 THEN FALSE WHEN n = {needle} THEN TRUE
+             WHEN {size} = 3 THEN list_contains({swaps}, n)
              WHEN {size} >= 4 AND abs(length(n) - {size}) <= ({budget})
              THEN damerau_levenshtein(n, {needle}) <= ({budget})
              ELSE FALSE END"

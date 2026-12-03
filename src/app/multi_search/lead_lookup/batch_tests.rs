@@ -591,6 +591,44 @@ fn batch_native_does_not_infer_multiple_rows_from_unlocated_fields() {
 }
 
 #[test]
+fn comma_person_names_keep_batch_witnesses_across_native_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = create(dir.path(), "names.duckdb", "
+        CREATE TABLE contacts(id VARCHAR, person_name VARCHAR);
+        INSERT INTO contacts VALUES ('Schmidt, Anna', 'Anna Schmidt');
+        CREATE TABLE imports(person_name VARCHAR);
+        INSERT INTO imports VALUES ('Schmidt, Anna');");
+    for mode in [Mode::Mixed, Mode::Person] {
+        let request = Arc::new(Request::in_mode("Schmidt, Anna\nAnna Schmidt\nSchmdt, Anna", mode).unwrap());
+        let plan = request.build_fuzzy(None).unwrap();
+        let lanes = native_planned(
+            vec![db.clone()],
+            &ColumnSearch { request: &request, fuzzy: plan.as_ref() },
+            &Control::default(), &FieldScope::default(), &Mappings::default(),
+        );
+        let out = ResultSet { request, lanes };
+        for (slot, distance) in [(0, 0), (1, 0), (2, 1)] {
+            let summary = out.summary(slot);
+            assert!(!summary.partial);
+            let names = if mode == Mode::Mixed && slot == 0 {
+                assert_eq!(summary.hits[0].role, Role::Id);
+                &summary.suggestions
+            } else {
+                &summary.hits
+            };
+            for (table, raw) in [("contacts", "Anna Schmidt"), ("imports", "Schmidt, Anna")] {
+                let item = names.iter().find(|h| h.role == Role::Person && h.value == raw).unwrap();
+                assert_eq!(item.table, format!(r#""main"."{table}""#));
+                assert_eq!(item.distance, distance);
+                let Some(Anchor::Native { digest, .. }) = &item.origin else { panic!("Missing native record") };
+                let expected: String = open(&db).unwrap().query_row("SELECT sha256(?)", [raw], |r| r.get(0)).unwrap();
+                assert_eq!(digest, &expected);
+            }
+        }
+    }
+}
+
+#[test]
 fn nested_people_batch_checks_typed_fields_and_counts_physical_records() {
     let dir = tempfile::tempdir().unwrap();
     let db = create(
@@ -1377,7 +1415,13 @@ fn benchmark_mixed_duckdb(direct: bool, range_list: bool, cross_table: bool) {
     );
     drop(conn);
 
-    let draft = format!("{email}\n{id}\n{company}q\n{person}q");
+    let person_query = if cross_table {
+        let (given, family) = person.rsplit_once(' ').expect("benchmark needs a multi-word name");
+        format!("{family}q, {given}")
+    } else {
+        format!("{person}q")
+    };
+    let draft = format!("{email}\n{id}\n{company}q\n{person_query}");
     let request = Arc::new(Request::in_mode(&draft, Mode::Mixed).unwrap());
     let control = Control::default();
     let mut scope = FieldScope {

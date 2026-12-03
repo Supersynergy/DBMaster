@@ -66,6 +66,7 @@ impl Filter {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn retain<T>(&self, rows: &mut Vec<(T, Vec<&Hit>)>) {
         if self.active() {
             rows.retain(|(_, proofs)| proofs.first().is_some_and(|hit| self.matches(hit)));

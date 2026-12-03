@@ -13,7 +13,7 @@ use octa::ui::control_row::{control_line, control_row};
 
 use super::{
     FieldScope, Hit, SourceKey, aliases, batch, display_value, evidence_label, file_label, label, loaded,
-    mapping, result_sources,
+    mapping, result_kinds, result_sources,
 };
 use crate::app::state::TabState;
 
@@ -37,6 +37,7 @@ pub(super) struct Panel {
     pub(super) submitted_alias_book: Option<aliases::Book>,
     selected: Option<usize>,
     status_filter: StatusFilter,
+    result_kind: result_kinds::Filter,
     result_source: result_sources::Filter,
 }
 
@@ -139,9 +140,9 @@ impl Panel {
         let result = self.result.as_ref()?;
         let slot = self.selected?;
         let offer = super::contact::Offer::batch(result, slot)?;
-        if self.result_source.active()
+        if (self.result_source.active() || self.result_kind.active())
             && !result.summary(slot).hits.iter().any(|hit|
-                self.result_source.matches(hit) && offer.belongs_to(hit))
+                self.result_source.matches(hit) && self.result_kind.matches(hit) && offer.belongs_to(hit))
         {
             return None;
         }
@@ -158,6 +159,7 @@ impl Panel {
 
     pub(super) fn clear_selection(&mut self) {
         self.selected = None;
+        self.result_kind = result_kinds::Filter::default();
         self.result_source = result_sources::Filter::default();
     }
 
@@ -396,6 +398,7 @@ impl Panel {
             if self.selected.is_some_and(|slot| !lines.iter().any(|(_, visible)| slot == *visible)) {
                 // Keep the result borrow local to this frame.
                 self.selected = None;
+                self.result_kind = result_kinds::Filter::default();
                 self.result_source = result_sources::Filter::default();
             }
         }
@@ -494,6 +497,7 @@ impl Panel {
                     if response.clicked() && self.selected != Some(*slot) {
                         if self.selected.is_some() {
                             self.result_source = result_sources::Filter::default();
+                            self.result_kind = result_kinds::Filter::default();
                         }
                         self.selected = Some(*slot);
                     }
@@ -530,16 +534,22 @@ impl Panel {
                 !running && !stale && !action.submit && disabled.is_none()
                     && self.mode == result.request.mode && self.draft == self.submitted_draft,
             ).reveal;
-            if self.result_source.active() {
+            self.result_kind.show(ui, summary.hits.iter().copied()
+                .chain(summary.suggestions.iter().copied())
+                .chain(summary.alternative_spelling.iter().map(|alt| alt.hit))
+                .chain(summary.orthographic_spelling.iter().map(|alt| alt.hit)), !running, de);
+            let filtered = self.result_source.active() || self.result_kind.active();
+            if filtered {
                 ui.small(t("lead_result_source.batch_note"));
             }
+            let mut shown = false;
             let rules = result.request.rule().and_then(|rule| rule.compile().ok());
             for (hit, alternate, orthographic, starts_suggestions) in summary
                 .hits
                 .into_iter()
                 .map(|hit| (hit, None, false, false))
                 .chain(summary.suggestions.into_iter()
-                    .filter(|hit| self.result_source.matches(hit))
+                    .filter(|hit| self.result_source.matches(hit) && self.result_kind.matches(hit))
                     .enumerate()
                     .map(|(i, hit)| (hit, None, false, i == 0)))
                 .chain(
@@ -553,9 +563,10 @@ impl Panel {
                         .map(|alt| (alt.hit, Some(alt.raw), true, false)),
                 )
             {
-                if !self.result_source.matches(hit) {
+                if !self.result_source.matches(hit) || !self.result_kind.matches(hit) {
                     continue;
                 }
+                shown = true;
                 if starts_suggestions {
                     ui.separator();
                     ui.strong(label(de, "Namensvorschläge", "Name suggestions"));
@@ -630,6 +641,9 @@ impl Panel {
                         action.tab = Some(tab);
                     }
                 });
+            }
+            if filtered && !shown {
+                ui.weak(t("search.no_matches"));
             }
         }
         action

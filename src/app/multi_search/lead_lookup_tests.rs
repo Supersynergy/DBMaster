@@ -680,6 +680,191 @@ fn direct_duckdb_alias_change_withdraws_single_and_batch_evidence() {
     assert!(after.summary(0).partial && after.summary(0).hits.is_empty());
 }
 
+#[cfg(unix)]
+#[test]
+fn utf16_lead_sources_keep_original_names_and_exact_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let csv = root.join("excel.CSV");
+    let zstd = root.join("people.TAB.zst");
+    let csv_data = "sep=;\r\nid;email;company_name;notes\r\n0007;lead@sample.invalid;Märtha Corp;\"東京\r\n😀\"\r\n";
+    let people = "id\tperson_name\temail\nlead@sample.invalid\tJörg Lenz\tother@sample.invalid\n";
+    let byte_order = |text: &str, be| {
+        let (bom, encode) = if be {
+            ([0xfe, 0xff], u16::to_be_bytes as fn(u16) -> [u8; 2])
+        } else {
+            ([0xff, 0xfe], u16::to_le_bytes as fn(u16) -> [u8; 2])
+        };
+        bom.into_iter().chain(text.encode_utf16().flat_map(encode)).collect::<Vec<_>>()
+    };
+    let bytes = byte_order(csv_data, false);
+    std::fs::write(&csv, &bytes).unwrap();
+    let packed = zstd::stream::encode_all(byte_order(people, true).as_slice(), 1).unwrap();
+    std::fs::write(&zstd, &packed).unwrap();
+    let mut app = OctaApp::new(vec![], Default::default(), octa::ui::settings::IconVariant::Rose);
+    let ctx = egui::Context::default();
+    let paths = vec![csv.clone(), zstd.clone()];
+    app.multi_search.lead.add_direct_files(paths.clone());
+    let (_, _, native_aliases) = lead_sources(&app);
+    let inputs = NativeInputs { paths: paths.clone(), native_aliases };
+    let control = Control::default();
+    let search = |q| {
+        let result = run_scoped(inputs.clone(), q, &control, &FieldScope::default(),
+            &mapping::Mappings::default(), None, |_| {}).unwrap();
+        assert!(result.finished && result.errors.is_empty() && result.native_failed.is_empty());
+        result.hits
+    };
+    let email = search("lead@sample.invalid");
+    assert_eq!(email.iter().map(|h| (h.role, &h.path)).collect::<Vec<_>>(),
+        vec![(Role::Email, &csv), (Role::Id, &zstd)]);
+    assert_eq!(search("0007")[0].value, "0007");
+    assert!(!search("7").iter().any(|h| h.role == Role::Id));
+    for (q, path, raw) in [("Marhta Corp", &csv, "Märtha Corp"), ("Jorg Lnez", &zstd, "Jörg Lenz")] {
+        let hits = search(q);
+        let item = hits.iter().find(|h| &h.path == path && h.distance == 1).unwrap();
+        let Some(origin::Anchor::Delimited(bookmark)) = &item.origin else { panic!("Missing UTF-16 original") };
+        let row = bookmark.read_checked(&control, &item.column).unwrap();
+        assert_eq!(row.table.get(0, row.column).unwrap().to_string(), raw);
+        if path == &csv {
+            assert_eq!(row.table.get(0, 3).unwrap().to_string(), "東京\r\n😀");
+        }
+    }
+    app.open_lead_batch(&ctx);
+    let lead = &mut app.multi_search.lead;
+    lead.batch.draft = "lead@sample.invalid\nMarhta Corp\nJorg Lnez".into();
+    lead.batch.mode = batch::Mode::Mixed;
+    lead.start_batch_request(inputs.clone(), vec![], FieldScope::default(),
+        paths.into_iter().map(SourceKey::Native).collect(), &app.tabs, ctx.clone()).unwrap();
+    wait_lead_for(&mut app, &ctx, Duration::from_secs(8));
+    let out = app.multi_search.lead.batch.result.as_ref().unwrap();
+    assert_eq!(out.summary(0).hits[0].role, Role::Email);
+    assert_eq!(out.summary(1).hits[0].value, "Märtha Corp");
+    assert_eq!(out.summary(2).hits[0].value, "Jörg Lenz");
+    let Some(origin::Anchor::Delimited(bookmark)) = &email[1].origin else { panic!("Missing UTF-16 ID original") };
+    assert_eq!(std::fs::read(&csv).unwrap(), bytes);
+    assert_eq!(std::fs::read(&zstd).unwrap(), packed);
+    std::fs::rename(&zstd, root.join("old.tab.zst")).unwrap();
+    assert!(bookmark.read_checked(&control, &email[1].column).is_err());
+    assert!(app.tabs.iter().all(|tab| tab.table.col_count() == 0));
+}
+
+#[test]
+fn malformed_utf16_leads_fail_closed_without_replacement_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().join("broken.TSV");
+    let mut bytes = vec![0xff, 0xfe];
+    bytes.extend("email\tcompany_name\nlead@sample.invalid\tValid Corp\n".encode_utf16().flat_map(u16::to_le_bytes));
+    for _ in 0..4000 {
+        bytes.extend("other@sample.invalid\tOther\n".encode_utf16().flat_map(u16::to_le_bytes));
+    }
+    bytes.extend(0xd800u16.to_le_bytes()); // dangling high surrogate
+    std::fs::write(&path, bytes).unwrap();
+    let binding = delimited::Binding::detect(&path, true, None).unwrap();
+    assert_eq!(binding.headers(), ["email", "company_name"]);
+    let snapshot = run_search(vec![path.clone()], "lead@sample.invalid", &Control::default(), |_| {}).unwrap();
+    assert!(snapshot.finished && snapshot.native_failed.contains(&(path.clone(), "broken.TSV".into())));
+    assert!(snapshot.hits.is_empty() && snapshot.decision_context.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn compressed_direct_leads_rank_and_reopen_from_the_selected_archive() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let gzip = root.join("inbound.CSV.GZ");
+    let zstd = root.join("people.TAB.zst");
+    let unsupported = root.join("general.tar.gz");
+    std::fs::write(&unsupported, b"not a single CSV").unwrap();
+    let mut member = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    member.write_all(b"\xef\xbb\xbfsep=;\r\nid;email;company_name;notes\r\n").unwrap();
+    let mut packed = member.finish().unwrap();
+    let mut member = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    member.write_all(b"C01;lead@sample.invalid;Martha Corp;\"line one\r\nline two;extra\"\r\n").unwrap();
+    packed.extend(member.finish().unwrap());
+    std::fs::write(&gzip, &packed).unwrap();
+    let people = b"id\tfull_name\temail\nlead@sample.invalid\tMartha Corp\tother@sample.invalid\n";
+    std::fs::write(&zstd, zstd::stream::encode_all(&people[..], 1).unwrap()).unwrap();
+    let duck = root.join("imports.duckdb");
+    Connection::open(&duck).unwrap().execute_batch("CREATE TABLE imports AS SELECT 'Marhta Corp' AS id").unwrap();
+    let mut app = OctaApp::new(vec![], Default::default(), octa::ui::settings::IconVariant::Rose);
+    let ctx = egui::Context::default();
+    app.multi_search.lead.add_direct_files(vec![gzip.clone(), zstd.clone(), unsupported, duck.clone()]);
+    let (keys, _, native_aliases) = lead_sources(&app);
+    let paths = vec![duck, gzip.clone(), zstd.clone()];
+    assert_eq!(keys.into_keys().collect::<BTreeSet<_>>(), paths.iter().cloned().map(SourceKey::Native).collect());
+    let control = Control::default();
+    let search = |q| {
+        let result = run_scoped(NativeInputs { paths: paths.clone(), native_aliases: native_aliases.clone() },
+            q, &control, &FieldScope::default(), &mapping::Mappings::default(), None, |_| {}).unwrap();
+        assert!(result.finished && result.errors.is_empty());
+        result.hits
+    };
+    let email = search("lead@sample.invalid");
+    assert_eq!(email.iter().map(|h| (h.role, &h.path)).collect::<Vec<_>>(),
+        vec![(Role::Email, &gzip), (Role::Id, &zstd)]);
+    let similar = search("Marhta Corp");
+    assert_eq!(similar[0].role, Role::Id);
+    for (path, role) in [(&gzip, Role::Company), (&zstd, Role::Person)] {
+        let hit = similar.iter().find(|h| &h.path == path && h.role == role).unwrap();
+        assert_eq!((hit.distance, hit.value.as_str()), (1, "Martha Corp"));
+        assert_eq!(hit.table, file_label(path));
+        let Some(origin::Anchor::Delimited(bookmark)) = &hit.origin else { panic!("Compressed original missing") };
+        let row = bookmark.read_checked(&control, &hit.column).unwrap();
+        assert_eq!(row.table.get(0, row.column).unwrap().to_string(), "Martha Corp");
+        if role == Role::Company {
+            assert_eq!(row.table.get(0, 3).unwrap().to_string(), "line one\r\nline two;extra");
+        }
+    }
+    app.open_lead_batch(&ctx);
+    let lead = &mut app.multi_search.lead;
+    lead.batch.draft = "lead@sample.invalid\nMarhta Corp".into();
+    lead.batch.mode = batch::Mode::Mixed;
+    lead.start_batch_request(NativeInputs { paths: paths.clone(), native_aliases },
+        vec![], FieldScope::default(), paths.into_iter().map(SourceKey::Native).collect(), &app.tabs, ctx.clone()).unwrap();
+    wait_lead_for(&mut app, &ctx, Duration::from_secs(8));
+    let out = app.multi_search.lead.batch.result.as_ref().unwrap();
+    assert_eq!(out.summary(0).hits[0].role, Role::Email);
+    assert_eq!(out.summary(1).hits[0].role, Role::Id);
+    let second = out.summary(1);
+    let proposal = second.suggestions.iter().find(|h| h.path == zstd && h.role == Role::Person).unwrap();
+    let Some(origin::Anchor::Delimited(bookmark)) = &proposal.origin else { panic!("Compressed batch original missing") };
+    assert!(bookmark.read_checked(&control, &proposal.column).is_ok());
+    std::fs::rename(&zstd, root.join("replaced.zst")).unwrap();
+    assert!(bookmark.read_checked(&control, &proposal.column).is_err());
+    assert_eq!(std::fs::read(gzip).unwrap(), packed);
+    assert!(app.tabs.iter().all(|tab| tab.table.col_count() == 0));
+}
+
+#[test]
+fn corrupt_compressed_source_does_not_confirm_a_valid_prefix() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut plaintext = b"email,company_name\nlead@sample.invalid,Martha Corp\n".to_vec();
+    for _ in 0..50_000 {
+        plaintext.extend_from_slice(b"other@sample.invalid,Other\n");
+    }
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&plaintext).unwrap();
+    for (name, mut compressed) in [
+        ("broken.csv.gz", encoder.finish().unwrap()),
+        ("broken.csv.zst", zstd::stream::encode_all(plaintext.as_slice(), 1).unwrap()),
+    ] {
+        let path = root.join(name);
+        compressed.truncate(compressed.len() - 3);
+        std::fs::write(&path, compressed).unwrap();
+        // These files have a readable header and valid leading records.
+        // The failure belongs to table coverage, not file detection.
+        let binding = delimited::Binding::detect(&path, false, None).unwrap();
+        assert_eq!(binding.headers(), ["email", "company_name"]);
+        let result = run_search(vec![path.clone()], "lead@sample.invalid", &Control::default(), |_| {}).unwrap();
+        assert!(result.finished && result.native_failed.contains(&(path.clone(), name.into())));
+        assert!(result.decision_context.is_none());
+        assert!(!result.hits.iter().any(|h| h.path == path));
+    }
+}
+
 #[test]
 fn unopened_delimited_sources_rank_exact_and_similar_across_tables() {
     let (dir, duck, _) = fixture();
@@ -746,6 +931,135 @@ fn unopened_delimited_sources_rank_exact_and_similar_across_tables() {
     }
     assert_eq!(std::fs::read_to_string(&csv).unwrap(), csv_bytes);
     assert_eq!(std::fs::read_to_string(&tsv).unwrap(), tsv_bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn comma_person_names_keep_exact_ids_and_original_delimited_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap().join("people.csv");
+    std::fs::write(&path, concat!(
+        "id,person_name,company_name\n",
+        "\"Schmidt, Anna\",Anna Schmidt,\"Schmidt, Anna\"\n",
+        "P2,\"Schmidt, Anna\",Anna Schmidt\n",
+        "P3,\"Anna Schmidt, Jr.\",Other\n",
+        "P4,\"Anna Schmidt, V\",Other\n",
+        "P5,\"Anna Schmidt,\tV\",Other\n",
+    )).unwrap();
+    let mut app = OctaApp::new(vec![], Default::default(), octa::ui::settings::IconVariant::Rose);
+    app.open_lead_search(&egui::Context::default());
+    app.multi_search.lead.add_direct_files(vec![path.clone()]);
+    let (_, _, native_aliases) = lead_sources(&app);
+    let search = |text| {
+        let out = run_scoped(
+            NativeInputs { paths: vec![path.clone()], native_aliases: native_aliases.clone() },
+            text, &Control::default(), &FieldScope::default(),
+            &mapping::Mappings::default(), None, |_| {},
+        ).unwrap();
+        assert!(out.finished && out.errors.is_empty());
+        out.hits
+    };
+    let hits = search("Schmidt, Anna");
+    assert_eq!((hits[0].role, hits[0].value.as_str()), (Role::Id, "Schmidt, Anna"));
+    for (query, distance) in [("Anna Schmidt", 0), ("Schmidt, Anna", 0), ("Schmdt, Anna", 1)] {
+        let hits = search(query);
+        for original in ["Anna Schmidt", "Schmidt, Anna"] {
+            let item = hits.iter().find(|h| h.role == Role::Person && h.value == original).unwrap();
+            assert_eq!(item.distance, distance);
+            assert_eq!((&item.path, item.column.as_str()), (&path, "person_name"));
+            let Some(origin::Anchor::Delimited(bookmark)) = &item.origin else { panic!("Missing CSV record") };
+            let row = bookmark.read_checked(&Control::default(), &item.column).unwrap();
+            assert_eq!(row.table.get(0, row.column).unwrap().to_string(), original);
+        }
+    }
+    let commaless = search("Anna Schmidt");
+    assert!(!commaless.iter().any(|h| h.role == Role::Company && h.value == "Schmidt, Anna" && h.distance == 0));
+    for (query, original) in [("Jr Anna Schmidt", "Anna Schmidt, Jr."), ("V Anna Schmidt", "Anna Schmidt, V"), ("V Anna Schmidt", "Anna Schmidt,\tV")] {
+        assert!(!search(query).iter().any(|h| h.role == Role::Person && h.value == original && h.distance == 0));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn public_lead_demo_finds_exact_and_typo_matches_with_original_csv_records() {
+    const CONTACTS: &[u8] = include_bytes!("../../../samples/features/lead-demo-kontakte.csv");
+    const IMPORT: &[u8] = include_bytes!("../../../samples/features/lead-demo-import.csv");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let contacts = root.join("lead-demo-kontakte.csv");
+    let import = root.join("lead-demo-import.csv");
+    std::fs::write(&contacts, CONTACTS).unwrap();
+    std::fs::write(&import, IMPORT).unwrap();
+
+    let mut app = OctaApp::new(vec![], Default::default(), octa::ui::settings::IconVariant::Rose);
+    app.open_lead_search(&egui::Context::default());
+    app.multi_search.lead.add_direct_files(vec![contacts.clone(), import.clone()]);
+    let (sources, _, native_aliases) = lead_sources(&app);
+    let paths = vec![contacts.clone(), import.clone()];
+    assert_eq!(
+        sources.into_keys().collect::<BTreeSet<_>>(),
+        paths.iter().cloned().map(SourceKey::Native).collect()
+    );
+    let input = NativeInputs { paths, native_aliases };
+    let search = |text| {
+        let snapshot = run_scoped(
+            input.clone(), text, &Control::default(), &FieldScope::default(),
+            &mapping::Mappings::default(), None, |_| {},
+        ).unwrap();
+        assert!(snapshot.finished && snapshot.errors.is_empty());
+        assert!(snapshot.loaded.is_empty());
+        assert!(snapshot.hits.windows(2).all(|pair| pair[0].rank_band() <= pair[1].rank_band()));
+        snapshot
+    };
+    let reopen = |hit: &Hit, id: &str, value: &str| {
+        assert!(hit.tab.is_none());
+        let Some(origin::Anchor::Delimited(bookmark)) = &hit.origin else {
+            panic!("published demo result must retain its original CSV record");
+        };
+        let row = bookmark.read_checked(&Control::default(), &hit.column).unwrap();
+        assert_eq!(row.table.get(0, 0).unwrap().to_string(), id);
+        assert_eq!(row.table.get(0, row.column).unwrap().to_string(), value);
+    };
+    let email = search("kontakt@example.invalid");
+    assert_eq!(email.hits.len(), 2);
+    for (path, id) in [(&contacts, "DM-0107"), (&import, "DM-0205")] {
+        let hit = email.hits.iter().find(|hit| &hit.path == path).expect("one exact hit per demo file");
+        assert_eq!(hit.table, file_label(path));
+        assert_eq!((hit.role, hit.distance, hit.column.as_str()), (Role::Email, 0, "email"));
+        assert!(evidence_label(hit, true).starts_with("Exakte E-Mail"));
+        reopen(hit, id, "kontakt@example.invalid");
+    }
+    let id = search("DM-0107");
+    let hit = id.hits.first().expect("published demo ID");
+    assert_eq!((hit.role, hit.distance, &hit.path), (Role::Id, 0, &contacts));
+    assert!(evidence_label(hit, true).starts_with("Exakte ID"));
+    reopen(hit, "DM-0107", "DM-0107");
+
+    let firm = search("Musterfrima Nord");
+    let hit = firm.hits.first().expect("published demo company typo");
+    assert_eq!((hit.role, hit.distance, &hit.path), (Role::Company, 1, &contacts));
+    assert_eq!(hit.column, "company_name");
+    assert!(evidence_label(hit, true).starts_with("Ähnlicher Firmenname"));
+    reopen(hit, "DM-0107", "Musterfirma Nord");
+
+    let person = search("Alex Beispile");
+    for (path, id) in [(&contacts, "DM-0107"), (&import, "DM-0205")] {
+        let hit = person.hits.iter().find(|hit| &hit.path == path && hit.role == Role::Person)
+            .expect("one person typo witness per demo file");
+        assert_eq!((hit.distance, hit.column.as_str()), (1, "person_name"));
+        assert!(evidence_label(hit, true).starts_with("Ähnlicher Personenname"));
+        reopen(hit, id, "Alex Beispiel");
+    }
+    assert!(search("nicht-vorhanden@example.invalid").hits.is_empty());
+    assert!(app.tabs.iter().all(|tab| tab.table.col_count() == 0));
+    assert_eq!(std::fs::read(&contacts).unwrap(), CONTACTS);
+    assert_eq!(std::fs::read(&import).unwrap(), IMPORT);
+
+    let Some(origin::Anchor::Delimited(kept)) = &firm.hits[0].origin else { unreachable!() };
+    std::fs::rename(&contacts, root.join("verschoben.csv")).unwrap();
+    assert!(kept.read_checked(&Control::default(), "company_name").is_err());
+    let other = email.hits.iter().find(|hit| hit.path == import).unwrap();
+    reopen(other, "DM-0205", "kontakt@example.invalid");
 }
 
 #[cfg(unix)]
@@ -1585,6 +1899,88 @@ fn company_dictionary_declines_table_or_session_collations() {
     conn.execute_batch("SET default_collation = 'NOCASE'")
         .unwrap();
     assert!(!dictionary_has_binary_order(&conn, &db, "main", "ordinary"));
+}
+
+#[test]
+fn short_adjacent_swaps_keep_exact_ids_and_reject_other_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().canonicalize().unwrap().join("short.duckdb");
+    Connection::open(&db).unwrap().execute_batch("
+        CREATE TABLE leads(id VARCHAR, company_name VARCHAR);
+        INSERT INTO leads VALUES ('Ska','Ksa'), ('ID77','Sak'), ('ID77','Sky'),
+            ('negative','Sk'), ('negative2','Skax'), ('negative3','Kas'),
+            ('literal','C3M'), ('mixed','CM3');
+        CREATE TABLE people(person_name VARCHAR);
+        INSERT INTO people VALUES ('Säk'), ('Sky');").unwrap();
+    let search = |q, fields: &FieldScope| {
+        let out = run_scoped(vec![db.clone()], q, &Control::default(), fields,
+            &mapping::Mappings::default(), None, |_| {}).unwrap();
+        assert!(out.finished && out.errors.is_empty());
+        out.hits
+    };
+    let hits = search("Ska", &FieldScope::default());
+    assert_eq!((hits[0].role, hits[0].distance, hits[0].value.as_str()), (Role::Id, 0, "Ska"));
+    assert_eq!(hits[1..].iter().map(|h| (h.role, h.distance, h.value.as_str())).collect::<BTreeSet<_>>(),
+        BTreeSet::from([(Role::Company, 1, "Ksa"), (Role::Company, 1, "Sak"), (Role::Person, 1, "Säk")]));
+    for item in &hits[1..] {
+        let Some(origin::Anchor::Native { rowid, digest, version }) = item.origin.clone()
+            else { panic!("Missing original short-name witness") };
+        let (_, page, row, col) = origin::open_native(db.clone(), item.table.clone(), item.column.clone(),
+            rowid, digest, version).unwrap();
+        assert_eq!(page.get(row, col).unwrap().to_string(), item.value);
+    }
+    let literal = search("C3M", &FieldScope::default());
+    assert_eq!(literal.len(), 1);
+    assert_eq!((literal[0].value.as_str(), literal[0].distance), ("C3M", 0));
+    let detail = search("ID77", &FieldScope {
+        criteria: details::Criteria { company: "Ska".into(), ..Default::default() },
+        ..FieldScope::default()
+    });
+    let [hit] = detail.as_slice() else { panic!("Only one ID row matches the company filter") };
+    assert_eq!((hit.role, hit.context.company.as_ref().map(|(_, v)| v.as_str())), (Role::Id, Some("Sak")));
+}
+
+#[test]
+#[ignore = "requires DBMASTER_BENCH_DUCKDB"]
+fn benchmark_real_short_company_swap() {
+    let path = PathBuf::from(std::env::var_os("DBMASTER_BENCH_DUCKDB").unwrap()).canonicalize().unwrap();
+    let conn = open(&path).unwrap();
+    let needle: String = conn.query_row(
+        "WITH samples AS (SELECT lower(strip_accents(trim(company_name))) AS k
+            FROM main.leads WHERE rowid BETWEEN 0 AND 65535)
+         SELECT concat(substr(k,2,1), left(k,1), right(k,1)) FROM samples
+         WHERE regexp_full_match(k, '[a-z]{3}') AND left(k,1) <> substr(k,2,1)
+         ORDER BY sha256(k), encode(k) LIMIT 1",
+        [], |r| r.get(0)).expect("find a real three-letter company name");
+    drop(conn);
+    let now = Instant::now();
+    let result = run_scoped(vec![path.clone()], &needle, &Control::default(), &FieldScope {
+        schema: "main".into(), table: "leads".into(), column: "company_name".into(),
+        target: Some(details::Facet::Company), ..Default::default()
+    }, &mapping::Mappings::default(), None, |_| {}).unwrap();
+    let ms = now.elapsed().as_millis();
+    assert!(result.finished && result.errors.is_empty());
+    let conn = open(&path).unwrap();
+    let mut verified = 0;
+    for hit in result.hits.iter().filter(|h| h.distance == 1) {
+        let Some(origin::Anchor::Native { rowid, digest, version }) = hit.origin.clone()
+            else { panic!("Expected a verified source row for the company abbreviation") };
+        let valid: bool = conn.query_row(
+            r"WITH q AS (SELECT ?::VARCHAR AS needle),
+             candidate AS (SELECT trim(regexp_replace(lower(strip_accents(company_name)),
+                '[^\p{L}\p{N}]+', ' ', 'g')) AS norm FROM main.leads WHERE rowid=?)
+             SELECT regexp_full_match(norm, '[a-z]{3}')
+                AND list_sort(string_split(norm, '')) = list_sort(string_split(needle, ''))
+                AND damerau_levenshtein(norm, needle) = 1 FROM candidate, q",
+            duckdb::params![needle, rowid], |r| r.get(0)).unwrap();
+        assert!(valid, "returned source row fails the independent short-name oracle");
+        let (_, page, row, col) = origin::open_native(path.clone(), hit.table.clone(),
+            hit.column.clone(), rowid, digest, version).unwrap();
+        assert!(page.get(row, col).is_some_and(|v| v.to_string().chars().take(256).eq(hit.value.chars())));
+        verified += 1;
+    }
+    assert!(verified > 0, "no typo result on the real source");
+    println!("real_short_company_swap elapsed_ms={ms} originals_reread={verified} exact_swap_oracle=true");
 }
 
 #[test]
@@ -5691,6 +6087,66 @@ fn benchmark_real_spreadsheet_separator() {
         bench_delimited_body(&source, &decorated, direct, false);
         println!("sep_real_csv direct={direct} record_positions_equal=true total_ms={}", start.elapsed().as_millis());
     }
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "opt-in local CSV benchmark; only aggregate counts and timings"]
+fn benchmark_real_compressed_delimited_leads() {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let source = PathBuf::from(std::env::var_os("DBMASTER_BENCH_CSV").expect("benchmark fixture"));
+    let private = tempfile::Builder::new().permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir().expect("private temporary compressed directory");
+    for (name, gzip) in [("leads.csv.gz", true), ("leads.csv.zst", false)] {
+        let dest = private.path().join(name);
+        let mut input = std::fs::File::open(&source).expect("real CSV open");
+        let output = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600)
+            .open(&dest).expect("compressed benchmark copy");
+        if gzip {
+            let mut writer = flate2::write::GzEncoder::new(output, flate2::Compression::fast());
+            std::io::copy(&mut input, &mut writer).expect("compress CSV");
+            writer.finish().expect("gzip finish");
+        } else {
+            let mut writer = zstd::stream::write::Encoder::new(output, 1).unwrap();
+            std::io::copy(&mut input, &mut writer).expect("compress CSV");
+            writer.finish().expect("zstd finish");
+        }
+        let start = Instant::now();
+        bench_delimited_body(&source, &dest, true, false);
+        println!("compressed_real_csv codec={} record_positions_equal=true total_ms={}",
+            if gzip { "gzip" } else { "zstd" }, start.elapsed().as_millis());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "opt-in local UTF-16 CSV benchmark; only aggregate counts and timings"]
+fn benchmark_real_utf16_delimited_leads() {
+    use std::{io::{BufRead, BufReader, BufWriter, Write}, os::unix::fs::{OpenOptionsExt, PermissionsExt}};
+    let source = PathBuf::from(std::env::var_os("DBMASTER_BENCH_CSV").expect("benchmark fixture"));
+    let private = tempfile::Builder::new().permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir().expect("private temporary CSV directory");
+    let dest = private.path().join("excel.csv");
+    let mut input = BufReader::new(std::fs::File::open(&source).expect("real CSV open"));
+    let mut output = BufWriter::new(std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600)
+        .open(&dest).expect("UTF-16 benchmark copy"));
+    output.write_all(&[0xff, 0xfe]).unwrap();
+    let mut line = String::new();
+    let mut bytes = Vec::new();
+    let mut first = true;
+    while input.read_line(&mut line).unwrap() > 0 {
+        bytes.clear();
+        let text = if first { line.strip_prefix('\u{feff}').unwrap_or(&line) } else { &line };
+        bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        output.write_all(&bytes).unwrap();
+        first = false;
+        line.clear();
+    }
+    output.flush().unwrap();
+    drop(output);
+    let start = Instant::now();
+    bench_delimited_body(&source, &dest, true, false);
+    println!("utf16_real_csv encoding=le record_positions_equal=true total_ms={}", start.elapsed().as_millis());
 }
 
 fn bench_real_delimited(direct: bool) {

@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap};
 use anyhow::{Result, ensure};
 use duckdb::{Connection, types::Value};
 
-use super::{aliases, normalized, normalized_folded, quote_ident};
+use super::{aliases, normalized, normalized_folded, normalized_person, normalized_person_folded, quote_ident, short_name_swaps};
 
 #[cfg(test)]
 #[path = "fuzzy_batch_tests.rs"]
@@ -24,7 +24,8 @@ pub(super) struct Plan {
     needs_sharp_s: bool,
     needs_double_s: bool,
     orthographic_slots: BTreeSet<usize>,
-    pub(super) company_aliases: bool,
+    company_aliases: bool,
+    person_names: bool,
     pub(super) person_variant: Option<Box<Plan>>,
 }
 
@@ -124,6 +125,14 @@ impl Plan {
         entries: &[String],
         book: Option<&aliases::Book>,
     ) -> Result<Self> {
+        Self::with_normalizer(entries, book, false)
+    }
+
+    pub(super) fn with_people(entries: &[String]) -> Result<Self> {
+        Self::with_normalizer(entries, None, true)
+    }
+
+    fn with_normalizer(entries: &[String], book: Option<&aliases::Book>, person_names: bool) -> Result<Self> {
         ensure!(entries.len() <= MAX_TERMS, "too many fuzzy batch entries");
         let mut plan = Self {
             invalid: Vec::new(),
@@ -135,6 +144,7 @@ impl Plan {
             needs_double_s: false,
             orthographic_slots: BTreeSet::new(),
             company_aliases: false,
+            person_names,
             person_variant: None,
         };
         if entries.is_empty() {
@@ -146,7 +156,7 @@ impl Plan {
             "SELECT {} FROM (SELECT unnest($1::VARCHAR[]) AS raw,
                                     generate_subscripts($1::VARCHAR[], 1) AS slot)
              ORDER BY slot",
-            normalized("raw")
+            if person_names { normalized_person("raw") } else { normalized("raw") }
         );
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(
@@ -190,6 +200,14 @@ impl Plan {
             plan.min_len = plan.min_len.min(chars.len() - k);
             plan.max_len = plan.max_len.max(chars.len() + k);
             let keys = fragment_keys(&chars, k);
+            if let [a, b, c] = chars.as_slice()
+                && chars.iter().all(char::is_ascii_lowercase)
+            {
+                // Both complete words are necessary prefilter alternatives.
+                // Keep this ASCII rule in sync with short_name_swaps().
+                alternatives.insert([*b, *a, *c].iter().collect());
+                alternatives.insert([*a, *c, *b].iter().collect());
+            }
             plan.bound.push(Value::Text(needle));
             for key in &keys {
                 // Non-space keys only contain Unicode letters/numbers, so
@@ -336,7 +354,11 @@ impl Plan {
         let col = quote_ident(column);
         let locator = locator.unwrap_or("NULL::BIGINT");
         let raw = format!("CAST({col} AS VARCHAR)");
-        let norm = normalized_folded("folded");
+        let norm = if self.person_names {
+            normalized_person_folded("folded")
+        } else {
+            normalized_folded("folded")
+        };
         let digest = if native {
             "sha256(hit.raw)"
         } else {
@@ -452,6 +474,7 @@ impl Plan {
         // groups before unnesting. This avoids both a full row/query product
         // and exploding every shortlisted string into all its substrings.
         // Each group appears once in the list; keep at most two final hits.
+        let swaps = short_name_swaps("needle");
         format!(
             "WITH bound AS (SELECT $1::VARCHAR[] AS terms),
              needles AS (
@@ -460,12 +483,13 @@ impl Plan {
                                     lambda key: key <> '') AS keys, {keys} AS company_keys
                  FROM bound, range(0, (len(terms) - 1) // {QUERY_STRIDE}) q(ix)
              ), limits AS (
-                 SELECT *, length(needle) AS n,
+                 SELECT *, length(needle) AS n, {swaps} AS short_swaps,
                         CASE WHEN n < 4 THEN 0 WHEN n < 8 THEN 1 WHEN n < 15 THEN 2 ELSE 3 END AS k
                  FROM needles
              ), packed AS (
                  SELECT list(struct_pack(
                      grp := grp, needle := needle, n := n, k := k, company_keys := company_keys,
+                     short_swaps := short_swaps,
                      a := keys[1], b := keys[2], c := keys[3], d := keys[4]
                  ) ORDER BY grp) AS options
                  FROM limits
@@ -483,7 +507,7 @@ impl Plan {
                      unnest(list_filter(options, lambda q:
                          CASE {admits_alias}
                               WHEN abs(length(norm) - q.n) > q.k THEN FALSE
-                              WHEN q.k = 0 THEN norm = q.needle
+                              WHEN q.k = 0 THEN norm = q.needle OR list_contains(q.short_swaps, norm)
                               ELSE contains(norm, q.a)
                                 OR coalesce(contains(norm, q.b), FALSE)
                                 OR coalesce(contains(norm, q.c), FALSE)
@@ -492,7 +516,8 @@ impl Plan {
                  FROM normal_rows, packed
                  WHERE length(norm) BETWEEN {min_len} AND {max_len}
              ), distances AS (
-                 SELECT raw, locators, chosen.grp AS grp, chosen.n AS n, chosen.k AS k,
+                 SELECT raw, locators, chosen.grp AS grp, chosen.n AS n,
+                        CASE WHEN list_contains(chosen.short_swaps, norm) THEN 1 ELSE chosen.k END AS k,
                         {is_alias} AS alias_match,
                         CASE WHEN norm = chosen.needle THEN 0
                              WHEN alias_match THEN 1

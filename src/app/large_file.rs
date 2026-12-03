@@ -55,6 +55,19 @@ impl OctaApp {
         let Some(size_bytes) = large_size(path, self.settings.large_file_min_bytes) else {
             return false;
         };
+        // The large CSV scanner uses raw UTF-8 offsets. Marked UTF-16
+        // belongs on the ordinary CSV reader, which decodes bounded pages
+        // and can resume by record number instead of seeking decoded bytes.
+        if path.extension().is_some_and(|ext|
+            ["csv", "tsv", "tab"].iter().any(|name| ext.eq_ignore_ascii_case(name))) {
+            use std::io::Read;
+            let mut prefix = [0; 2];
+            if std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut prefix)).is_ok()
+                && matches!(prefix, [0xff, 0xfe] | [0xfe, 0xff])
+            {
+                return false;
+            }
+        }
         if self.large_open_job.is_some() || self.large_convert_job.is_some() {
             self.pending_open_queue.push_front(path.to_owned());
             return true;

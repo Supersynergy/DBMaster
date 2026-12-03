@@ -53,3 +53,21 @@ fn streamed_rows_get_the_conversions_the_first_rows_got() {
     assert_eq!(rows[2][0], CellValue::Null);
     assert_eq!(rows[2][1], CellValue::Null);
 }
+
+#[test]
+fn failed_csv_page_stays_partial_and_stops_automatic_reload() {
+    use std::sync::{Arc, Mutex};
+    let mut app = OctaApp::new(vec![], Default::default(), octa::ui::settings::IconVariant::Rose);
+    let tab = &mut app.tabs[app.active_tab];
+    tab.table.total_rows = Some(usize::MAX);
+    tab.bg_can_load_more = true;
+    tab.bg_row_buffer = Some(Arc::new(Mutex::new(Vec::new())));
+    let marker = "Invalid UTF-16 delimited text";
+    tab.bg_csv_error = Some(Arc::new(Mutex::new(Some(marker.into()))));
+    tab.bg_loading_done.store(true, std::sync::atomic::Ordering::Relaxed);
+    app.drain_background_rows(&egui::Context::default());
+    let tab = &app.tabs[app.active_tab];
+    assert!(tab.table.is_partial());
+    assert!(!tab.bg_can_load_more && tab.bg_row_buffer.is_none() && tab.bg_csv_error.is_none());
+    assert!(app.status_message.as_ref().is_some_and(|(message, _)| message.contains(marker)));
+}

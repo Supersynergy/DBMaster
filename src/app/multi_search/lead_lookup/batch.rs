@@ -214,12 +214,11 @@ impl Request {
                     return Ok(None);
                 }
                 let mut company = fuzzy_batch::Plan::with_company_aliases(&terms, book)?;
-                if company.company_aliases {
-                    company.person_variant = Some(Box::new(fuzzy_batch::Plan::with_company_aliases(&terms, None)?));
-                }
+                company.person_variant = Some(Box::new(fuzzy_batch::Plan::with_people(&terms)?));
                 Ok(Some(company))
             }
-            _ => fuzzy_batch::Plan::with_company_aliases(&self.entries, book).map(Some),
+            Mode::Person => fuzzy_batch::Plan::with_people(&self.entries).map(Some),
+            Mode::Company => fuzzy_batch::Plan::with_company_aliases(&self.entries, book).map(Some),
         }
     }
 

@@ -107,7 +107,21 @@ impl OctaApp {
             }
         }
         if loading_done {
+            let failure = self.tabs[self.active_tab].bg_csv_error.take()
+                .and_then(|slot| slot.lock().ok()?.take());
             self.tabs[self.active_tab].bg_row_buffer = None;
+            if let Some(error) = failure {
+                // A failed decode is not an end-of-file result. Keep the
+                // partial-save warning and stop automatic retries.
+                let tab = &mut self.tabs[self.active_tab];
+                tab.bg_can_load_more = false;
+                tab.loading_all = false;
+                self.status_message = Some((
+                    octa::i18n::t("msg.read_file_failed").replace("{error}", &error),
+                    std::time::Instant::now(),
+                ));
+                return;
+            }
             // A whole-table load that was cancelled or failed keeps what
             // arrived, and the tab must still be able to scroll for the rest.
             // The scroll path itself stays off after a failed page (see

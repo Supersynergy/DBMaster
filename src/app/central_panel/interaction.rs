@@ -537,6 +537,7 @@ impl OctaApp {
             let done_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let exhausted_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
             tab.bg_row_buffer = Some(buffer.clone());
+            tab.bg_csv_error = None;
             tab.bg_loading_done = done_flag.clone();
             tab.bg_file_exhausted = exhausted_flag.clone();
 
@@ -687,6 +688,8 @@ impl OctaApp {
                         }
                     });
                 } else if format_name == "CSV" || format_name == "TSV" {
+                    let failure = Arc::new(Mutex::new(None));
+                    tab.bg_csv_error = Some(failure.clone());
                     let delimiter = if format_name == "TSV" {
                         b'\t'
                     } else {
@@ -710,7 +713,9 @@ impl OctaApp {
                                 resume: csv_resume,
                             },
                         ) {
-                            eprintln!("Background CSV loading error: {e:#}");
+                            if let Ok(mut slot) = failure.lock() {
+                                *slot = Some(format!("{e:#}"));
+                            }
                         }
                     });
                 }

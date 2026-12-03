@@ -819,3 +819,104 @@ fn postcodes_with_a_leading_zero_survive_a_save_as_parquet() {
     assert_eq!(back.get(0, 0), Some(&CellValue::String("01067".into())));
     assert_eq!(back.get(1, 0), Some(&CellValue::String("10115".into())));
 }
+
+fn encode_marked_utf16(text: &str, little_endian: bool) -> Vec<u8> {
+    let mut out = if little_endian { vec![0xff, 0xfe] } else { vec![0xfe, 0xff] };
+    for unit in text.encode_utf16() {
+        out.extend_from_slice(&if little_endian { unit.to_le_bytes() } else { unit.to_be_bytes() });
+    }
+    out
+}
+
+#[test]
+fn utf16_csv_grid_uses_declared_delimiter_and_replays_bounded_pages() {
+    use std::sync::{Arc, Mutex, atomic::AtomicBool};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("export.csv");
+    let text = "sep=;\r\nid;name;note\r\n0007;Größe;\"東京\r\n😀\"\r\n0008;Martha;next\r\n0009;Nora;end\r\n";
+    for little_endian in [true, false] {
+        let data = encode_marked_utf16(text, little_endian);
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(detect_delimiter(&path), Some(b';'));
+        assert!(analyze_delimited(&path, b';').is_none());
+        let complete = CsvReader.read_file(&path).unwrap();
+        assert_eq!(complete.get(0, 0), Some(&CellValue::String("0007".into())));
+        assert_eq!(complete.get(0, 2), Some(&CellValue::String("東京\r\n😀".into())));
+        assert_eq!(read_delimited_opts(&path, b',', "CSV", &ReadOptions::default()).unwrap().rows, complete.rows);
+        let first = {
+            let _guard = octa::formats::InitialLoadRowsGuard::new(1);
+            CsvReader.read_file(&path).unwrap()
+        };
+        assert_eq!(first.rows, complete.rows[..1]);
+        assert!(first.total_rows.is_some());
+        let position = csv::Position::new();
+        let resume: ChunkResume = Arc::new(Mutex::new(Some((1, position))));
+        for skip_rows in 1..3 {
+            let buffer = Arc::new(Mutex::new(Vec::new()));
+            load_csv_rows_chunk(&path, b';',
+                ChunkSpec { skip_rows, max_rows: 1, num_cols: 3 },
+                ChunkSink { buffer: buffer.clone(), done: Arc::new(AtomicBool::new(false)),
+                    exhausted: Arc::new(AtomicBool::new(false)), resume: resume.clone() }).unwrap();
+            assert_eq!(buffer.lock().unwrap().as_slice(), &complete.rows[skip_rows..skip_rows + 1]);
+            assert!(resume.lock().unwrap().is_none(), "Decoded offsets must not be used as seek offsets");
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+    }
+}
+
+#[test]
+fn utf16_write_preserves_the_existing_marker_and_reopens_split_unicode() {
+    use octa::formats::write_options::CsvOptions;
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("original.TAB");
+    let new = dir.path().join("copy.TAB");
+    // Make the UTF-8 output long enough to cross the writer buffer and include
+    // both three- and four-byte scalars near a boundary.
+    let note = format!("{}東京😀", "x".repeat(8190));
+    let text = format!("id\tnote\r\n0007\t{note}\r\n");
+    for little_endian in [true, false] {
+        let original = encode_marked_utf16(&text, little_endian);
+        std::fs::write(&old, &original).unwrap();
+        let table = TsvReader.read_file(&old).unwrap();
+        let opts = CsvOptions { bom: true, crlf: true, ..Default::default() };
+        write_delimited_with(&old, &table, &opts, b'\t').unwrap();
+        let written = std::fs::read(&old).unwrap();
+        assert_eq!(&written[..2], &original[..2]);
+        assert_eq!(written, original);
+        assert_eq!(TsvReader.read_file(&old).unwrap().get(0, 1), Some(&CellValue::String(note.clone())));
+        write_delimited_with(&new, &table, &opts, b'\t').unwrap();
+        assert!(std::fs::read(&new).unwrap().starts_with(b"\xef\xbb\xbf"));
+    }
+}
+
+#[test]
+fn utf16_malformed_input_is_not_silently_repaired_or_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("bad.csv");
+    let mut data = encode_marked_utf16("id,name\n0007,test\n", true);
+    data.extend_from_slice(&[0x00, 0xd8]); // dangling high surrogate
+    std::fs::write(&source, &data).unwrap();
+    assert!(CsvReader.read_file(&source).is_err());
+    assert!(read_delimited_opts(&source, b',', "CSV",
+        &ReadOptions { lossy_utf8: true, ..Default::default() }).is_err());
+    assert_eq!(std::fs::read(&source).unwrap(), data);
+}
+
+#[test]
+fn utf16_normal_sql_import_keeps_text_keys_and_unicode() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("export.csv");
+    for little_endian in [true, false] {
+        let data = encode_marked_utf16("id;company_name\n0007;Märtha\n", little_endian);
+        std::fs::write(&path, &data).unwrap();
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_octa"))
+            .env("OCTA_CONFIG_DIR", dir.path())
+            .env("OCTA_NO_KEYRING", "1")
+            .arg("--sql").arg(&path)
+            .args(["-q", "SELECT id, company_name FROM data", "-f", "tsv"])
+            .output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(String::from_utf8(result.stdout).unwrap(), "id\tcompany_name\n0007\tMärtha\n");
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+    }
+}

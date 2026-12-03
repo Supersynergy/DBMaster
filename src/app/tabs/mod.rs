@@ -299,6 +299,7 @@ impl TabState {
             raw_csv_quote: RawCsvQuote::default(),
             raw_csv_escape: RawCsvEscape::default(),
             bg_row_buffer: None,
+            bg_csv_error: None,
             date_detect: None,
             saving: None,
             bg_loading_done: Arc::new(std::sync::atomic::AtomicBool::new(true)),

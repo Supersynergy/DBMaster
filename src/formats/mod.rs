@@ -133,7 +133,7 @@ pub fn write_slices<T: std::borrow::Borrow<DataTable>>(
 ) -> Result<()> {
     write_atomically(path, |tmp| match format {
         SliceFormat::Delimited { opts, delimiter } => {
-            csv_reader::write_delimited_slices(tmp, columns, slices, opts, *delimiter)
+            csv_reader::write_delimited_slices(tmp, path, columns, slices, opts, *delimiter)
         }
         SliceFormat::Parquet(opts) => {
             let mut writer = parquet_reader::ParquetStreamWriter::create(tmp, columns, opts)?;
