@@ -10,6 +10,8 @@ use std::cmp::Ordering;
 
 use super::{CellValue, DataTable};
 
+#[path = "formulas_annuity.rs"]
+mod annuity;
 #[path = "formulas_cashflow.rs"]
 mod cashflow;
 #[path = "formulas_control.rs"]
@@ -26,6 +28,8 @@ mod lex;
 mod lookup;
 #[path = "formulas_means.rs"]
 mod means;
+#[path = "formulas_multiples.rs"]
+mod multiples;
 #[path = "formulas_numbervalue.rs"]
 mod numbervalue;
 #[path = "formulas_order.rs"]
@@ -203,9 +207,12 @@ enum Function {
     SquareRoot,
     SumSquares,
     Round(Rounding),
+    Multiple(multiples::Kind),
     If,
     IfError,
     Ifs,
+    Choose,
+    Switch,
     Logical(control::Logical),
     Lookup(lookup::ResultKind),
     TableLookup(lookup::Axis),
@@ -224,6 +231,7 @@ enum Function {
     Power,
     NetPresentValue,
     DatedNetPresentValue,
+    Annuity(annuity::Kind),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -290,10 +298,28 @@ fn function_named(name: &str) -> Option<Function> {
         ("GESTUTZTMITTEL", Function::Mean(means::Kind::Trimmed)),
         ("NUMBERVALUE", Function::NumberValue),
         ("ZAHLENWERT", Function::NumberValue),
+        ("PMT", Function::Annuity(annuity::Kind::Payment)),
+        ("RMZ", Function::Annuity(annuity::Kind::Payment)),
+        ("PV", Function::Annuity(annuity::Kind::Present)),
+        ("BW", Function::Annuity(annuity::Kind::Present)),
+        ("FV", Function::Annuity(annuity::Kind::Future)),
+        ("ZW", Function::Annuity(annuity::Kind::Future)),
         ("NPV", Function::NetPresentValue),
         ("NBW", Function::NetPresentValue),
         ("XNPV", Function::DatedNetPresentValue),
         ("XKAPITALWERT", Function::DatedNetPresentValue),
+        ("MROUND", Function::Multiple(multiples::Kind::Nearest)),
+        ("VRUNDEN", Function::Multiple(multiples::Kind::Nearest)),
+        ("CEILING.MATH", Function::Multiple(multiples::Kind::Ceiling)),
+        (
+            "OBERGRENZE.MATHEMATIK",
+            Function::Multiple(multiples::Kind::Ceiling),
+        ),
+        ("FLOOR.MATH", Function::Multiple(multiples::Kind::Floor)),
+        (
+            "UNTERGRENZE.MATHEMATIK",
+            Function::Multiple(multiples::Kind::Floor),
+        ),
         ("LEN", Function::Text(text::Kind::Length)),
         ("LÄNGE", Function::Text(text::Kind::Length)),
         ("EXACT", Function::Text(text::Kind::Exact)),
@@ -437,6 +463,10 @@ fn function_named(name: &str) -> Option<Function> {
         ("POTENZ", Function::Power),
         ("IFS", Function::Ifs),
         ("WENNS", Function::Ifs),
+        ("CHOOSE", Function::Choose),
+        ("WAHL", Function::Choose),
+        ("SWITCH", Function::Switch),
+        ("ERSTERWERT", Function::Switch),
         ("AND", Function::Logical(control::Logical::And)),
         ("UND", Function::Logical(control::Logical::And)),
         ("OR", Function::Logical(control::Logical::Or)),
@@ -817,8 +847,10 @@ fn eval_function(
         Function::SumProduct => return product::evaluate(tokens, pos, context),
         Function::SumSquares => return squares::evaluate(tokens, pos, context),
         Function::NumberValue => return numbervalue::evaluate(tokens, pos, context),
+        Function::Annuity(kind) => return annuity::evaluate(kind, tokens, pos, context),
         Function::NetPresentValue => return cashflow::periodic(tokens, pos, context),
         Function::DatedNetPresentValue => return cashflow::dated(tokens, pos, context),
+        Function::Multiple(kind) => return multiples::evaluate(kind, tokens, pos, context),
         Function::Text(kind) => return text::evaluate(kind, tokens, pos, context),
         Function::Mean(kind) => return means::evaluate(kind, tokens, pos, context),
         Function::Rank(kind) => return order::rank(kind, tokens, pos, context),
@@ -827,6 +859,8 @@ fn eval_function(
         Function::If => return control::evaluate_if(tokens, pos, context),
         Function::IfError => return control::evaluate_if_error(tokens, pos, context),
         Function::Ifs => return control::evaluate_ifs(tokens, pos, context),
+        Function::Choose => return control::evaluate_choose(tokens, pos, context),
+        Function::Switch => return control::evaluate_switch(tokens, pos, context),
         Function::Logical(op) => return control::evaluate_logical(op, tokens, pos, context),
         _ => {}
     }

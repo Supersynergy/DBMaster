@@ -12,6 +12,7 @@ use octa::ui::settings::{
 impl eframe::App for OctaApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        octa::ui::theme::apply_motion(&ctx, self.settings.reduce_motion);
         // `cfg!` rather than `#[cfg]`: the branch stays type-checked on the
         // Linux CI even though only Windows runs it.
         if cfg!(windows) && std::mem::take(&mut self.taskbar_icon_pending) {
@@ -114,7 +115,8 @@ impl eframe::App for OctaApp {
         // (MSIX) copy runs it too: the Store installs updates on its own
         // schedule, days late at times, so the user wants to hear of a
         // release and go fetch it (user's call 2026-10-30).
-        if !self.startup_update_started
+        if option_env!("DBMASTER_RELEASE_BUILD").is_none()
+            && !self.startup_update_started
             && self.settings.check_updates_on_start
             && env!("CARGO_PKG_VERSION") != "0.0.0-dev"
         {
@@ -158,7 +160,6 @@ impl eframe::App for OctaApp {
         self.drive_pending_load(&ctx);
         self.poll_date_detection(&ctx);
         self.poll_column_casts(&ctx);
-        self.drive_sql_imports(&ctx);
         self.drive_other_tab_copies(&ctx);
         self.drive_save_jobs(&ctx);
         self.poll_large_exports(&ctx);
@@ -280,6 +281,9 @@ impl eframe::App for OctaApp {
         }
         self.pending_protected_origins.clear();
         self.stop_save_jobs();
+        // Fetched library tables: a run that keeps nothing removes its run
+        // folder, a kept cache writes its index.
+        octa::sql::library::cache::LibraryCache::global().shutdown();
         self.chat.ollama.stop_server();
         octa::diagnostics::crash::clear_running();
     }

@@ -318,6 +318,10 @@ pub enum ShortcutAction {
     DeleteRow,
     InsertRowBelow,
     ToggleSqlPanel,
+    /// Settings, opened on Libraries, as the SQL workspace's **+ New
+    /// library...** does. No menu entry (user, 2026-11-28: libraries belong
+    /// to the SQL editor and Settings, not the Analyse menu).
+    Libraries,
     /// Jump the selected cell to the top of the column.
     JumpFirstRow,
     /// Jump the selected cell to the bottom of the column.
@@ -361,7 +365,10 @@ pub enum ShortcutAction {
     /// (the binding is discoverable via Settings -> Shortcuts).
     OpenColumnFilter,
     FilterToCellValue,
+    OpenRowLinks,
+    FilterByCellColour,
     SelectBlanks,
+    ShowPivotSource,
     /// Cycle to the next available view mode for the active tab. The cycle
     /// order matches the View menu (Table, Raw, Markdown, Notebook,
     /// JSON Tree); modes that aren't applicable to the current file are
@@ -425,6 +432,9 @@ pub enum ShortcutAction {
     /// All Open Tabs or Directory and a results list. Reachable via
     /// **Search -> Multi-search...**.
     MultiSearch,
+    OpenLeadBatch,
+    OpenLeadReview,
+    OpenLeadCompare,
     /// Jump to the next cell flagged by validation or outlier detection.
     NextProblem,
     /// Jump to the previous flagged cell.
@@ -463,6 +473,13 @@ pub enum ShortcutAction {
     /// Open the Calculated-column dialog. Also **Columns -> Calculated column...**.
     OpenCalculatedColumn,
     OpenFormulaExamples,
+    OpenRelatedRefresh,
+    OpenFormulaDependencies,
+    OpenFormulaVersions,
+    OpenModelPackage,
+    OpenModelImport,
+    OpenFormulaScope,
+    OpenFullTableFormula,
     /// Columns -> Number bands...
     OpenBands,
     /// Data -> Reference data...
@@ -499,6 +516,7 @@ pub enum ShortcutAction {
     OpenSchemaDrift,
     /// Open the Merge versions dialog. Also **File -> Merge versions...**.
     OpenMergeVersions,
+    OpenMergePriority,
     /// Open the Earlier versions dialog. Also **File -> Earlier versions...**.
     OpenFileVersions,
     /// Export the open database table's schema to files. Also the
@@ -518,6 +536,7 @@ pub enum ShortcutAction {
     OpenFolderCompare,
     OpenDataDrift,
     OpenRelMap,
+    OpenTemporalRelationship,
     /// Open the Join key finder. Also **Analyse -> Join key finder...**.
     OpenJoinKeys,
     /// Open Join diagnostics. Also **Analyse -> Join diagnostics...**.
@@ -584,6 +603,9 @@ pub enum ShortcutAction {
     /// Lay out the SQL editor's query (the marked part, or all of it) in the
     /// style set under Settings -> SQL. Also the SQL panel's **Format**.
     FormatSql,
+    /// Switch the SQL panel's **Libraries** button: library names work in
+    /// the tab's queries, which then run on Local DuckDB.
+    ToggleSqlLibraries,
     /// Fit every column of the SQL result grid to its title and longest loaded
     /// value. Also the SQL panel's **Fit columns**.
     FitSqlResultColumns,
@@ -633,6 +655,13 @@ pub enum ShortcutAction {
     /// Open the binary viewer on the selected cell (the cell menu's
     /// **View contents...**).
     OpenBinaryViewer,
+    /// The cell menu's **File** entries on the selected cell, whose text
+    /// names a local file: open it, show it in the file manager, open it in a
+    /// new tab, copy its full path.
+    OpenCellFile,
+    RevealCellFile,
+    OpenCellFileInTab,
+    CopyCellFilePath,
     /// Open the Compare-distributions dialog. Also
     /// **Analyse -> Compare distributions...**.
     OpenDistCompare,
@@ -660,6 +689,8 @@ pub enum ShortcutAction {
     /// Open a folder in the directory tree. Also
     /// **File -> Open Directory...**.
     OpenDirectory,
+    /// Open the root of the folder sidebar in the system file manager.
+    OpenDirectoryInManager,
     /// Open the git-version compare dialog. Also
     /// **View -> Compare with git version...**.
     OpenGitCompare,
@@ -675,6 +706,7 @@ pub enum ShortcutAction {
     ToggleDbBrowser,
     /// Toggle display-only crosshair lines for the active table cell.
     ToggleFocusGuides,
+    OpenNamedViews,
     /// Split the table view into two stacked panes of the same table, or
     /// close the split. Also **View -> Split view**.
     ToggleSplitView,
@@ -745,6 +777,7 @@ impl ShortcutAction {
             Self::DeleteRow => "Delete selected row(s)",
             Self::InsertRowBelow => "Insert row below",
             Self::ToggleSqlPanel => "Toggle SQL panel",
+            Self::Libraries => "Libraries...",
             Self::JumpFirstRow => "Jump to first row",
             Self::JumpLastRow => "Jump to last row",
             Self::JumpFirstCol => "Jump to first column",
@@ -764,7 +797,10 @@ impl ShortcutAction {
             Self::OpenDocumentation => "Open documentation",
             Self::OpenColumnFilter => "Filter by value or shape...",
             Self::FilterToCellValue => "Filter table to this value",
+            Self::OpenRowLinks => "Lead contacts: email, phone and website",
+            Self::FilterByCellColour => "Filter by colour",
             Self::SelectBlanks => "Select blank cells",
+            Self::ShowPivotSource => "Show pivot source rows",
             Self::CycleViewMode => "Cycle view mode",
             Self::ToggleReadOnly => "Toggle read-only mode",
             Self::ToggleFollow => "Follow file",
@@ -782,6 +818,9 @@ impl ShortcutAction {
             Self::ExportSchema => "Export schema...",
             Self::SaveTableToDb => "Save to database...",
             Self::MultiSearch => "Open multi-search panel",
+            Self::OpenLeadBatch => "Lead batch search...",
+            Self::OpenLeadReview => "Lead review export...",
+            Self::OpenLeadCompare => "Compare lead candidates",
             Self::NextProblem => "Jump to next flagged cell",
             Self::PrevProblem => "Jump to previous flagged cell",
             Self::OpenChart => "Open chart tab",
@@ -796,6 +835,13 @@ impl ShortcutAction {
             Self::OpenHashColumns => "Hash columns...",
             Self::OpenCalculatedColumn => "Calculated column...",
             Self::OpenFormulaExamples => "Formula examples...",
+            Self::OpenRelatedRefresh => "Check relationship changes...",
+            Self::OpenFormulaDependencies => "Formula dependencies...",
+            Self::OpenFormulaVersions => "Formula versions...",
+            Self::OpenModelPackage => "Export model package...",
+            Self::OpenModelImport => "Import model package...",
+            Self::OpenFormulaScope => "Formula row scope...",
+            Self::OpenFullTableFormula => "DuckDB full-table formula...",
             Self::OpenBands => "Number bands...",
             Self::OpenReferenceData => "Reference data...",
             Self::OpenClassify => "Classify with Jev...",
@@ -814,6 +860,10 @@ impl ShortcutAction {
             Self::OpenLookups => "Find lookup tables...",
             Self::OpenCellHistory => "Cell history...",
             Self::OpenBinaryViewer => "View cell contents...",
+            Self::OpenCellFile => "Open the cell's file",
+            Self::RevealCellFile => "Show the cell's file in file manager",
+            Self::OpenCellFileInTab => "Open the cell's file in new tab...",
+            Self::CopyCellFilePath => "Copy the cell's file path",
             Self::OpenDistCompare => "Compare distributions...",
             Self::OpenReferential => "Referential integrity...",
             Self::OpenTranspose => "Transpose",
@@ -824,12 +874,14 @@ impl ShortcutAction {
             Self::OpenTimeCalc => "Date/Time calculation...",
             Self::ExportPdf => "Export to PDF...",
             Self::OpenDirectory => "Open directory...",
+            Self::OpenDirectoryInManager => "Open folder in file manager",
             Self::OpenGitCompare => "Compare with git version...",
             Self::ExplainFile => "Explain this file",
             Self::OpenAiReport => "Report AI content...",
             Self::ToggleCloudBrowser => "Toggle cloud panel",
             Self::ToggleDbBrowser => "Toggle databases panel",
             Self::ToggleFocusGuides => "Focus cell guides",
+            Self::OpenNamedViews => "Named views...",
             Self::ToggleSplitView => "Split view",
             Self::ToggleSplitSideBySide => "Split side by side",
             Self::AddSplitPane => "Add split pane",
@@ -837,6 +889,7 @@ impl ShortcutAction {
             Self::OpenBatchConvert => "Batch convert...",
             Self::OpenSchemaDrift => "Schema drift...",
             Self::OpenMergeVersions => "Merge versions...",
+            Self::OpenMergePriority => "Review source priority...",
             Self::OpenFileVersions => "Earlier versions...",
             Self::OpenDbExport => "Export database tables...",
             Self::OpenTestData => "Generate test data...",
@@ -847,6 +900,7 @@ impl ShortcutAction {
             Self::OpenFolderCompare => "Compare folders...",
             Self::OpenDataDrift => "Data drift...",
             Self::OpenRelMap => "Relationship map...",
+            Self::OpenTemporalRelationship => "Time-valid relationship...",
             Self::OpenJoinKeys => "Join key finder...",
             Self::OpenJoinDiag => "Join diagnostics...",
             Self::OpenHarmonise => "Harmonise schemas...",
@@ -873,6 +927,7 @@ impl ShortcutAction {
             Self::RunSqlOnServer => "Run SQL on server",
             Self::ToggleSqlComment => "Comment / uncomment SQL lines",
             Self::FormatSql => "Format SQL",
+            Self::ToggleSqlLibraries => "Use libraries in the SQL panel",
             Self::FitSqlResultColumns => "Auto-fit SQL result columns",
             Self::ExplainQuery => "Explain query plan",
             Self::AddSqlEditor => "New SQL editor",
@@ -953,7 +1008,11 @@ impl ShortcutAction {
             Self::OpenSettings => KeyCombo::plain(Key::F3),
             Self::OpenDocumentation => KeyCombo::plain(Key::F1),
             Self::OpenColumnFilter => KeyCombo::ctrl_shift(Key::F),
-            Self::FilterToCellValue | Self::SelectBlanks => KeyCombo::UNBOUND,
+            Self::FilterToCellValue
+            | Self::OpenRowLinks
+            | Self::FilterByCellColour
+            | Self::SelectBlanks
+            | Self::ShowPivotSource => KeyCombo::UNBOUND,
             Self::CycleViewMode => KeyCombo::plain(Key::F4),
             Self::ToggleReadOnly => KeyCombo::plain(Key::F8),
             Self::ToggleFollow => KeyCombo::UNBOUND,
@@ -978,6 +1037,7 @@ impl ShortcutAction {
             // already the column-filter shortcut and Ctrl+F is the
             // active-tab search - both useful enough to keep.
             Self::MultiSearch => KeyCombo::plain(Key::F6),
+            Self::OpenLeadBatch | Self::OpenLeadReview | Self::OpenLeadCompare => KeyCombo::UNBOUND,
             // F10 and Shift+F10 are the only free function keys: F1-F9 are
             // documentation, edit cell, settings, cycle view, chart,
             // multi-search, schema export, read-only and compare.
@@ -1004,7 +1064,16 @@ impl ShortcutAction {
             Self::OpenConditionalFormat => KeyCombo::ctrl_shift(Key::L),
             Self::OpenConditionalColumn => KeyCombo::ctrl_shift(Key::J),
             Self::OpenHashColumns => KeyCombo::UNBOUND,
-            Self::OpenCalculatedColumn | Self::OpenFormulaExamples => KeyCombo::UNBOUND,
+            Self::OpenCalculatedColumn
+            | Self::OpenFormulaExamples
+            | Self::OpenRelatedRefresh
+            | Self::OpenFormulaDependencies
+            | Self::OpenFormulaVersions
+            | Self::OpenModelPackage
+            | Self::OpenModelImport
+            | Self::OpenFormulaScope
+            | Self::OpenFullTableFormula
+            | Self::OpenNamedViews => KeyCombo::UNBOUND,
             Self::OpenBands => KeyCombo::UNBOUND,
             Self::OpenReferenceData => KeyCombo::UNBOUND,
             Self::OpenClassify => KeyCombo::UNBOUND,
@@ -1077,6 +1146,10 @@ impl ShortcutAction {
             | Self::OpenLookups
             | Self::OpenCellHistory
             | Self::OpenBinaryViewer
+            | Self::OpenCellFile
+            | Self::RevealCellFile
+            | Self::OpenCellFileInTab
+            | Self::CopyCellFilePath
             | Self::OpenDistCompare
             | Self::OpenReferential
             | Self::OpenTranspose
@@ -1087,6 +1160,7 @@ impl ShortcutAction {
             | Self::OpenTimeCalc
             | Self::ExportPdf
             | Self::OpenDirectory
+            | Self::OpenDirectoryInManager
             | Self::OpenGitCompare
             | Self::ExplainFile
             | Self::OpenAiReport
@@ -1098,6 +1172,7 @@ impl ShortcutAction {
             | Self::AddSplitPane
             | Self::RemoveSplitPane
             | Self::FormatSql
+            | Self::ToggleSqlLibraries
             | Self::FitSqlResultColumns
             | Self::ExplainQuery
             | Self::OpenSqlFile
@@ -1117,9 +1192,10 @@ impl ShortcutAction {
             Self::FindCommand => KeyCombo::ctrl(Key::K),
             Self::OpenBatchConvert => KeyCombo::UNBOUND,
             Self::OpenSchemaDrift => KeyCombo::UNBOUND,
-            Self::OpenMergeVersions => KeyCombo::UNBOUND,
+            Self::OpenMergeVersions | Self::OpenMergePriority => KeyCombo::UNBOUND,
             Self::OpenFileVersions => KeyCombo::UNBOUND,
             Self::OpenDbExport => KeyCombo::UNBOUND,
+            Self::Libraries => KeyCombo::UNBOUND,
             Self::OpenTestData => KeyCombo::UNBOUND,
             Self::OpenReport => KeyCombo::UNBOUND,
             Self::OpenFuzzyJoin => KeyCombo::UNBOUND,
@@ -1128,7 +1204,7 @@ impl ShortcutAction {
             Self::OpenFolderCompare => KeyCombo::UNBOUND,
             // No clipboard-safe Ctrl+Shift letter is left, so this ships unbound.
             Self::OpenDataDrift => KeyCombo::UNBOUND,
-            Self::OpenRelMap => KeyCombo::UNBOUND,
+            Self::OpenRelMap | Self::OpenTemporalRelationship => KeyCombo::UNBOUND,
             Self::OpenJoinKeys => KeyCombo::UNBOUND,
             Self::OpenJoinDiag => KeyCombo::UNBOUND,
             Self::OpenHarmonise => KeyCombo::UNBOUND,
@@ -1224,7 +1300,8 @@ impl ShortcutAction {
             | Self::OpenTableFolder
             | Self::QuitApp
             | Self::ExportPdf
-            | Self::OpenDirectory => G::File,
+            | Self::OpenDirectory
+            | Self::OpenDirectoryInManager => G::File,
             Self::NextTab
             | Self::PrevTab
             | Self::RenameActiveTab
@@ -1240,8 +1317,14 @@ impl ShortcutAction {
             | Self::ToggleFindReplace
             | Self::OpenColumnFilter
             | Self::FilterToCellValue
+            | Self::OpenRowLinks
+            | Self::FilterByCellColour
             | Self::SelectBlanks
+            | Self::ShowPivotSource
             | Self::MultiSearch
+            | Self::OpenLeadBatch
+            | Self::OpenLeadReview
+            | Self::OpenLeadCompare
             | Self::OpenChart => G::Search,
             Self::GoToCell
             | Self::JumpFirstRow
@@ -1280,6 +1363,7 @@ impl ShortcutAction {
             | Self::HideSelectedRows
             | Self::ShowHiddenRows
             | Self::CompareSelectedTabs
+            | Self::OpenNamedViews
             | Self::ToggleCloudBrowser
             | Self::ToggleDbBrowser
             | Self::ToggleFocusGuides
@@ -1298,6 +1382,7 @@ impl ShortcutAction {
             | Self::RunSqlOnServer
             | Self::ToggleSqlComment
             | Self::FormatSql
+            | Self::ToggleSqlLibraries
             | Self::FitSqlResultColumns
             | Self::ExplainQuery
             | Self::AddSqlEditor
@@ -1324,6 +1409,13 @@ impl ShortcutAction {
             | Self::OpenHashColumns
             | Self::OpenCalculatedColumn
             | Self::OpenFormulaExamples
+            | Self::OpenRelatedRefresh
+            | Self::OpenFormulaDependencies
+            | Self::OpenFormulaVersions
+            | Self::OpenModelPackage
+            | Self::OpenModelImport
+            | Self::OpenFormulaScope
+            | Self::OpenFullTableFormula
             | Self::OpenBands
             | Self::OpenReferenceData
             | Self::OpenClassify
@@ -1344,8 +1436,10 @@ impl ShortcutAction {
             | Self::OpenBatchConvert
             | Self::OpenSchemaDrift
             | Self::OpenMergeVersions
+            | Self::OpenMergePriority
             | Self::OpenFileVersions
             | Self::OpenDbExport
+            | Self::Libraries
             | Self::OpenTestData
             | Self::OpenReport
             | Self::OpenAutoRefresh
@@ -1355,6 +1449,7 @@ impl ShortcutAction {
             | Self::OpenFolderCompare
             | Self::OpenDataDrift
             | Self::OpenRelMap
+            | Self::OpenTemporalRelationship
             | Self::OpenJoinKeys
             | Self::OpenJoinDiag
             | Self::OpenHarmonise
@@ -1369,6 +1464,10 @@ impl ShortcutAction {
             | Self::OpenLookups
             | Self::OpenCellHistory
             | Self::OpenBinaryViewer
+            | Self::OpenCellFile
+            | Self::RevealCellFile
+            | Self::OpenCellFileInTab
+            | Self::CopyCellFilePath
             | Self::OpenDistCompare
             | Self::OpenReferential
             | Self::OpenTranspose
@@ -1439,6 +1538,7 @@ impl ShortcutAction {
             Self::DeleteRow => "edit_menu.delete_row",
             Self::InsertRowBelow => "edit_menu.insert_row",
             Self::ToggleSqlPanel => "analyse_menu.sql",
+            Self::Libraries => "command.libraries",
             Self::JumpFirstRow => "command.jump_first_row",
             Self::JumpLastRow => "command.jump_last_row",
             Self::JumpFirstCol => "command.jump_first_col",
@@ -1458,7 +1558,10 @@ impl ShortcutAction {
             Self::OpenDocumentation => "help_menu.documentation",
             Self::OpenColumnFilter => "columns_menu.filter",
             Self::FilterToCellValue => "dialog.vf_filter_to_value",
+            Self::OpenRowLinks => "row_links.command",
+            Self::FilterByCellColour => "facet.by_colour",
             Self::SelectBlanks => "search_menu.select_blanks",
+            Self::ShowPivotSource => "pivot.show_source",
             Self::CycleViewMode => "command.cycle_view_mode",
             Self::ToggleReadOnly => "view_menu.readonly",
             Self::ToggleFollow => "live.follow",
@@ -1476,6 +1579,9 @@ impl ShortcutAction {
             Self::ExportSchema => "file_menu.export_schema",
             Self::SaveTableToDb => "file_menu.save_to_db",
             Self::MultiSearch => "search_menu.multi_search",
+            Self::OpenLeadBatch => "lead_batch.command",
+            Self::OpenLeadReview => "lead_review.command",
+            Self::OpenLeadCompare => "lead_compare.title",
             Self::NextProblem => "command.next_problem",
             Self::PrevProblem => "command.prev_problem",
             Self::OpenChart => "analyse_menu.chart",
@@ -1490,6 +1596,13 @@ impl ShortcutAction {
             Self::OpenHashColumns => "hashcols.menu",
             Self::OpenCalculatedColumn => "calc.menu",
             Self::OpenFormulaExamples => "dialog.formula_examples",
+            Self::OpenRelatedRefresh => "related_refresh.command",
+            Self::OpenFormulaDependencies => "formula_deps.command",
+            Self::OpenFormulaVersions => "formula_versions.command",
+            Self::OpenModelPackage => "model_package.command",
+            Self::OpenModelImport => "model_import.command",
+            Self::OpenFormulaScope => "formula_scope.command",
+            Self::OpenFullTableFormula => "duckdb_formula.command",
             Self::OpenBands => "bands.menu",
             Self::OpenReferenceData => "refdata.menu",
             Self::OpenClassify => "classify.menu",
@@ -1511,6 +1624,10 @@ impl ShortcutAction {
             Self::OpenLookups => "analyse_menu.lookups",
             Self::OpenCellHistory => "context_menu.cell_history",
             Self::OpenBinaryViewer => "binview.menu",
+            Self::OpenCellFile => "context_menu.cell_file_open",
+            Self::RevealCellFile => "context_menu.cell_file_reveal",
+            Self::OpenCellFileInTab => "context_menu.cell_file_tab",
+            Self::CopyCellFilePath => "context_menu.cell_file_copy",
             Self::OpenDistCompare => "distcmp.menu",
             Self::OpenReferential => "refint.menu",
             Self::OpenTranspose => "analyse_menu.transpose",
@@ -1521,12 +1638,14 @@ impl ShortcutAction {
             Self::OpenTimeCalc => "toolbar.time_calc",
             Self::ExportPdf => "file_menu.export_pdf",
             Self::OpenDirectory => "file_menu.open_directory",
+            Self::OpenDirectoryInManager => "start.open_folder_external",
             Self::OpenGitCompare => "view_menu.compare_git",
             Self::ExplainFile => "chat.explain",
             Self::OpenAiReport => "ai_report.menu",
             Self::ToggleCloudBrowser => "file_menu.cloud_connections",
             Self::ToggleDbBrowser => "file_menu.databases",
             Self::ToggleFocusGuides => "view_menu.focus_guides",
+            Self::OpenNamedViews => "named_views.title",
             Self::ToggleSplitView => "view_menu.split",
             Self::ToggleSplitSideBySide => "view_menu.split_side",
             Self::AddSplitPane => "view_menu.add_pane",
@@ -1534,6 +1653,7 @@ impl ShortcutAction {
             Self::OpenBatchConvert => "file_menu.batch_convert",
             Self::OpenSchemaDrift => "file_menu.schema_drift",
             Self::OpenMergeVersions => "file_menu.merge_versions",
+            Self::OpenMergePriority => "merge_priority.command",
             Self::OpenFileVersions => "file_menu.versions",
             Self::OpenDbExport => "command.open_db_export",
             Self::OpenTestData => "testdata.menu",
@@ -1544,6 +1664,7 @@ impl ShortcutAction {
             Self::OpenFolderCompare => "analyse_menu.folder_compare",
             Self::OpenDataDrift => "datadrift.menu",
             Self::OpenRelMap => "relmap.menu",
+            Self::OpenTemporalRelationship => "temporal_rel.command",
             Self::OpenJoinKeys => "analyse_menu.join_keys",
             Self::OpenJoinDiag => "analyse_menu.join_diag",
             Self::OpenHarmonise => "file_menu.harmonise",
@@ -1570,6 +1691,7 @@ impl ShortcutAction {
             Self::RunSqlOnServer => "command.run_sql_on_server",
             Self::ToggleSqlComment => "command.toggle_sql_comment",
             Self::FormatSql => "sql.format",
+            Self::ToggleSqlLibraries => "library.button",
             Self::FitSqlResultColumns => "sql.fit_columns",
             Self::ExplainQuery => "explain.button",
             Self::AddSqlEditor => "command.add_sql_editor",
@@ -1620,11 +1742,13 @@ impl ShortcutAction {
             | Self::SaveTableToDb
             | Self::ExportPdf
             | Self::OpenDirectory
+            | Self::OpenDirectoryInManager
             | Self::ToggleCloudBrowser
             | Self::ToggleDbBrowser
             | Self::OpenBatchConvert
             | Self::OpenSchemaDrift
             | Self::OpenMergeVersions
+            | Self::OpenMergePriority
             | Self::OpenFileVersions
             | Self::OpenReport
             | Self::OpenHarmonise
@@ -1651,13 +1775,23 @@ impl ShortcutAction {
             | Self::ToggleRecipePanel
             | Self::ApplyRecipe => "menu.edit",
             Self::SelectBlanks => "menu.search",
+            Self::ShowPivotSource => "menu.analyse",
+            Self::OpenRowLinks => "menu.edit",
             Self::OpenColumnFilter
             | Self::FilterToCellValue
+            | Self::FilterByCellColour
             | Self::OpenConditionalFormat
             | Self::OpenConditionalColumn
             | Self::OpenHashColumns
             | Self::OpenCalculatedColumn
             | Self::OpenFormulaExamples
+            | Self::OpenRelatedRefresh
+            | Self::OpenFormulaDependencies
+            | Self::OpenFormulaVersions
+            | Self::OpenModelPackage
+            | Self::OpenModelImport
+            | Self::OpenFormulaScope
+            | Self::OpenFullTableFormula
             | Self::OpenBands
             | Self::OpenReferenceData
             | Self::OpenClassify
@@ -1685,6 +1819,7 @@ impl ShortcutAction {
             | Self::AddBookmark
             | Self::OpenTabMemory => "menu.data",
             Self::ToggleSqlPanel
+            | Self::Libraries
             | Self::ColumnValueFrequency
             | Self::OpenChart
             | Self::ToggleChatPanel
@@ -1709,6 +1844,7 @@ impl ShortcutAction {
             | Self::OpenFolderCompare
             | Self::OpenDataDrift
             | Self::OpenRelMap
+            | Self::OpenTemporalRelationship
             | Self::OpenJoinKeys
             | Self::OpenJoinDiag
             | Self::OpenOutliers

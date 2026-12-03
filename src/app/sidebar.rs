@@ -2,6 +2,7 @@
 //! open, and dispatch their actions back to `OctaApp`.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
@@ -16,6 +17,33 @@ use super::db_tree::{self, DbTreeAction};
 use super::state::OctaApp;
 
 impl OctaApp {
+    pub(crate) fn choose_folder_in_file_manager(&self, ctx: &egui::Context) {
+        if let Some(dir) = rfd::FileDialog::new()
+            .set_title(octa::i18n::t("start.open_folder_external"))
+            .pick_folder()
+        {
+            self.open_folder_in_file_manager(dir, ctx);
+        }
+    }
+
+    pub(crate) fn open_folder_in_file_manager(&self, dir: PathBuf, ctx: &egui::Context) {
+        let messages = self.pending_status_msgs.clone();
+        let ctx = ctx.clone();
+        let failure = octa::i18n::t("msg.open_failed");
+        std::thread::spawn(move || {
+            if let Err(error) = octa::platform::open_folder_in_file_manager(&dir) {
+                if let Ok(mut messages) = messages.lock() {
+                    messages.push(
+                        failure
+                            .replace("{file}", &dir.display().to_string())
+                            .replace("{error}", &error.to_string()),
+                    );
+                }
+                ctx.request_repaint();
+            }
+        });
+    }
+
     pub(crate) fn render_sidebar(&mut self, parent_ui: &mut egui::Ui) {
         let cloud_visible = self.cloud_browser.visible;
         let db_visible = self.db_browser.visible;
@@ -246,6 +274,12 @@ impl OctaApp {
         if cloud_action.close {
             self.cloud_browser.visible = false;
         }
+        if let Some((name, connection, key)) = cloud_action.add_library {
+            self.open_library_form_for(
+                &name,
+                octa::sql::library::LibrarySource::Cloud { connection, key },
+            );
+        }
         if cloud_action.add_connection {
             // `open` already clears the cloud form, so the Cloud section comes
             // up expanded with a blank connection ready to fill in.
@@ -335,6 +369,9 @@ impl OctaApp {
             self.settings_dialog.open(&self.settings);
             self.settings_dialog.focus_db_section = true;
         }
+        if let Some((name, source)) = db_action.add_library {
+            self.open_library_form_for(&name, source);
+        }
         if let Some((conn_id, schema)) = db_action.toggle {
             self.toggle_db_node(&ctx, conn_id, schema);
         }
@@ -368,6 +405,8 @@ impl OctaApp {
         // Dispatch directory-tree actions.
         if tree_action.close {
             self.directory_tree = None;
+        } else if let Some(dir) = tree_action.open_in_file_manager {
+            self.open_folder_in_file_manager(dir, &ctx);
         } else if let Some(files) = tree_action.union_files {
             let files = files
                 .into_iter()
@@ -389,6 +428,15 @@ impl OctaApp {
             self.add_folder_to_comparison(super::folder_compare::GuiFolderRoot::Local(dir));
         } else if let Some(dir) = tree_action.scan_schemas {
             super::dialogs::schema_drift::open_for_folder(self, &dir);
+        } else if let Some(path) = tree_action.add_library {
+            let name = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.open_library_form_for(
+                &name,
+                octa::sql::library::LibrarySource::Local { path, table: None },
+            );
         } else if let Some(dir) = tree_action.open_dataset {
             // Routes through load_file's `is_dir()` branch -> dataset /
             // lakehouse detection.

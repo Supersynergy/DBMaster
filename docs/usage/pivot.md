@@ -24,6 +24,19 @@ Pivot spreads one column's distinct values into new columns:
 **Example.** Spread `month`, aggregate `sum` of `sales`, group by
 `region` turns a long sales log into a region-by-month grid of totals.
 
+### Show the rows behind a value
+
+Right-click a value in a pivot result and choose **Show source rows...**
+(or find **Show pivot source rows** with **Find a command**). A new tab
+opens with every source row that went into that value, in source order
+and with all columns. Before it opens, DBMaster computes the value again
+from those rows. If they no longer give the same value, for example
+because the result cell was edited, nothing opens and the status bar
+says why. Run the pivot again to start over.
+
+The entry is greyed out on a row label and on tables that are not a
+pivot computed in DBMaster, such as a pivot run on a database server.
+
 ## Unpivot (wide to long)
 
 Unpivot is the reverse: it melts several columns into a name/value

@@ -6,6 +6,7 @@ mod compare_output;
 #[cfg(target_os = "macos")]
 mod macos_documents;
 mod mcp;
+mod product;
 mod view_modes;
 
 use std::process::ExitCode;
@@ -98,6 +99,7 @@ fn main() -> ExitCode {
                     &cli.mcp_tools,
                     &cli.mcp_without,
                     max_decompressed,
+                    cli.mcp_log.as_deref(),
                 );
             }
             let settings = AppSettings::load();
@@ -155,16 +157,16 @@ fn main() -> ExitCode {
 
     let title = match initial_files.first() {
         Some(p) if initial_files.len() == 1 => format!(
-            "DBviewy - {}",
+            "DBMaster - {}",
             p.file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default()
         ),
         Some(_) => format!(
-            "DBviewy - {}",
+            "DBMaster - {}",
             octa::i18n::t("msg.window_files").replace("{n}", &initial_files.len().to_string())
         ),
-        None => "DBviewy".to_string(),
+        None => "DBMaster".to_string(),
     };
 
     // A start with files hands them to the Octa already running and exits; a
@@ -186,6 +188,7 @@ fn main() -> ExitCode {
     let resolved_icon = settings.icon_variant.resolve();
     let icon_svg = resolved_icon.svg_source();
     let icon = render_icon(icon_svg);
+    let default_theme = settings.default_theme;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(settings.window_size.dimensions())
@@ -222,6 +225,15 @@ fn main() -> ExitCode {
             // costs per request; the definitions live in this binary, so hand
             // them over before any UI runs.
             app::chat::tool_groups::publish_to_settings();
+            ui::theme::apply_theme(
+                &cc.egui_ctx,
+                default_theme,
+                ui::theme::FontSettings {
+                    size: settings.font_size * settings.zoom_percent() as f32 / 100.0,
+                    body: settings.body_font,
+                    custom_path: Some(settings.custom_font_path.as_str()),
+                },
+            );
             // Suppress egui's id-clash warning (the red outline it paints
             // around widgets in debug builds). The virtual table briefly
             // reuses a widget id at a new rect during a search/filter reflow;
@@ -241,7 +253,6 @@ fn main() -> ExitCode {
             #[cfg(target_os = "macos")]
             macos_documents::attach(&cc.egui_ctx);
             let mut app = OctaApp::new(initial_files, settings, resolved_icon);
-            app.apply_app_theme(&cc.egui_ctx);
             // Mark this session running and detect an unclean prior exit or a
             // waiting crash file, to offer a debug report once. Here and not in
             // `OctaApp::new`, which the unit tests call: they wrote the real
@@ -275,6 +286,7 @@ fn run_mcp(
     only: &[String],
     without: &[String],
     max_decompressed: Option<u64>,
+    log: Option<&std::path::Path>,
 ) -> ExitCode {
     // Resolve the tool filter before anything else: a typo in a group name
     // must stop the server, not start one advertising a surface the user did
@@ -286,6 +298,13 @@ fn run_mcp(
             return ExitCode::FAILURE;
         }
     };
+    // A requested call log that cannot be written stops the server too.
+    if let Some(path) = log
+        && let Err(e) = mcp::call_log::open(path)
+    {
+        eprintln!("error: {e:#}");
+        return ExitCode::FAILURE;
+    }
     let settings = AppSettings::load();
     let row_limit = settings.mcp_default_row_limit;
     let cell_cap = settings.mcp_default_cell_bytes;
@@ -336,7 +355,10 @@ fn run_mcp(
         settings.large_file_min_bytes,
         &hidden,
     )) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            octa::sql::library::cache::LibraryCache::global().shutdown();
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("error: MCP server exited with error: {e:#}");
             ExitCode::FAILURE

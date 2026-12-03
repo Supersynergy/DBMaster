@@ -235,3 +235,192 @@ fn excel_time_and_hours_cells_read_typed_and_write_back() {
         "Excel cannot show a negative time"
     );
 }
+
+#[test]
+fn sqlite_integer_values_reopen_in_excel_without_losing_digits_or_leading_zeroes() {
+    use octa::data::{MarkColor, MarkKey};
+    use octa::formats::FormatReader;
+    use octa::formats::sqlite_reader::SqliteReader;
+    use octa::formats::write_options::XlsxOptions;
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("shipments.sqlite");
+    let conn = rusqlite::Connection::open(&source).unwrap();
+    conn.execute_batch("CREATE TABLE shipments (reference INTEGER, routing_code TEXT);")
+        .unwrap();
+    let cases: [(i64, bool); 8] = [
+        (i64::MAX, false),
+        (i64::MIN, false),
+        (1_000_000_000_000_001, false), // binary-exact, beyond Excel's digit limit
+        (9_000_000_000_000_050_000, false), // enough decimal precision, not binary-exact
+        (999_999_999_999_999, true),
+        (1_000_000_000_000_000, true),
+        (-4_000_000_000_000_000_000, true),
+        (0, true),
+    ];
+    for (value, _) in cases {
+        conn.execute(
+            "INSERT INTO shipments VALUES (?1, ?2)",
+            rusqlite::params![value, "00000125"],
+        )
+        .unwrap();
+    }
+    drop(conn);
+    let mut table = SqliteReader.read_file(&source).unwrap();
+    table.marks.insert(MarkKey::Cell(0, 0), MarkColor::Blue);
+
+    for styled in [false, true] {
+        let options = if styled {
+            WriteOptions {
+                xlsx: XlsxOptions {
+                    include_formatting: true,
+                    ..XlsxOptions::default()
+                },
+                style: Some(TableStyle::default()),
+                ..WriteOptions::default()
+            }
+        } else {
+            WriteOptions::default()
+        };
+        let (bytes, reopened) = round_trip(&table, &options);
+        let xml = sheet_xml(&bytes);
+        for (row, (value, numeric)) in cases.iter().copied().enumerate() {
+            assert_eq!(table.get(row, 0), Some(&CellValue::Int(value)));
+            let loaded = reopened.get(row, 0).unwrap();
+            if numeric {
+                match loaded {
+                    CellValue::Int(n) => assert_eq!(*n, value),
+                    CellValue::Float(n) => {
+                        assert_eq!(n.fract(), 0.0);
+                        assert_eq!(*n as i128, i128::from(value));
+                    }
+                    other => panic!("representable integer {value} became {other:?}"),
+                }
+            } else {
+                assert_eq!(
+                    loaded,
+                    &CellValue::String(value.to_string()),
+                    "{value} must not be rounded to an Excel number"
+                );
+            }
+            assert_eq!(
+                reopened.get(row, 1),
+                Some(&CellValue::String("00000125".into()))
+            );
+
+            let start = format!(r#"<c r="A{}""#, row + 2);
+            let attrs = xml.split_once(&start).unwrap().1.split_once('>').unwrap().0;
+            assert_eq!(
+                attrs.contains(r#" t="s""#) || attrs.contains(r#" t="inlineStr""#),
+                !numeric,
+                "wrong OOXML cell type for {value}: {attrs}"
+            );
+            if row == 0 {
+                assert_eq!(
+                    attrs.contains(r#" s=""#),
+                    styled,
+                    "formatting on text fallback"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn blank_zero_and_error_cells_stay_apart_through_xlsx_and_parquet() {
+    use octa::formats::FormatReader;
+    use octa::formats::excel_reader::ExcelReader;
+    use octa::formats::parquet_reader::ParquetReader;
+    use rust_xlsxwriter::{Formula, Workbook};
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.xlsx");
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    sheet.write_string(0, 0, "Case").unwrap();
+    sheet.write_string(0, 1, "Value").unwrap();
+    for (r, label) in ["blank", "zero", "missing", "divided"].iter().enumerate() {
+        sheet.write_string(r as u32 + 1, 0, *label).unwrap();
+    }
+    sheet.write_number(2, 1, 0.0).unwrap();
+    sheet
+        .write_formula(3, 1, Formula::new("=NA()").set_result("#N/A"))
+        .unwrap();
+    sheet
+        .write_formula(4, 1, Formula::new("=1/0").set_result("#DIV/0!"))
+        .unwrap();
+    book.save(&source).unwrap();
+
+    let text = |s: &str| CellValue::String(s.into());
+    let first = ExcelReader.read_file(&source).unwrap();
+    let values = |t: &DataTable| (0..4).map(|r| t.get(r, 1).cloned()).collect::<Vec<_>>();
+    // Excel's own error text, not an internal name such as "#ERR: NA".
+    assert_eq!(
+        values(&first),
+        [
+            Some(CellValue::Null),
+            Some(CellValue::Float(0.0)),
+            Some(text("#N/A")),
+            Some(text("#DIV/0!"))
+        ]
+    );
+    let reg = FormatRegistry::new();
+    for ext in ["xlsx", "parquet"] {
+        let out = dir.path().join(format!("out.{ext}"));
+        reg.reader_for_path(&out)
+            .unwrap()
+            .write_file_with_options(&out, &first, &WriteOptions::default())
+            .unwrap();
+        let back = if ext == "xlsx" {
+            ExcelReader.read_file(&out).unwrap()
+        } else {
+            ParquetReader.read_file(&out).unwrap()
+        };
+        let got = values(&back);
+        assert_eq!(got[0], Some(CellValue::Null), "{ext}: blank stays blank");
+        assert_eq!(got[2], Some(text("#N/A")), "{ext}");
+        assert_eq!(got[3], Some(text("#DIV/0!")), "{ext}");
+        // The zero shares a column with error text, so Parquet keeps it as
+        // text; it must still be a zero and never blank.
+        assert!(
+            matches!(&got[1], Some(CellValue::Float(z)) if *z == 0.0)
+                || got[1] == Some(text("0.0"))
+                || got[1] == Some(text("0")),
+            "{ext}: {:?}",
+            got[1]
+        );
+    }
+}
+
+#[test]
+fn midnight_times_and_datetimes_keep_their_type_through_xlsx() {
+    use octa::formats::FormatReader;
+    use octa::formats::excel_reader::ExcelReader;
+    let h = 3_600_000_000_000i64;
+    let table = DataTable {
+        columns: vec![
+            col("clock", "Time64(Microsecond)"),
+            col("at", "Timestamp(Microsecond, None)"),
+            col("worked", "Duration(Microsecond)"),
+        ],
+        rows: vec![
+            vec![
+                CellValue::Time(0),
+                CellValue::DateTime("2026-03-01 00:00:00".into()),
+                CellValue::Duration(24 * h),
+            ],
+            vec![
+                CellValue::Time(23 * h + 59 * 60_000_000_000),
+                CellValue::DateTime("2026-03-01 23:59:00".into()),
+                CellValue::Duration(49 * h + h / 2),
+            ],
+        ],
+        ..DataTable::empty()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("midnight.xlsx");
+    ExcelReader.write_file(&out, &table).unwrap();
+    let back = ExcelReader.read_file(&out).unwrap();
+    // Midnight is a clock time, not an empty cell, a zero or a date; a
+    // datetime at midnight keeps its time; a whole day stays a duration.
+    assert_eq!(back.rows, table.rows);
+}

@@ -342,6 +342,7 @@ fn locales_do_not_carry_untranslated_english_sentences() {
 /// a result tab). These must end in an ellipsis, in every language: the "..."
 /// is the promise that something is about to open.
 const OPENS_SOMETHING: &[&str] = &[
+    "named_views.title",
     "live.auto_refresh",           // the Auto-refresh dialog
     "edit_menu.fill_series",       // the Fill series dialog
     "edit_menu.fill_value",        // the Fill selection dialog
@@ -353,11 +354,24 @@ const OPENS_SOMETHING: &[&str] = &[
     "file_menu.save_cloud",        // dialog
     "cloud.save_here",             // dialog
     "binview.menu",                // binary viewer window
+    "context_menu.cell_file_tab",  // the cell's file in a new tab
     "header.delete_columns",       // Columns menu: column picker dialog
     "loadall.menu",                // count + confirm dialog
     "hashcols.menu",               // dialog
     "calc.menu",                   // dialog
+    "model_import.command",
+    "model_package.command",
+    "formula_versions.command",
+    "formula_deps.command",      // dependency graph in the relationship formula dialog
+    "merge_priority.command",    // verified merge review dialog
+    "temporal_rel.command",       // time-valid relationship dialog
+    "duckdb_formula.command",     // the full-table DuckDB formula dialog
+    "formula_scope.command",      // the Insert Column dialog
     "dialog.formula_examples",     // the formula example picker
+    "related_group.command",       // the Insert Column dialog in grouped mode
+    "related_refresh.command",     // the related formula refresh dialog
+    "lead_batch.command",          // the batch lead search form
+    "lead_review.command",         // the review-export dialog
     "bands.menu",                  // the Number bands dialog
     "refdata.menu",                // the Reference data dialog
     "classify.menu",               // dialog
@@ -396,6 +410,9 @@ const OPENS_SOMETHING: &[&str] = &[
     "view_menu.compare_with",       // file picker
     "view_menu.compare_git",        // dialog
     "analyse_menu.chart",           // new tab
+    "command.libraries",            // Settings opens on Libraries
+    "library.new_button",           // Settings opens on Libraries
+    "library.add_as",               // Settings opens on Libraries
     "analyse_menu.describe",        // new tab
     "analyse_menu.quality",         // new tab
     "analyse_menu.file_internals",  // new tab
@@ -410,6 +427,7 @@ const OPENS_SOMETHING: &[&str] = &[
     "datadrift.menu",         // dialog
     "relmap.menu",            // dialog
     "analyse_menu.pivot",
+    "pivot.show_source",             // cell menu: opens the source rows as a tab
     "analyse_menu.timeseries",       // dialog
     "analyse_menu.correlation",      // dialog
     "analyse_menu.lookups",          // dialog
@@ -439,6 +457,11 @@ const OPENS_SOMETHING: &[&str] = &[
 const JUST_EXECUTES: &[&str] = &[
     "edit_menu.fill_down", // writes values to the existing selection
     "edit_menu.fill_right",
+    // The cell menu's File entries hand the path to another program or the
+    // clipboard; nothing of Octa's opens.
+    "context_menu.cell_file_open",
+    "context_menu.cell_file_reveal",
+    "context_menu.cell_file_copy",
     "tiles.tile",
     "tiles.side_by_side",
     "tiles.stacked",
@@ -488,6 +511,7 @@ const JUST_EXECUTES: &[&str] = &[
     "search_menu.find",
     "search_menu.find_replace",
     "dialog.vf_filter_to_value",
+    "facet.by_colour",
     "search_menu.select_blanks",
     "search_menu.multi_search", // toggles a docked panel, like SQL / Assistant
     "analyse_menu.cleanup",     // toggles a docked panel

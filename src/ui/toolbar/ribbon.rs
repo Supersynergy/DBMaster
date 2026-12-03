@@ -7,9 +7,11 @@
 //! [`crate::ui::table_view::commit_cell_text`], the function an in-cell edit
 //! ends in, so `=` formulas, time and binary cells behave identically.
 
+use std::collections::HashSet;
+
 use egui::{RichText, Ui};
 
-use crate::data::{BinaryDisplayMode, CellValue, DataTable, MarkColor, MarkKey};
+use crate::data::{BinaryDisplayMode, DataTable, MarkColor, MarkKey};
 use crate::i18n::t;
 use crate::ui::icons::{Icon, icon_button};
 use crate::ui::theme::ThemeColors;
@@ -52,134 +54,9 @@ pub(super) fn parse_cell_ref(text: &str) -> Option<(usize, usize)> {
     Some((row.checked_sub(1)?, col - 1))
 }
 
-pub(super) fn loaded_cell_ref(text: &str, table: &DataTable) -> Option<(usize, usize)> {
-    let (row, col) = parse_cell_ref(text)?;
-    let local_row = row.checked_sub(table.row_offset)?;
-    (local_row < table.row_count() && col < table.col_count()).then_some((local_row, col))
-}
-
-#[derive(Clone, PartialEq, Eq)]
-struct FormulaTarget {
-    editor: egui::Id,
-    cell: (usize, usize),
-    row_offset: usize,
-    row_storage: usize,
-    column_count: usize,
-    column_name_storage: usize,
-    value_type: std::mem::Discriminant<CellValue>,
-    original: String,
-}
-
-#[derive(Clone)]
-struct FormulaDraft {
-    target: FormulaTarget,
-    text: String,
-}
-
-fn formula_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool) -> egui::Response {
-    let button = egui::Button::image(crate::ui::icons::icon_image(ui, icon)).min_size(
-        egui::Vec2::splat(crate::ui::control_row::control_height(ui)),
-    );
-    let response = ui.add_enabled(enabled, button);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
-    response.on_hover_text(label)
-}
-
-pub(super) fn draw_formula_editor(
-    ui: &mut Ui,
-    table: &DataTable,
-    selected: Option<(usize, usize)>,
-    can_edit: bool,
-    editor: egui::Id,
-    action: &mut ToolbarAction,
-) -> (egui::Rect, egui::Rect) {
-    // Only one formula draft for the window. Tab and cell changes drop it,
-    // but focus can move to an action button without dropping the edit.
-    let draft_id = egui::Id::new("dbviewy_ribbon_draft");
-    let value = selected.and_then(|(row, col)| table.get(row, col));
-    let usable = can_edit && value.is_some_and(|v| !matches!(v, CellValue::Binary(_)));
-    let current = value
-        .map(|v| v.display_with_binary_mode(BinaryDisplayMode::default()))
-        .unwrap_or_default();
-    let target = selected
-        .zip(value)
-        .filter(|_| usable)
-        .and_then(|(cell, value)| {
-            let column = table.columns.get(cell.1)?;
-            Some(FormulaTarget {
-                editor,
-                cell,
-                row_offset: table.row_offset,
-                // Allocations move with their rows and column headings.
-                // Changing either identity must discard the old draft even
-                // if the coordinate and the visible value stay the same.
-                row_storage: table.rows.get(cell.0)?.as_ptr() as usize,
-                column_count: table.col_count(),
-                column_name_storage: column.name.as_ptr() as usize,
-                value_type: std::mem::discriminant(value),
-                original: current.clone(),
-            })
-        });
-    let saved = ui
-        .data_mut(|d| d.remove_temp::<Option<FormulaDraft>>(draft_id))
-        .flatten();
-    let mut text = match saved {
-        Some(draft) if Some(&draft.target) == target.as_ref() => draft.text,
-        Some(draft) => {
-            ui.memory_mut(|m| m.surrender_focus(draft.target.editor));
-            current.clone()
-        }
-        None => current.clone(),
-    };
-    let focused = ui.memory(|m| m.has_focus(editor));
-    let dirty = usable && text != current;
-    let apply = formula_button(ui, Icon::Check, &t("common.apply"), dirty);
-    let cancel = formula_button(
-        ui,
-        Icon::Close,
-        &t("common.cancel"),
-        usable && (dirty || focused),
-    );
-    ui.label(
-        RichText::new("fx")
-            .italics()
-            .color(ui.visuals().weak_text_color()),
-    );
-    let edit = ui
-        .add_enabled(
-            usable,
-            egui::TextEdit::singleline(&mut text)
-                .id(editor)
-                .desired_width(ui.available_width().max(40.0))
-                .font(egui::TextStyle::Monospace),
-        )
-        .on_hover_text(t("ribbon.formula_hint"));
-    let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    // Egui clears keyboard focus at the start of the Escape frame,
-    // before drawing the former owner. Its lost-focus flag is still set.
-    let owns_escape = focused
-        || edit.has_focus()
-        || edit.lost_focus()
-        || (dirty && (apply.lost_focus() || cancel.lost_focus()));
-    let escape =
-        owns_escape && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    if escape || cancel.clicked() {
-        edit.surrender_focus();
-    } else if let Some(target) = target.filter(|_| text != current) {
-        if enter || apply.clicked() {
-            action.commit_cell_text = Some((target.cell.0, target.cell.1, text));
-        } else {
-            ui.data_mut(|d| d.insert_temp(draft_id, Some(FormulaDraft { target, text })));
-        }
-    }
-    if enter {
-        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    }
-    (apply.rect, cancel.rect)
-}
-
 pub(super) fn draw(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAction) {
     let ToolbarCtx {
+        colors,
         has_data,
         selected_cell,
         can_undo,
@@ -196,29 +73,14 @@ pub(super) fn draw(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAction) 
 
     // Row 1: quick actions.
     ui.horizontal(|ui| {
-        if icon_button(
-            ui,
-            can_undo && can_edit,
-            Icon::Undo,
-            t("edit_menu.undo_hint"),
-        ) {
+        if icon_button(ui, can_undo && can_edit, Icon::Undo, t("edit_menu.undo_hint")) {
             action.undo = true;
         }
-        if icon_button(
-            ui,
-            can_redo && can_edit,
-            Icon::Redo,
-            t("edit_menu.redo_hint"),
-        ) {
+        if icon_button(ui, can_redo && can_edit, Icon::Redo, t("edit_menu.redo_hint")) {
             action.redo = true;
         }
         ui.separator();
-        if icon_button(
-            ui,
-            has_data && selected_cell.is_some(),
-            Icon::Copy,
-            t("header.copy"),
-        ) {
+        if icon_button(ui, has_data && selected_cell.is_some(), Icon::Copy, t("header.copy")) {
             action.copy_cells = true;
         }
         if icon_button(
@@ -288,25 +150,49 @@ pub(super) fn draw(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAction) 
         if icon_button(ui, has_data, Icon::Fit, t("edit_menu.fit_all_columns_hint")) {
             action.fit_all_columns = true;
         }
-        mark_menu(ui, cx, can_edit, action);
+        // Marks are annotations, not edits, so this also works on read-only sources.
+        mark_split(
+            ui,
+            has_data,
+            cx.default_mark_color,
+            MarkSelection {
+                cell: selected_cell,
+                rows: cx.selected_rows,
+                columns: cx.selected_cols,
+                cells: cx.selected_cells,
+            },
+            table,
+            action,
+        );
 
         // Zoom sits at the right edge, where Excel keeps it.
-        crate::ui::table_zoom::ribbon_controls(ui, zoom_percent, action);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icon_button(ui, true, Icon::ZoomIn, t("view_menu.zoom")) {
+                action.zoom_in = true;
+            }
+            if ui
+                .small_button(format!("{zoom_percent}%"))
+                .on_hover_text(t("view_menu.zoom_reset_hint"))
+                .clicked()
+            {
+                action.zoom_reset = true;
+            }
+            if icon_button(ui, true, Icon::ZoomOut, t("view_menu.zoom")) {
+                action.zoom_out = true;
+            }
+        });
     });
 
     // Row 2: name box, apply / cancel, formula bar.
-    let editor = ui.make_persistent_id("dbviewy_ribbon_formula");
-    let name_id = ui.make_persistent_id("dbviewy_ribbon_namebox");
-    crate::ui::control_row::control_line(ui, |ui| {
+    ui.horizontal(|ui| {
+        let formula_id = egui::Id::new("dbviewy_ribbon_formula");
+        let name_id = egui::Id::new("dbviewy_ribbon_namebox");
+
         // Name box: shows `B12`; typing another reference and Enter jumps there.
-        let current_ref = selected_cell.and_then(|(r, c)| {
-            let row = table.row_offset.checked_add(r)?.checked_add(1)?;
-            Some(format!("{}{row}", column_letters(c)))
-        });
+        let current_ref = selected_cell.map(|(r, c)| format!("{}{}", column_letters(c), r + 1));
         let name_focused = ui.memory(|m| m.has_focus(name_id));
         let mut name_buf: String = if name_focused {
-            ui.data(|d| d.get_temp::<String>(name_id))
-                .unwrap_or_default()
+            ui.data(|d| d.get_temp::<String>(name_id)).unwrap_or_default()
         } else {
             current_ref.clone().unwrap_or_default()
         };
@@ -321,70 +207,195 @@ pub(super) fn draw(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAction) 
             .on_hover_text(t("ribbon.cell_hint"));
         ui.data_mut(|d| d.insert_temp(name_id, name_buf.clone()));
         if name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-            action.goto_cell = loaded_cell_ref(&name_buf, table);
-            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            if let Some((r, c)) = parse_cell_ref(&name_buf)
+                && r < table.row_count()
+                && c < table.col_count()
+            {
+                action.goto_cell = Some((r, c));
+            }
         }
-        draw_formula_editor(ui, table, selected_cell, can_edit, editor, action);
+
+        // Formula bar text: the selected cell as the in-cell editor shows it.
+        let current_text = selected_cell
+            .and_then(|(r, c)| table.get(r, c))
+            .map(|v| v.display_with_binary_mode(BinaryDisplayMode::default()))
+            .unwrap_or_default();
+        let is_binary = selected_cell
+            .and_then(|(r, c)| table.get(r, c))
+            .is_some_and(|v| matches!(v, crate::data::CellValue::Binary(_)));
+        let usable = can_edit && selected_cell.is_some() && !is_binary;
+        let focused = ui.memory(|m| m.has_focus(formula_id));
+        let mut buf: String = if focused {
+            ui.data(|d| d.get_temp::<String>(formula_id))
+                .unwrap_or_else(|| current_text.clone())
+        } else {
+            current_text.clone()
+        };
+
+        let apply = ui
+            .add_enabled(usable && buf != current_text, egui::Button::new("OK"))
+            .on_hover_text(t("common.apply"))
+            .clicked();
+        let cancel = ui
+            .add_enabled(usable && focused, egui::Button::new("x"))
+            .on_hover_text(t("common.cancel"))
+            .clicked();
+        ui.label(RichText::new("fx").italics().color(colors.text_secondary));
+
+        let edit = ui
+            .add_enabled(
+                usable,
+                egui::TextEdit::singleline(&mut buf)
+                    .id(formula_id)
+                    .desired_width(ui.available_width().max(60.0))
+                    .font(egui::TextStyle::Monospace),
+            )
+            .on_hover_text(t("ribbon.formula_hint"));
+        ui.data_mut(|d| d.insert_temp(formula_id, buf.clone()));
+
+        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let escape = edit.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if (enter || apply)
+            && usable
+            && buf != current_text
+            && let Some((r, c)) = selected_cell
+        {
+            action.commit_cell_text = Some((r, c, buf));
+        }
+        if escape || cancel {
+            ui.data_mut(|d| d.remove::<String>(formula_id));
+            edit.surrender_focus();
+        }
     });
 }
 
-/// Colour the selection, like Excel's fill colour. Same marks as **Edit ->
-/// Mark** and the right-click menu.
-fn mark_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, can_edit: bool, action: &mut ToolbarAction) {
-    let ToolbarCtx {
-        selected_cell,
-        selected_rows,
-        selected_cols,
-        selected_cells,
-        table,
-        ..
-    } = cx;
-    let keys: Vec<MarkKey> = if !selected_rows.is_empty() {
-        let mut rs: Vec<usize> = selected_rows.iter().copied().collect();
-        rs.sort();
-        rs.into_iter().map(MarkKey::Row).collect()
-    } else if !selected_cols.is_empty() {
-        let mut cs: Vec<usize> = selected_cols.iter().copied().collect();
-        cs.sort();
-        cs.into_iter().map(MarkKey::Column).collect()
-    } else if !selected_cells.is_empty() {
-        let mut cs: Vec<(usize, usize)> = selected_cells.iter().copied().collect();
-        cs.sort();
-        cs.into_iter().map(|(r, c)| MarkKey::Cell(r, c)).collect()
-    } else if let Some((r, c)) = selected_cell {
-        vec![MarkKey::Cell(r, c)]
-    } else {
-        Vec::new()
-    };
-    let any_marked = keys.iter().any(|k| table.marks.contains_key(k));
-    ui.add_enabled_ui(can_edit && !keys.is_empty(), |ui| {
-        ui.menu_button(t("edit_menu.mark"), |ui| {
-            for &color in MarkColor::ALL {
-                let swatch = ThemeColors::mark_swatch(color);
+#[derive(Clone, Copy)]
+pub(super) struct MarkSelection<'a> {
+    pub cell: Option<(usize, usize)>,
+    pub rows: &'a HashSet<usize>,
+    pub columns: &'a HashSet<usize>,
+    pub cells: &'a HashSet<(usize, usize)>,
+}
+
+impl MarkSelection<'_> {
+    fn is_empty(self) -> bool {
+        self.rows.is_empty()
+            && self.columns.is_empty()
+            && self.cells.is_empty()
+            && self.cell.is_none()
+    }
+
+    pub(super) fn keys(self) -> Vec<MarkKey> {
+        fn sorted<T: Ord + Copy>(set: &HashSet<T>) -> Vec<T> {
+            let mut keys: Vec<_> = set.iter().copied().collect();
+            keys.sort_unstable();
+            keys
+        }
+        if !self.rows.is_empty() {
+            sorted(self.rows).into_iter().map(MarkKey::Row).collect()
+        } else if !self.columns.is_empty() {
+            sorted(self.columns)
+                .into_iter()
+                .map(MarkKey::Column)
+                .collect()
+        } else if !self.cells.is_empty() {
+            sorted(self.cells)
+                .into_iter()
+                .map(|(r, c)| MarkKey::Cell(r, c))
+                .collect()
+        } else {
+            self.cell
+                .into_iter()
+                .map(|(r, c)| MarkKey::Cell(r, c))
+                .collect()
+        }
+    }
+}
+
+/// Apply the last picked colour directly, or open the named palette. Only
+/// build the selected keys after a click or while the palette is open.
+pub(super) fn mark_split(
+    ui: &mut Ui,
+    has_data: bool,
+    default: MarkColor,
+    selection: MarkSelection<'_>,
+    table: &DataTable,
+    action: &mut ToolbarAction,
+) {
+    let remembered = egui::Id::new("dbviewy_ribbon_mark_colour");
+    let colour = ui.data(|d| d.get_temp(remembered)).unwrap_or(default);
+    let enabled = has_data && !selection.is_empty();
+    let hint = t("edit_menu.mark_hint");
+    let label = format!("{}: {}", t("edit_menu.mark"), colour.label_t());
+    let apply = ui.add_enabled(
+        enabled,
+        egui::Button::new("").min_size(egui::vec2(24.0, 24.0)),
+    );
+    apply.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &label));
+    if ui.is_rect_visible(apply.rect) {
+        let rect = egui::Rect::from_center_size(apply.rect.center(), egui::vec2(14.0, 12.0));
+        let fill = if enabled {
+            ThemeColors::mark_swatch(colour)
+        } else {
+            ui.visuals().widgets.noninteractive.fg_stroke.color
+        };
+        ui.painter().rect(
+            rect,
+            2.0,
+            fill,
+            ui.style().interact(&apply).fg_stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+    if apply
+        .on_hover_text(format!("{hint}: {}", colour.label_t()))
+        .on_disabled_hover_text(t("greyed.need_selection"))
+        .clicked()
+    {
+        action
+            .set_marks
+            .extend(selection.keys().into_iter().map(|key| (key, colour)));
+    }
+
+    let palette = ui
+        .add_enabled_ui(enabled, |ui| {
+            let icon = crate::ui::icons::icon_image(ui, Icon::ArrowDown);
+            ui.menu_image_button(icon, |ui| {
+                let keys = selection.keys();
+                for &colour in MarkColor::ALL {
+                    let swatch = ThemeColors::mark_swatch(colour);
+                    let button = egui::Button::new(RichText::new(colour.label_t()).color(swatch));
+                    if ui.add(button).clicked() {
+                        ui.data_mut(|d| d.insert_temp(remembered, colour));
+                        action
+                            .set_marks
+                            .extend(keys.iter().cloned().map(|key| (key, colour)));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let is_marked = |key: &MarkKey| table.marks.contains_key(key);
                 if ui
-                    .add(egui::Button::new(
-                        RichText::new(color.label_t()).color(swatch),
-                    ))
+                    .add_enabled(
+                        keys.iter().any(is_marked),
+                        egui::Button::new(t("edit_menu.clear")),
+                    )
+                    .on_disabled_hover_text(t("greyed.need_marks"))
                     .clicked()
                 {
-                    for k in &keys {
-                        action.set_marks.push((k.clone(), color));
-                    }
+                    action
+                        .clear_marks
+                        .extend(keys.into_iter().filter(is_marked));
                     ui.close();
                 }
-            }
-            ui.separator();
-            if ui
-                .add_enabled(any_marked, egui::Button::new(t("edit_menu.clear")))
-                .clicked()
-            {
-                for k in &keys {
-                    action.clear_marks.push(k.clone());
-                }
-                ui.close();
-            }
+            })
+            .response
         })
-        .response
-        .on_hover_text(t("edit_menu.mark_hint"));
+        .inner;
+    palette.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, t("edit_menu.mark"))
     });
+    palette
+        .on_hover_text(hint)
+        .on_disabled_hover_text(t("greyed.need_selection"));
 }

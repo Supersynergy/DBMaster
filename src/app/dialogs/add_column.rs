@@ -1,5 +1,5 @@
 //! "Insert Column" modal dialog: name + type + insert position + formula.
-//! On confirm, the formula (if any) is evaluated for every existing row.
+//! On confirm, evaluate the formula only for the previewed output rows.
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -9,6 +9,7 @@ use eframe::egui;
 use egui::{RichText, Ui};
 
 use octa::data::{self, CellValue};
+use octa::i18n::t;
 use octa::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
@@ -28,17 +29,196 @@ mod formula_forecast_fill;
 mod formula_lex;
 #[path = "formula_rank_fill.rs"]
 mod formula_rank_fill;
+#[path = "formula_scope.rs"]
+mod formula_scope;
+use formula_scope::{Draft, Scope, Targets};
 pub(crate) use formula_examples::FormulaExamples;
+#[path = "related_column.rs"]
+mod related_column;
+#[path = "related_column_dialog.rs"]
+mod related_column_dialog;
+pub(crate) use related_column::hash_cell as hash_relation_cell;
+pub(crate) use related_column::sum_proven_cells;
+pub(crate) use related_column_dialog::Recipe as RelatedRecipe;
+
+pub(crate) struct HistoryPin {
+    checkpoint: usize,
+    live: std::sync::Weak<std::sync::atomic::AtomicBool>,
+}
+
+impl TabState {
+    /// Physical anchor for the current undo prefix. A recreated, byte-identical
+    /// prefix after Undo cannot revive a confirmed column or calculation.
+    pub(crate) fn pin_related_history(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        use std::sync::{Arc, atomic::AtomicBool};
+        let live = Arc::new(AtomicBool::new(true));
+        let mut pins = self
+            .related_history_pins
+            .lock()
+            .expect("related history pins");
+        pins.retain(|entry| entry.live.strong_count() > 0);
+        pins.push(HistoryPin {
+            checkpoint: self.table.undo_stack.len(),
+            live: Arc::downgrade(&live),
+        });
+        live
+    }
+
+    pub(crate) fn fence_related_history(&mut self, current: Option<usize>) {
+        use std::sync::atomic::Ordering;
+        let pins = self
+            .related_history_pins
+            .get_mut()
+            .expect("related history pins");
+        pins.retain(|entry| {
+            let Some(live) = entry.live.upgrade() else {
+                return false;
+            };
+            if current.is_some_and(|len| len >= entry.checkpoint) {
+                true
+            } else {
+                live.store(false, Ordering::Relaxed);
+                false
+            }
+        });
+    }
+}
 
 impl OctaApp {
-    pub(crate) fn open_formula_examples(&mut self) {
+    fn grouped_references(&self) -> impl Iterator<Item = &TabState> {
+        self.tabs.iter().enumerate().filter_map(|(index, tab)| {
+            (index != self.active_tab
+                && tab.table.col_count() > 0
+                && related_column_dialog::complete(tab))
+            .then_some(tab)
+        })
+    }
+
+    pub(crate) fn grouped_relationship_unavailable(&self) -> Option<String> {
+        if self.is_readonly() {
+            return Some(t("context_menu.header_row_readonly"));
+        }
+        let Some(tab) = self.tabs.get(self.active_tab) else {
+            return Some(t("greyed.need_table"));
+        };
+        if tab.show_add_column_dialog {
+            return Some(t("related_group.finish_draft"));
+        }
+        if tab.table.row_count() == 0
+            || !related_column_dialog::complete(tab)
+            || self.grouped_references().next().is_none()
+        {
+            return Some(t("related_group.need_tables"));
+        }
+        None
+    }
+
+    pub(crate) fn open_grouped_relationship(&mut self, ctx: &egui::Context) {
+        if self.grouped_relationship_unavailable().is_some() {
+            return;
+        }
+        let reference = {
+            let mut candidates = self.grouped_references();
+            let first = candidates.next().map(|tab| tab.id.0);
+            if candidates.next().is_none() {
+                first
+            } else {
+                None
+            }
+        };
+        let tab = &mut self.tabs[self.active_tab];
+        tab.new_col_name.clear();
+        tab.new_col_type = "String".into();
+        tab.new_col_formula.clear();
+        tab.insert_col_at = tab.table_state.selected_cell.map(|(_, c)| c + 1);
+        tab.insert_col_at_text.clear();
+        tab.show_add_column_dialog = true;
+        tab.new_col_examples = None;
+        tab.new_col_preview = None;
+        let dialog_id = egui::Id::new("octa_add_column_dialog");
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                dialog_id.with(("related_column", tab.id)),
+                related_column_dialog::Draft::open_groups(reference),
+            );
+            d.insert_temp(dialog_id.with("octa_dlg_size"), DialogSize::Normal);
+        });
+    }
+
+    pub(crate) fn open_related_refresh(&mut self, ctx: &egui::Context) {
+        let tab = &mut self.tabs[self.active_tab];
+        let Some(draft) = related_column_dialog::Draft::open_refresh(tab) else {
+            return;
+        };
+        let dialog_id = egui::Id::new("octa_add_column_dialog");
+        ctx.data_mut(|d| {
+            d.insert_temp(dialog_id.with(("related_column", tab.id)), draft);
+            d.insert_temp(dialog_id.with("octa_dlg_size"), DialogSize::Normal);
+        });
+        tab.show_add_column_dialog = true;
+        tab.new_col_examples = None;
+    }
+
+    pub(crate) fn open_formula_dependencies(&mut self, ctx: &egui::Context) {
+        let tab = &self.tabs[self.active_tab];
+        let dialog_id = egui::Id::new("octa_add_column_dialog");
+        let related_id = dialog_id.with(("related_column", tab.id));
+        let existing = tab.show_add_column_dialog.then(|| {
+            ctx.data_mut(|d| d.get_temp::<related_column_dialog::Draft>(related_id))
+        }).flatten().filter(|draft| draft.enabled);
+        let Some(mut draft) = existing.or_else(|| related_column_dialog::Draft::open_refresh(tab)) else {
+            return;
+        };
+        draft.open_graph(self, octa::i18n::current_language() == "de");
+        ctx.data_mut(|d| {
+            d.insert_temp(related_id, draft);
+            d.insert_temp(dialog_id.with("octa_dlg_size"), DialogSize::Normal);
+        });
+        let tab = &mut self.tabs[self.active_tab];
+        tab.show_add_column_dialog = true;
+        tab.new_col_examples = None;
+    }
+
+    pub(crate) fn open_formula_scope(&mut self, ctx: &egui::Context) {
         if self.is_readonly() {
             return;
         }
         let tab = &mut self.tabs[self.active_tab];
-        let Some(picker) = FormulaExamples::open(tab) else {
+        if !tab.show_add_column_dialog {
+            tab.new_col_name.clear();
+            tab.new_col_type = "String".into();
+            tab.new_col_formula.clear();
+            tab.insert_col_at = tab.table_state.selected_cell.map(|(_, c)| c + 1);
+            tab.insert_col_at_text.clear();
+        }
+        if tab.new_col_formula.trim().is_empty() {
+            tab.new_col_formula = "=".into();
+        }
+        tab.show_add_column_dialog = true;
+        tab.new_col_examples = None;
+        tab.new_col_preview = None;
+        let dialog_id = egui::Id::new("octa_add_column_dialog");
+        ctx.data_mut(|d| {
+            d.remove_temp::<related_column_dialog::Draft>(dialog_id.with(("related_column", tab.id)));
+            d.insert_temp(dialog_id.with("octa_dlg_size"), DialogSize::Normal);
+        });
+    }
+
+    pub(crate) fn open_formula_examples(&mut self) {
+        self.open_formula_examples_with_query(None);
+    }
+
+    pub(crate) fn open_formula_examples_with_query(&mut self, example: Option<&str>) {
+        if self.is_readonly() {
+            return;
+        }
+        let tab = &mut self.tabs[self.active_tab];
+        let Some(mut picker) = FormulaExamples::open(tab) else {
             return;
         };
+        if let Some(name) = example {
+            picker.prefill(name);
+        }
         if !tab.show_add_column_dialog {
             tab.show_add_column_dialog = true;
             tab.new_col_name.clear();
@@ -68,6 +248,17 @@ pub(crate) fn render_add_column_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     // id instead of adding another TabState field.
     let dialog_id = egui::Id::new("octa_add_column_dialog");
     let formula_id = formula_input_id(dialog_id, &app.tabs[app.active_tab]);
+    let tab = &app.tabs[app.active_tab];
+    let scope_id = dialog_id.with(("formula_scope", tab.id));
+    let mut scope = ctx
+        .data_mut(|d| d.remove_temp::<Draft>(scope_id))
+        .unwrap_or_else(|| Draft::new(tab));
+    let related_id = dialog_id.with(("related_column", tab.id));
+    let mut related = ctx
+        .data_mut(|d| d.remove_temp::<related_column_dialog::Draft>(related_id))
+        .unwrap_or_default();
+    let mode_before = related.enabled;
+    let de = octa::i18n::current_language() == "de";
     let writable = !app.is_readonly();
     let size_key = dialog_id.with("octa_dlg_size");
     let mut size = ctx.data_mut(|d| d.get_temp::<DialogSize>(size_key).unwrap_or_default());
@@ -99,9 +290,30 @@ pub(crate) fn render_add_column_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
                 octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("common.add")).clicked()
-                        && !app.tabs[app.active_tab].new_col_name.is_empty()
-                    {
+                    let refresh = related.is_refresh();
+                    let tab = &app.tabs[app.active_tab];
+                    let ordinary_formula = !related.enabled
+                        && tab.new_col_formula.trim_start().starts_with('=');
+                    let enabled = writable
+                        && (refresh || !tab.new_col_name.is_empty())
+                        && (!related.enabled || related.ready())
+                        && (!ordinary_formula || scope.ready(tab));
+                    let caption = if refresh {
+                        octa::i18n::t("common.apply")
+                    } else {
+                        octa::i18n::t("common.add")
+                    };
+                    let button = ui.add_enabled(enabled, egui::Button::new(caption));
+                    let button = if refresh {
+                        button
+                            .on_hover_text(octa::i18n::t("related_refresh.apply_hint"))
+                            .on_disabled_hover_text(octa::i18n::t("related_refresh.check_hint"))
+                    } else if ordinary_formula {
+                        button.on_disabled_hover_text(octa::i18n::t("formula_scope.stale"))
+                    } else {
+                        button
+                    };
+                    if button.clicked() {
                         should_add = true;
                     }
                     if ui.button(octa::i18n::t("common.cancel")).clicked() {
@@ -111,92 +323,125 @@ pub(crate) fn render_add_column_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(octa::i18n::t("dialog.field_name"));
-                ui.text_edit_singleline(&mut app.tabs[app.active_tab].new_col_name);
-            });
-            // Autofill: show existing column names that match what the user
-            // has typed so far. Clicking one fills the Name field.
-            let typed = app.tabs[app.active_tab].new_col_name.clone();
-            if !typed.is_empty() {
-                let lower = typed.to_lowercase();
-                let matches: Vec<String> = app.tabs[app.active_tab]
-                    .table
-                    .columns
-                    .iter()
-                    .filter(|c| {
-                        let n = c.name.to_lowercase();
-                        n != lower && n.contains(&lower)
-                    })
-                    .take(8)
-                    .map(|c| c.name.clone())
-                    .collect();
-                if !matches.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new(octa::i18n::t("dialog.autofill"))
-                                .size(10.0)
-                                .color(ui.visuals().weak_text_color()),
-                        );
-                        for name in matches {
-                            if ui.small_button(&name).clicked() {
-                                app.tabs[app.active_tab].new_col_name = name;
+            if !related.is_refresh() {
+                octa::ui::control_row::control_line(ui, |ui| {
+                    ui.label(octa::i18n::t("dialog.field_name"));
+                    let tab = &mut app.tabs[app.active_tab];
+                    let name = ui.add(
+                        egui::TextEdit::singleline(&mut tab.new_col_name)
+                            .id(dialog_id.with(("name", tab.id))),
+                    );
+                    if related.take_name_focus() {
+                        name.request_focus();
+                    }
+                });
+                // Autofill: show existing column names that match what the user
+                // has typed so far. Clicking one fills the Name field.
+                let typed = app.tabs[app.active_tab].new_col_name.clone();
+                if !typed.is_empty() {
+                    let lower = typed.to_lowercase();
+                    let matches: Vec<String> = app.tabs[app.active_tab]
+                        .table
+                        .columns
+                        .iter()
+                        .filter(|c| {
+                            let n = c.name.to_lowercase();
+                            n != lower && n.contains(&lower)
+                        })
+                        .take(8)
+                        .map(|c| c.name.clone())
+                        .collect();
+                    if !matches.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(octa::i18n::t("dialog.autofill"))
+                                    .size(10.0)
+                                    .color(ui.visuals().weak_text_color()),
+                            );
+                            for name in matches {
+                                if ui.small_button(&name).clicked() {
+                                    app.tabs[app.active_tab].new_col_name = name;
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
                 }
             }
             octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("dialog.field_type"));
-                egui::ComboBox::from_id_salt("col_type_combo")
-                    .selected_text(app.tabs[app.active_tab].new_col_type.as_str())
-                    .show_ui(ui, |ui| {
-                        for t in COLUMN_TYPES {
-                            ui.selectable_value(
-                                &mut app.tabs[app.active_tab].new_col_type,
-                                t.to_string(),
-                                *t,
-                            );
-                        }
-                    });
+                ui.checkbox(
+                    &mut related.enabled,
+                    if de {
+                        "Wert aus Beziehung übernehmen"
+                    } else {
+                        "Look up a value from another tab"
+                    },
+                );
             });
-            ui.add_space(4.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("dialog.insert_at_position"));
-                let col_count = app.tabs[app.active_tab].table.col_count();
-                // Plain text input instead of DragValue - DragValue draws
-                // hover spinner arrows that look out of place in this dialog
-                // and the value range is small enough that typing it is
-                // easier than dragging. Empty buffer falls back to
-                // `col_count + 1` (append at end).
-                let target_pos = app.tabs[app.active_tab].insert_col_at.unwrap_or(col_count) + 1;
-                if app.tabs[app.active_tab].insert_col_at_text.is_empty() {
-                    app.tabs[app.active_tab].insert_col_at_text = target_pos.to_string();
-                }
-                let parsed = app.tabs[app.active_tab]
-                    .insert_col_at_text
-                    .trim()
-                    .parse::<usize>()
-                    .ok();
-                let valid = parsed.is_some_and(|v| (1..=col_count + 1).contains(&v));
-                let buf_is_empty = app.tabs[app.active_tab].insert_col_at_text.is_empty();
-                let buf = &mut app.tabs[app.active_tab].insert_col_at_text;
-                let mut text_edit = egui::TextEdit::singleline(buf).desired_width(48.0);
-                if !valid && !buf_is_empty {
-                    text_edit = text_edit.text_color(egui::Color32::from_rgb(220, 80, 80));
-                }
-                if ui.add(text_edit).changed()
-                    && let Some(v) = app.tabs[app.active_tab]
+            if !related.enabled {
+                octa::ui::control_row::control_line(ui, |ui| {
+                    ui.label(octa::i18n::t("dialog.field_type"));
+                    egui::ComboBox::from_id_salt("col_type_combo")
+                        .selected_text(app.tabs[app.active_tab].new_col_type.as_str())
+                        .show_ui(ui, |ui| {
+                            for t in COLUMN_TYPES {
+                                ui.selectable_value(
+                                    &mut app.tabs[app.active_tab].new_col_type,
+                                    t.to_string(),
+                                    *t,
+                                );
+                            }
+                        });
+                });
+            }
+            if !related.is_refresh() {
+                ui.add_space(4.0);
+                octa::ui::control_row::control_line(ui, |ui| {
+                    ui.label(octa::i18n::t("dialog.insert_at_position"));
+                    let col_count = app.tabs[app.active_tab].table.col_count();
+                    // Plain text input instead of DragValue - DragValue draws
+                    // hover spinner arrows that look out of place in this dialog
+                    // and the value range is small enough that typing it is
+                    // easier than dragging. Empty buffer falls back to
+                    // `col_count + 1` (append at end).
+                    let target_pos =
+                        app.tabs[app.active_tab].insert_col_at.unwrap_or(col_count) + 1;
+                    if app.tabs[app.active_tab].insert_col_at_text.is_empty() {
+                        app.tabs[app.active_tab].insert_col_at_text = target_pos.to_string();
+                    }
+                    let parsed = app.tabs[app.active_tab]
                         .insert_col_at_text
                         .trim()
                         .parse::<usize>()
-                        .ok()
-                        .filter(|v| (1..=col_count + 1).contains(v))
-                {
-                    app.tabs[app.active_tab].insert_col_at = Some(v - 1);
-                }
-                ui.label(format!("/ {}", col_count + 1));
-            });
+                        .ok();
+                    let valid = parsed.is_some_and(|v| (1..=col_count + 1).contains(&v));
+                    let buf_is_empty = app.tabs[app.active_tab].insert_col_at_text.is_empty();
+                    let buf = &mut app.tabs[app.active_tab].insert_col_at_text;
+                    let mut text_edit = egui::TextEdit::singleline(buf).desired_width(48.0);
+                    if !valid && !buf_is_empty {
+                        text_edit = text_edit.text_color(egui::Color32::from_rgb(220, 80, 80));
+                    }
+                    if ui.add(text_edit).changed()
+                        && let Some(v) = app.tabs[app.active_tab]
+                            .insert_col_at_text
+                            .trim()
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|v| (1..=col_count + 1).contains(v))
+                    {
+                        app.tabs[app.active_tab].insert_col_at = Some(v - 1);
+                    }
+                    ui.label(format!("/ {}", col_count + 1));
+                });
+            }
+            if related.enabled {
+                // Scroll the entire relationship form, not just its proof list.
+                // More operations and filter fields must fit on small screens.
+                egui::ScrollArea::vertical()
+                    .id_salt("related_form_scroll")
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| related.render(app, ui, de, writable));
+                return;
+            }
             let tab = &mut app.tabs[app.active_tab];
             octa::ui::control_row::control_line(ui, |ui| {
                 let label = ui.label(octa::i18n::t("dialog.field_formula"));
@@ -208,9 +453,10 @@ pub(crate) fn render_add_column_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 .labelled_by(label.id)
                 .on_hover_text(octa::i18n::t("dialog.formula_hint"));
             });
+            scope.render(tab, ui);
             octa::ui::control_row::control_row(ui, |ui| {
                 render_formula_examples_button(tab, ui, writable);
-                render_formula_preview(tab, ui);
+                render_formula_preview(tab, ui, &mut scope);
             });
             if tab.new_col_type == "Date32" && preview_expression(&tab.new_col_formula).is_some() {
                 ui.add(
@@ -233,10 +479,43 @@ pub(crate) fn render_add_column_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     }
     let tab = &mut app.tabs[app.active_tab];
     if tab.new_col_examples.is_some() && !minimized {
+        related.enabled = false;
         // Only the frontmost dialog can handle confirmation in this frame.
         should_add = false;
         close = false;
         formula_examples::render(ctx, tab, formula_id, writable);
+    }
+    if related.enabled != mode_before {
+        should_add = false;
+    }
+    let mut lineage = None;
+    if !close {
+        related.take_case_request(app, de);
+    }
+    if !close && !should_add && related.enabled {
+        lineage = related.take_lineage_request(app, de);
+        close |= lineage.is_some();
+    }
+    if should_add && !close && related.enabled {
+        should_add = false;
+        match related.apply(app, de) {
+            Ok(()) => close = true,
+            Err(error) => related.report_error(error),
+        }
+    }
+    let mut formula_result = None;
+    if should_add && !close {
+        should_add = false;
+        match apply_formula_scope(app, &scope) {
+            Ok(result) => {
+                formula_result = result;
+                close = true;
+            }
+            Err(error) => {
+                scope.reject(error);
+                app.tabs[app.active_tab].new_col_preview = None;
+            }
+        }
     }
     // Persist size for the next frame; reset to Normal once the dialog closes
     // so a leftover Minimized/Maximized doesn't carry into the next open.
@@ -251,8 +530,11 @@ pub(crate) fn render_add_column_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         )
     });
 
-    if should_add {
-        add_formula_column(app);
+    if !close {
+        ctx.data_mut(|d| d.insert_temp(scope_id, scope));
+    }
+    if !close && !should_add && related.enabled {
+        ctx.data_mut(|d| d.insert_temp(related_id, related));
     }
     if close {
         let tab = &mut app.tabs[app.active_tab];
@@ -260,6 +542,20 @@ pub(crate) fn render_add_column_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         tab.insert_col_at_text.clear();
         tab.new_col_preview = None;
         tab.new_col_examples = None;
+    }
+    if let Some(mut tab) = formula_result {
+        tab.filter_dirty = true;
+        app.tabs.push(tab);
+        app.active_tab = app.tabs.len() - 1;
+    }
+    if let Some(report) = lineage {
+        let mut tab = TabState::new(app.settings.default_search_mode);
+        tab.table = report.table;
+        tab.custom_tab_label = Some(octa::i18n::t("related_refresh.lineage"));
+        tab.tab_hint = Some(report.detail.clone());
+        tab.parse_error_banner = Some(report.detail);
+        app.tabs.push(tab);
+        app.active_tab = app.tabs.len() - 1;
     }
 }
 
@@ -288,7 +584,7 @@ fn render_formula_examples_button(tab: &mut TabState, ui: &mut Ui, writable: boo
 
 const PREVIEW_ROWS: usize = 3;
 
-#[derive(Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 struct PreviewStamp {
     rows: usize,
     cols: usize,
@@ -311,9 +607,27 @@ impl PreviewStamp {
     }
 }
 
+#[derive(Default)]
+struct PreviewAnchor {
+    selected_row: Option<usize>,
+    visible_at: Option<usize>,
+}
+
+fn visible_preview_rows(tab: &TabState, at: usize) -> impl Iterator<Item = usize> + '_ {
+    tab.filtered_rows
+        .get(at..)
+        .unwrap_or_default()
+        .iter()
+        .copied()
+        .take(PREVIEW_ROWS)
+        .filter(|&row| row < tab.table.row_count())
+}
+
 pub(crate) struct FormulaPreview {
     input: String,
     stamp: PreviewStamp,
+    anchor: PreviewAnchor,
+    rows: Vec<usize>,
     values: Vec<Option<f64>>,
     first_bad: Option<data::FormulaBadCell>,
 }
@@ -326,28 +640,54 @@ fn preview_expression(input: &str) -> Option<&str> {
 }
 
 impl FormulaPreview {
+    #[cfg(test)]
     fn read(input: &str, table: &data::DataTable) -> Option<Self> {
+        let rows = (0..table.row_count().min(PREVIEW_ROWS)).collect();
+        Self::read_rows(input, table, PreviewAnchor::default(), rows)
+    }
+
+    fn capture(tab: &TabState) -> Option<Self> {
+        let selected_row = tab.table_state.selected_cell.map(|(row, _)| row);
+        let visible_at = selected_row
+            .filter(|&row| row < tab.table.row_count())
+            .and_then(|row| tab.filtered_rows.iter().position(|&visible| visible == row));
+        let rows = match visible_at {
+            Some(at) => visible_preview_rows(tab, at).collect(),
+            None => (0..tab.table.row_count().min(PREVIEW_ROWS)).collect(),
+        };
+        let anchor = PreviewAnchor {
+            selected_row,
+            visible_at,
+        };
+        Self::read_rows(&tab.new_col_formula, &tab.table, anchor, rows)
+    }
+
+    fn read_rows(
+        input: &str,
+        table: &data::DataTable,
+        anchor: PreviewAnchor,
+        rows: Vec<usize>,
+    ) -> Option<Self> {
         let formula = preview_expression(input)?;
-        let n = table.row_count().min(PREVIEW_ROWS);
-        if n == 0 {
+        if rows.is_empty() {
             return None;
         }
         let template = FormulaRows::new(formula);
         let mut first_bad = None;
-        let mut values = Vec::with_capacity(n);
+        let mut values = Vec::with_capacity(rows.len());
         if let Some(mut forecast) = formula_forecast_fill::Forecast::prepare(formula, table) {
-            for row in 0..n {
+            for &row in &rows {
                 let outcome = forecast.at(row);
                 first_bad = first_bad.or(outcome.bad_cell);
                 values.push(outcome.value);
             }
         } else if template.relative.is_empty() {
             let outcome = data::evaluate_formula_with_diagnostics(formula, table);
-            values.resize(n, outcome.value);
+            values.resize(rows.len(), outcome.value);
             first_bad = outcome.bad_cell;
         } else {
             let mut shifted = String::with_capacity(formula.len());
-            for row in 0..n {
+            for &row in &rows {
                 let outcome = template
                     .at(row, &mut shifted)
                     .map(|formula| data::evaluate_formula_with_diagnostics(formula, table));
@@ -360,14 +700,29 @@ impl FormulaPreview {
         Some(Self {
             input: input.into(),
             stamp: PreviewStamp::new(table),
+            anchor,
+            rows,
             values,
             first_bad,
         })
     }
 
     fn still_matches(&self, tab: &TabState) -> bool {
-        self.input == tab.new_col_formula && self.stamp == PreviewStamp::new(&tab.table)
+        self.input == tab.new_col_formula
+            && self.stamp == PreviewStamp::new(&tab.table)
+            && self.anchor.selected_row == tab.table_state.selected_cell.map(|(row, _)| row)
+            && self.anchor.visible_at.is_none_or(|at| {
+                // Compare only the few saved positions, never scan the
+                // filtered list on each frame to find the selected row.
+                self.rows.iter().copied().eq(visible_preview_rows(tab, at))
+            })
     }
+}
+
+fn preview_display_row(table: &data::DataTable, local_row: usize) -> String {
+    octa::ui::status_bar::format_number(
+        table.row_offset.saturating_add(local_row).saturating_add(1),
+    )
 }
 
 fn valid_date_serial(n: f64) -> bool {
@@ -396,23 +751,21 @@ fn preview_value(value: Option<f64>, field_type: &str) -> Option<String> {
     }
 }
 
-fn render_formula_preview(tab: &mut TabState, ui: &mut Ui) {
+fn render_formula_preview(tab: &mut TabState, ui: &mut Ui, scope: &mut Draft) {
     use octa::i18n::t;
-    let enabled = preview_expression(&tab.new_col_formula).is_some() && tab.table.row_count() > 0;
+    let unavailable = scope.scope.unavailable(tab);
+    let enabled = preview_expression(&tab.new_col_formula).is_some() && unavailable.is_none();
     let hint = t("dialog.formula_preview_hint");
     let button = ui.add_enabled(enabled, egui::Button::new(t("dialog.pv_preview")).small());
     let button = if enabled {
         button.on_hover_text(&hint)
     } else {
-        let why = if tab.table.row_count() == 0 {
-            t("record.empty")
-        } else {
-            t("dialog.formula_hint")
-        };
+        let why = t(unavailable.unwrap_or("dialog.formula_hint"));
         button.on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(&hint, &why))
     };
     let popup_id = egui::Popup::default_response_id(&button);
     if !enabled
+        || !scope.ready(tab)
         || tab.filter_dirty
         || !tab
             .new_col_preview
@@ -423,22 +776,31 @@ fn render_formula_preview(tab: &mut TabState, ui: &mut Ui) {
         egui::Popup::close_id(ui.ctx(), popup_id);
     }
     if button.clicked() && !egui::Popup::is_id_open(ui.ctx(), popup_id) {
-        // This is a snapshot, not a pre-calculated column. Add still
-        // evaluates the complete formula against the current table.
-        tab.new_col_preview = FormulaPreview::read(&tab.new_col_formula, &tab.table);
+        // Bind all output rows before evaluating any of the examples.
+        tab.new_col_preview = scope.preview(tab);
     }
     if let Some(preview) = &tab.new_col_preview {
         egui::Popup::menu(&button).show(|ui| {
             ui.set_max_width(310.0);
             ui.add(egui::Label::new(RichText::new(&hint).weak()).wrap());
+            if let Some((area, count)) = scope.caption() {
+                ui.label(area);
+                ui.label(count);
+            }
             ui.separator();
             let mut skipped = 0;
-            for (row, value) in preview.values.iter().enumerate() {
-                let value = preview_value(*value, &tab.new_col_type).unwrap_or_else(|| {
+            for (&row, &value) in preview.rows.iter().zip(&preview.values) {
+                let value = preview_value(value, &tab.new_col_type).unwrap_or_else(|| {
                     skipped += 1;
                     "-".to_owned()
                 });
-                ui.label(format!("{} {}: {value}", t("dialog.formula_row"), row + 1));
+                let label = format!(
+                    "{} {}: {value}",
+                    t("dialog.formula_row"),
+                    preview_display_row(&tab.table, row)
+                );
+                ui.add(egui::Label::new(&label).truncate())
+                    .on_hover_text(label);
             }
             if skipped > 0 {
                 ui.separator();
@@ -473,7 +835,7 @@ fn skipped_message(
             .unwrap_or("?");
         let first_ref = t("dialog.formula_first_ref");
         let row = t("dialog.formula_row");
-        let number = bad.row + 1;
+        let number = preview_display_row(table, bad.row);
         let content = &bad.content;
         banner.push_str(&format!(
             " {first_ref} \"{name}\", {row} {number} = {content:?}"
@@ -700,7 +1062,16 @@ type FormulaResults = Vec<(usize, f64)>;
 
 const MAX_MEMO_INPUTS: usize = 8;
 
+#[cfg(test)]
 fn fill_running_aggregate(formula: &str, table: &data::DataTable) -> Option<FormulaResults> {
+    fill_running_aggregate_rows(formula, table, &Targets::All(table.row_count()))
+}
+
+fn fill_running_aggregate_rows(
+    formula: &str,
+    table: &data::DataTable,
+    targets: &Targets,
+) -> Option<FormulaResults> {
     let (kind, column, first_start, first_end) = running_range(formula)?;
     let rows = table.row_count();
     if rows == 0 {
@@ -708,7 +1079,7 @@ fn fill_running_aggregate(formula: &str, table: &data::DataTable) -> Option<Form
     }
 
     if let RunningAggregate::Dispersion(spread) = kind {
-        return running_dispersion(table, spread, column, first_start, first_end);
+        return running_dispersion(table, spread, column, first_start, first_end, targets);
     }
 
     // Validate the first range with the ordinary evaluator. Keep the
@@ -727,12 +1098,12 @@ fn fill_running_aggregate(formula: &str, table: &data::DataTable) -> Option<Form
     };
     let is_mean = matches!(kind, RunningAggregate::Average);
     let fill_rows = rows.min(usize::MAX - first_end + 1);
-    let mut results = Vec::with_capacity(fill_rows);
+    let mut results = Vec::with_capacity(targets.len().min(fill_rows));
     let mut next = first_end.min(rows);
     let mut term = format!("{term_name}({column}");
     let prefix = term.len();
 
-    for offset in 0..fill_rows {
+    for offset in targets.iter().take_while(|&row| row < fill_rows) {
         let end = (first_end + offset).min(rows);
         for source in next..end {
             term.truncate(prefix);
@@ -765,6 +1136,7 @@ fn running_dispersion(
     column: &str,
     first_start: usize,
     first_end: usize,
+    targets: &Targets,
 ) -> Option<FormulaResults> {
     let col = formula_lex::column_index(column.as_bytes())?;
     if col >= table.col_count() {
@@ -774,8 +1146,8 @@ fn running_dispersion(
     let fill_rows = rows.min(usize::MAX - first_end + 1);
     let mut next = (first_start - 1).min(rows);
     let mut moments = dispersion::Moments::default();
-    let mut results = Vec::with_capacity(fill_rows);
-    for offset in 0..fill_rows {
+    let mut results = Vec::with_capacity(targets.len().min(fill_rows));
+    for offset in targets.iter().take_while(|&row| row < fill_rows) {
         let end = (first_end + offset).min(rows);
         for source in next..end {
             if let Some(n) = table.get(source, col).and_then(dispersion::cell_number) {
@@ -790,14 +1162,23 @@ fn running_dispersion(
     Some(results)
 }
 
+#[cfg(test)]
 fn fill_formula_template(
     formula: &str,
     table: &data::DataTable,
 ) -> (FormulaResults, Option<data::FormulaBadCell>) {
-    if let Some(forecast) = formula_forecast_fill::fill(formula, table) {
+    fill_formula_template_rows(formula, table, &Targets::All(table.row_count()))
+}
+
+fn fill_formula_template_rows(
+    formula: &str,
+    table: &data::DataTable,
+    targets: &Targets,
+) -> (FormulaResults, Option<data::FormulaBadCell>) {
+    if let Some(forecast) = formula_forecast_fill::fill_rows(formula, table, targets.iter()) {
         return forecast;
     }
-    if let Some(rank) = formula_rank_fill::fill(formula, table) {
+    if let Some(rank) = formula_rank_fill::fill_rows(formula, table, targets.iter()) {
         return rank;
     }
     let template = FormulaRows::new(formula);
@@ -806,16 +1187,17 @@ fn fill_formula_template(
         // to row. Evaluate the whole template once, not once per result.
         let outcome = data::evaluate_formula_with_diagnostics(formula, table);
         let results = match outcome.value {
-            Some(value) => (0..table.row_count()).map(|row| (row, value)).collect(),
+            Some(value) => targets.iter().map(|row| (row, value)).collect(),
             None => Vec::new(),
         };
         return (results, outcome.bad_cell);
     }
     let inputs = template.memo_inputs().unwrap_or_default();
-    fill_shifted_template(
+    fill_shifted_template_rows(
         &template,
         table,
         &inputs,
+        targets.iter(),
         data::evaluate_formula_with_diagnostics,
     )
 }
@@ -855,10 +1237,21 @@ impl<'a> FormulaMemoCell<'a> {
     }
 }
 
+#[cfg(test)]
 fn fill_shifted_template(
     template: &FormulaRows<'_>,
     table: &data::DataTable,
     inputs: &[(usize, usize)],
+    evaluate: impl FnMut(&str, &data::DataTable) -> data::FormulaOutcome,
+) -> (FormulaResults, Option<data::FormulaBadCell>) {
+    fill_shifted_template_rows(template, table, inputs, 0..table.row_count(), evaluate)
+}
+
+fn fill_shifted_template_rows(
+    template: &FormulaRows<'_>,
+    table: &data::DataTable,
+    inputs: &[(usize, usize)],
+    rows: impl Iterator<Item = usize>,
     mut evaluate: impl FnMut(&str, &data::DataTable) -> data::FormulaOutcome,
 ) -> (FormulaResults, Option<data::FormulaBadCell>) {
     // Per fill against the immutable pre-insertion table. A tuple borrows its
@@ -870,7 +1263,7 @@ fn fill_shifted_template(
     let mut shifted = String::with_capacity(template.source.len());
     let mut results = Vec::new();
     let mut first_bad = None;
-    for row in 0..table.row_count() {
+    for row in rows {
         let probe = &mut key[..inputs.len()];
         let usable = inputs
             .iter()
@@ -923,54 +1316,97 @@ fn fill_shifted_template(
     (results, first_bad)
 }
 
-/// Add the formula column the dialog describes, as ONE undo step.
-fn add_formula_column(app: &mut OctaApp) {
+fn evaluate_column(tab: &TabState, targets: &Targets) -> (FormulaResults, Option<String>) {
+    let Some(formula) = preview_expression(&tab.new_col_formula) else {
+        return (Vec::new(), None);
+    };
+    // Read the pre-insertion table, including existing edits. The output
+    // position and row scope do not change the formula's input addresses.
+    let (mut results, first_bad) = match fill_running_aggregate_rows(formula, &tab.table, targets) {
+        Some(values) => (values, None),
+        None => fill_formula_template_rows(formula, &tab.table, targets),
+    };
+    if tab.new_col_type == "Date32" {
+        results.retain(|(_, n)| valid_date_serial(*n));
+    }
+    let missing = targets.len() - results.len();
+    let message = (missing > 0).then(|| {
+        skipped_message(&tab.table, missing, targets.len(), first_bad.as_ref())
+    });
+    (results, message)
+}
+
+fn formula_cell(n: f64, field_type: &str) -> CellValue {
+    if field_type == "Date32" {
+        date_result(n).unwrap_or(CellValue::Null)
+    } else if n.fract() == 0.0 && n.abs() < i64::MAX as f64 {
+        CellValue::Int(n as i64)
+    } else {
+        CellValue::Float(n)
+    }
+}
+
+fn apply_formula_scope(app: &mut OctaApp, draft: &Draft) -> Result<Option<TabState>, &'static str> {
     if app.is_readonly() {
-        return;
+        return Err("formula_scope.not_ready");
     }
     let tab = &mut app.tabs[app.active_tab];
+    if !tab.new_col_formula.trim_start().starts_with('=') {
+        insert_formula_results(tab, Vec::new());
+        return Ok(None);
+    }
+    let targets = draft.targets(tab)?;
+    if Scope::detached(tab) {
+        // Do not change the schema underneath a future page append, and
+        // never change a backing database's schema for a local calculation.
+        if tab.table.row_offset.checked_add(tab.table.row_count())
+            .and_then(|r| i64::try_from(r).ok()).is_none()
+        {
+            return Err("formula_scope.not_ready");
+        }
+        let (values, warning) = evaluate_column(tab, &targets);
+        let mut values = values.into_iter().peekable();
+        let mut result = TabState::new(app.settings.default_search_mode);
+        let mut source_label = octa::i18n::t("formula_scope.source_row");
+        while source_label.eq_ignore_ascii_case(&tab.new_col_name) {
+            source_label.push_str(" (1)");
+        }
+        result.table.columns = vec![
+            data::ColumnInfo { name: source_label, data_type: "Int64".into() },
+            data::ColumnInfo { name: tab.new_col_name.clone(), data_type: tab.new_col_type.clone() },
+        ];
+        result.table.rows = targets.iter().map(|row| {
+            let value = if values.peek().is_some_and(|&(r, _)| r == row) {
+                let (_, n) = values.next().expect("peeked formula result");
+                formula_cell(n, &tab.new_col_type)
+            } else {
+                CellValue::Null
+            };
+            vec![CellValue::Int((tab.table.row_offset + row + 1) as i64), value]
+        }).collect();
+        result.custom_tab_label = Some(format!("{} - {}", tab.name(), tab.new_col_name));
+        result.tab_hint = Some(octa::i18n::t("formula_scope.detached"));
+        result.parse_error_banner = warning;
+        return Ok(Some(result));
+    }
+    let (values, warning) = evaluate_column(tab, &targets);
+    if warning.is_some() {
+        tab.parse_error_banner = warning;
+    }
+    insert_formula_results(tab, values);
+    Ok(None)
+}
+
+/// Add the new column and its scoped values as one undo step.
+fn insert_formula_results(tab: &mut TabState, results: FormulaResults) {
     let start = tab.table.undo_stack.len();
     let col_count = tab.table.col_count();
     let idx = tab.insert_col_at.unwrap_or(col_count).min(col_count);
-    let mut results = Vec::new();
-    if let Some(formula) = tab.new_col_formula.trim().strip_prefix('=') {
-        let row_count = tab.table.row_count();
-        // Read the pre-insertion table, including existing edits. A formula
-        // must see the same original columns regardless of output position.
-        let first_bad;
-        (results, first_bad) = match fill_running_aggregate(formula, &tab.table) {
-            Some(values) => (values, None),
-            None => fill_formula_template(formula, &tab.table),
-        };
-        if tab.new_col_type == "Date32" {
-            results.retain(|(_, n)| valid_date_serial(*n));
-        }
-        let skipped = row_count - results.len();
-        if skipped > 0 {
-            tab.parse_error_banner = Some(skipped_message(
-                &tab.table,
-                skipped,
-                row_count,
-                first_bad.as_ref(),
-            ));
-        }
-    }
     tab.table
         .insert_column(idx, tab.new_col_name.clone(), tab.new_col_type.clone());
     for (row, result) in results {
-        let value = if tab.new_col_type == "Date32" {
-            let Some(date) = date_result(result) else {
-                continue;
-            };
-            date
-        } else if result.fract() == 0.0 && result.abs() < i64::MAX as f64 {
-            data::CellValue::Int(result as i64)
-        } else {
-            data::CellValue::Float(result)
-        };
-        tab.table.set(row, idx, value);
+        tab.table.set(row, idx, formula_cell(result, &tab.new_col_type));
     }
-    // The column and every formula value come out with one Ctrl+Z.
     tab.table.coalesce_undo_since(start);
     if let Some((row, _)) = tab.table_state.selected_cell {
         tab.table_state.selected_cell = Some((row, idx));
@@ -981,6 +1417,20 @@ fn add_formula_column(app: &mut OctaApp) {
     tab.insert_col_at_text.clear();
     tab.new_col_preview = None;
     tab.new_col_examples = None;
+}
+
+#[cfg(test)]
+fn add_formula_column(app: &mut OctaApp) {
+    if app.is_readonly() {
+        return;
+    }
+    let tab = &mut app.tabs[app.active_tab];
+    let targets = Targets::All(tab.table.row_count());
+    let (results, warning) = evaluate_column(tab, &targets);
+    if warning.is_some() {
+        tab.parse_error_banner = warning;
+    }
+    insert_formula_results(tab, results);
 }
 
 #[cfg(test)]

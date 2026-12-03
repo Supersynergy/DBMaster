@@ -266,6 +266,7 @@ impl OctaApp {
         }
         tab.table_state.facet_external = facet_external;
         tab.table_state.facet_from_file = tab.large.is_some();
+        tab.table_state.colour_filter_incomplete = tab.colour_filter_needs_full_table();
         // Large-file mode: the vertical scrollbar addresses the file, not
         // the loaded page. Off for every other tab.
         let virtual_rows = match (&tab.large, tab.table.total_rows) {
@@ -286,6 +287,7 @@ impl OctaApp {
             || !tab.predicate_filters.is_empty()
             || tab.duplicate_filter.is_some()
             || tab.mark_filter_active
+            || !tab.colour_filters.is_empty()
             || !tab.table.hidden_rows.is_empty();
         let show_sequential = self.settings.show_sequential_row_numbers && filter_active;
         let folder_labels = tab.folder_compare.as_ref().map(|o| o.labels.clone());
@@ -345,6 +347,7 @@ impl OctaApp {
             // one under the pointer; outside tiles both are this table's.
             // The split view narrows them further, per pane.
             handles_input: self.pending_table_picker.is_none()
+                && !crate::app::lead_row_links::picker_open(ctx)
                 && self.replace_review.is_none()
                 && self.value_fill.is_none()
                 && self.duplicate_review.is_none()

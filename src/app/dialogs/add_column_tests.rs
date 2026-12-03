@@ -2251,3 +2251,1886 @@ fn forecast_column_scales_to_twenty_thousand_distinct_inputs_and_undoes() {
     assert!(tab.table.undo());
     assert_eq!(tab.table.col_count(), 3);
 }
+
+#[test]
+fn keyboard_formula_preview_starts_at_selection_in_grid_order_and_never_writes() {
+    use data::CellValue::Int;
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    use octa::i18n::t;
+
+    fn frame(app: &mut OctaApp, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(620.0, 480.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| render_add_column_dialog(app, ui.ctx()));
+        out.textures_delta.clear();
+        out
+    }
+
+    fn lines(output: &egui::FullOutput) -> Vec<(&str, f32)> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::Text(shape)
+                    if item.clip_rect.intersects(shape.visual_bounding_rect()) =>
+                {
+                    Some((shape.galley.text(), shape.pos.y))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    let mut app = workbook_app();
+    let tab = &mut app.tabs[0];
+    tab.table = numeric_grid([2, 4, 6, 8, 10, 13, 15, 19, 22].map(Int));
+    tab.table.set(7, 0, Int(25));
+    tab.table.row_offset = 1000;
+    tab.filtered_rows = vec![5, 7, 2, 0, 6];
+    tab.table_state.selected_cell = Some((7, 0));
+    tab.filter_dirty = false;
+    tab.show_add_column_dialog = true;
+    tab.new_col_name = "Calculated".into();
+    tab.new_col_type = "Int64".into();
+    tab.new_col_formula = "=A1+$A$1".into();
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    frame(&mut app, &ctx, vec![]);
+    let settled = frame(&mut app, &ctx, vec![]);
+    let preview = t("dialog.pv_preview");
+    let tree = settled.platform_output.accesskit_update.as_ref().unwrap();
+    let (button, _) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| {
+            node.label() == Some(preview.as_str()) && node.supports_action(Action::Focus)
+        })
+        .expect("preview is reachable by keyboard");
+    let focused = frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target_tree: TreeId::ROOT,
+            target_node: *button,
+            data: None,
+        })],
+    );
+    assert_eq!(
+        focused
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .focus,
+        *button
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    let preview = frame(&mut app, &ctx, vec![]);
+    let rows = lines(&preview);
+    let label = t("dialog.formula_row");
+    let selected = format!("{label} 1,008: 27");
+    let next = format!("{label} 1,003: 8");
+    let last = format!("{label} 1,001: 4");
+    let y = |name: &str| {
+        rows.iter()
+            .find(|(text, _)| *text == name)
+            .map(|(_, y)| *y)
+            .unwrap_or_else(|| panic!("preview did not paint {name:?} in {rows:?}"))
+    };
+    assert!(y(&selected) < y(&next) && y(&next) < y(&last));
+    assert!(
+        !rows
+            .iter()
+            .any(|(text, _)| *text == format!("{label} 1,002: 6"))
+    );
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+    assert_eq!(app.tabs[0].table.edits.len(), 1);
+    assert_eq!(app.tabs[0].table.undo_stack.len(), 1);
+    assert_eq!(app.tabs[0].table.get(7, 0), Some(&Int(25)));
+
+    app.tabs[0].table_state.selected_cell = Some((5, 0));
+    let changed = frame(&mut app, &ctx, vec![]);
+    assert!(app.tabs[0].new_col_preview.is_none());
+    assert!(!lines(&changed).iter().any(|(text, _)| *text == selected));
+    assert!(app.tabs[0].show_add_column_dialog);
+
+    add_formula_column(&mut app);
+    let table = &mut app.tabs[0].table;
+    assert_eq!(table.col_count(), 2);
+    for (row, value) in [(7, 27), (2, 8), (0, 4), (1, 6)] {
+        assert_eq!(table.get(row, 1), Some(&Int(value)), "row {row}");
+    }
+    assert_eq!(table.undo_stack.len(), 2);
+    table.undo();
+    assert_eq!(table.col_count(), 1);
+    assert_eq!(table.get(7, 0), Some(&Int(25)));
+}
+
+#[test]
+fn preview_uses_one_last_visible_row_and_closes_when_the_view_order_changes() {
+    use data::CellValue::Int;
+    let mut app = workbook_app();
+    let tab = &mut app.tabs[0];
+    tab.table = numeric_grid([Int(10), Int(20), Int(30), Int(40), Int(50)]);
+    tab.new_col_formula = "=SUM(A$1:A1)".into();
+    tab.table_state.selected_cell = Some((3, 0));
+    tab.filtered_rows = vec![4, 1, 3];
+    let preview = FormulaPreview::capture(tab).unwrap();
+    assert_eq!(preview.rows, [3]);
+    assert_eq!(preview.values, [Some(100.0)]);
+    assert!(preview.still_matches(tab));
+
+    // Same table, same selected row and same count, but a new view position.
+    tab.filtered_rows = vec![4, 3, 1];
+    assert!(!preview.still_matches(tab));
+    let follow = FormulaPreview::capture(tab).unwrap();
+    assert_eq!(follow.rows, [3, 1]);
+    assert_eq!(follow.values, [Some(100.0), Some(30.0)]);
+    tab.filtered_rows[2] = 2;
+    assert!(!follow.still_matches(tab));
+
+    // A stale selection not present in the view falls back to loaded rows.
+    tab.filtered_rows = vec![1, 2];
+    let fallback = FormulaPreview::capture(tab).unwrap();
+    assert_eq!(fallback.rows, [0, 1, 2]);
+    assert_eq!(fallback.values, [Some(10.0), Some(30.0), Some(60.0)]);
+    assert!(tab.table.undo_stack.is_empty());
+}
+
+#[test]
+fn preview_uses_source_row_labels_but_keeps_relative_formula_references_local() {
+    use data::CellValue::{Int, String as Text};
+    let mut app = workbook_app();
+    let tab = &mut app.tabs[0];
+    tab.table = numeric_grid([Int(1), Int(2), Text("not a date".into()), Int(4)]);
+    tab.table.row_offset = 5000;
+    tab.filtered_rows = vec![2, 3];
+    tab.table_state.selected_cell = Some((2, 0));
+    tab.new_col_type = "Date32".into();
+    tab.new_col_formula = "=DATE(2024,1,A1)".into();
+    let preview = FormulaPreview::capture(tab).unwrap();
+    assert_eq!(preview.rows, [2, 3]);
+    assert_eq!(preview.values[0], None);
+    assert_eq!(
+        preview_value(preview.values[1], "Date32").as_deref(),
+        Some("2024-01-04")
+    );
+    let diagnostic = preview.first_bad.as_ref().unwrap();
+    assert_eq!(
+        (diagnostic.row, diagnostic.col, diagnostic.content.as_str()),
+        (2, 0, "not a date")
+    );
+    let message = skipped_message(&tab.table, 1, 2, Some(diagnostic));
+    assert!(message.contains("5,003"), "{message}");
+    assert!(message.contains("not a date"), "{message}");
+    assert_eq!(preview_display_row(&tab.table, 3), "5,004");
+    assert_eq!(tab.table.col_count(), 1);
+    assert!(tab.table.undo_stack.is_empty());
+}
+
+fn related_fixture() -> (OctaApp, u64) {
+    use CellValue::{Int, Null, String as Text};
+    let text = |s: &str| Text(s.into());
+    let mut app = workbook_app();
+    app.tabs[0].table.columns.push(ColumnInfo {
+        name: "company_id".into(),
+        data_type: "Utf8".into(),
+    });
+    let lead_keys = [
+        text("001"),
+        Int(1),
+        text("dup"),
+        text("unknown"),
+        Null,
+        text(""),
+        text("null-score"),
+        text("empty-score"),
+        text("EAST"),
+        text("east "),
+    ];
+    app.tabs[0].table.rows = lead_keys.into_iter().map(|k| vec![k]).collect();
+    app.tabs[0].new_col_name = "company_score".into();
+    let mut reference = TabState::new(Default::default());
+    reference.table.columns = vec![
+        ColumnInfo {
+            name: "company_id".into(),
+            data_type: "Utf8".into(),
+        },
+        ColumnInfo {
+            name: "score".into(),
+            data_type: "Utf8".into(),
+        },
+    ];
+    reference.table.rows = vec![
+        vec![text("001"), text("Gold")],
+        vec![Int(1), text("Integer only")],
+        vec![text("dup"), text("A")],
+        vec![text("dup"), text("B")],
+        vec![text("null-score"), Null],
+        vec![text("empty-score"), text("")],
+        vec![text("east"), text("wrong key")],
+        vec![Null, text("never selected by an empty key")],
+    ];
+    let id = reference.id.0;
+    app.tabs.push(reference);
+    (app, id)
+}
+
+#[test]
+fn related_formula_requires_explicit_policies_and_undoes_both_columns() {
+    let (mut app, reference) = related_fixture();
+    let mut strict = related_column_dialog::Draft::testing(reference, false, false);
+    strict.check(&app, false).unwrap();
+    assert!(!strict.ready(), "duplicate keys must block by default");
+    assert!(strict.apply(&mut app, false).is_err());
+    let mut strict = related_column_dialog::Draft::testing(reference, true, true);
+    strict.check(&app, false).unwrap();
+    assert!(!strict.ready(), "missing-key abort policy was ignored");
+    assert!(strict.apply(&mut app, false).is_err());
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+    let unchanged_reference = app.tabs[1].table.rows.clone();
+
+    let mut draft = related_column_dialog::Draft::testing(reference, true, false);
+    app.tabs[0].insert_col_at = Some(0);
+    draft.check(&app, false).unwrap();
+    assert!(draft.ready());
+    assert!(
+        app.tabs[0].table.undo_stack.is_empty(),
+        "preview wrote cells"
+    );
+    draft.apply(&mut app, false).unwrap();
+    let table = &mut app.tabs[0].table;
+    assert_eq!(
+        table
+            .columns
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["company_score", "company_score_status", "company_id"]
+    );
+    assert_eq!(table.get(0, 0), Some(&CellValue::String("Gold".into())));
+    assert_eq!(
+        table.get(1, 0),
+        Some(&CellValue::String("Integer only".into()))
+    );
+    for row in [2, 3, 4, 5, 6, 8, 9] {
+        assert_eq!(table.get(row, 0), Some(&CellValue::Null));
+    }
+    assert_eq!(table.get(7, 0), Some(&CellValue::String(String::new())));
+    let codes = (0..table.row_count())
+        .map(|r| table.get(r, 1).unwrap().to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        codes,
+        [
+            "value",
+            "value",
+            "ambiguous",
+            "missing",
+            "blank_key",
+            "blank_key",
+            "null_value",
+            "value",
+            "missing",
+            "missing"
+        ]
+    );
+    assert_eq!(table.undo_stack.len(), 1);
+    assert!(table.undo());
+    assert_eq!(table.col_count(), 1);
+    assert_eq!(table.get(0, 0), Some(&CellValue::String("001".into())));
+    assert!(table.redo());
+    assert_eq!(table.col_count(), 3);
+    assert_eq!(
+        table.get(2, 1),
+        Some(&CellValue::String("ambiguous".into()))
+    );
+    assert_eq!(app.tabs[1].table.rows, unchanged_reference);
+    assert!(app.tabs[1].table.undo_stack.is_empty());
+}
+
+#[test]
+fn related_formula_checks_all_selected_data_before_any_mutation() {
+    let (mut app, reference) = related_fixture();
+    let mut draft = related_column_dialog::Draft::testing(reference, true, false);
+    // Same-size replacement behind the preview, no generic edit count change.
+    draft.check(&app, false).unwrap();
+    app.tabs[1].table.rows[0][1] = CellValue::String("New!".into());
+    assert!(
+        draft
+            .apply(&mut app, false)
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+    assert!(app.tabs[0].table.undo_stack.is_empty());
+
+    draft.check(&app, false).unwrap();
+    app.tabs[0].table.rows[0][0] = CellValue::String("absent now".into());
+    assert!(
+        draft
+            .apply(&mut app, false)
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+    draft.check(&app, false).unwrap();
+    app.readonly_mode = true;
+    assert!(draft.apply(&mut app, false).is_err());
+    app.readonly_mode = false;
+
+    draft.check(&app, false).unwrap();
+    app.tabs[1].table.total_rows = Some(9);
+    assert!(
+        draft
+            .apply(&mut app, false)
+            .unwrap_err()
+            .to_string()
+            .contains("fully loaded")
+    );
+    assert!(draft.check(&app, false).is_err());
+    app.tabs[1].table.total_rows = None;
+    draft.check(&app, false).unwrap();
+    app.tabs.remove(1);
+    assert!(draft.apply(&mut app, false).is_err());
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+    assert!(app.tabs[0].table.undo_stack.is_empty());
+}
+
+#[test]
+fn related_formula_keyboard_preview_and_add_preserve_typed_value() {
+    use egui::accesskit::{Action, ActionRequest, NodeId, TreeId};
+    fn frame(app: &mut OctaApp, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1150.0, 860.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| render_add_column_dialog(app, ui.ctx()));
+        out.textures_delta.clear();
+        out
+    }
+    fn focus(id: NodeId) -> egui::Event {
+        egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target_tree: TreeId::ROOT,
+            target_node: id,
+            data: None,
+        })
+    }
+    let enter = |pressed| egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let (mut app, reference) = related_fixture();
+    app.tabs[1].table.columns[1].data_type = "Date32".into();
+    app.tabs[1].table.rows[0][1] = CellValue::Date("2026-03-19".into());
+    app.tabs[1].table.rows[1][1] = CellValue::Date("2026-04-02".into());
+    app.tabs[1].table.rows[7][1] = CellValue::Null;
+    app.tabs[0].show_add_column_dialog = true;
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let id = egui::Id::new("octa_add_column_dialog").with(("related_column", app.tabs[0].id));
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            id,
+            related_column_dialog::Draft::testing(reference, true, false),
+        )
+    });
+    frame(&mut app, &ctx, vec![]);
+    let opened = frame(&mut app, &ctx, vec![]);
+    let check = opened
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (matches!(
+                node.label(),
+                Some("Beziehung prüfen" | "Check relationship")
+            ) && node.supports_action(Action::Focus))
+            .then_some(*id)
+        })
+        .expect("check button is keyboard focusable");
+    let focused = frame(&mut app, &ctx, vec![focus(check)]);
+    assert_eq!(
+        focused
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .focus,
+        check
+    );
+    frame(&mut app, &ctx, vec![enter(true)]);
+    let preview = frame(&mut app, &ctx, vec![enter(false)]);
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+    assert!(
+        preview.shapes.iter().any(|s| match &s.shape {
+            egui::Shape::Text(t) => t.galley.text().contains("2026-03-19"),
+            _ => false,
+        }),
+        "preview did not show the resolved value"
+    );
+    let add_name = octa::i18n::t("common.add");
+    let add = preview
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes
+        .iter()
+        .find_map(|(id, node)| {
+            (node.label() == Some(add_name.as_str()) && node.supports_action(Action::Focus))
+                .then_some(*id)
+        })
+        .expect("Add is enabled after check");
+    let focused = frame(&mut app, &ctx, vec![focus(add)]);
+    assert_eq!(
+        focused
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .focus,
+        add
+    );
+    frame(&mut app, &ctx, vec![enter(true)]);
+    let tab = &app.tabs[0];
+    assert!(!tab.show_add_column_dialog);
+    assert_eq!(tab.table.col_count(), 3);
+    assert_eq!(tab.table.columns[1].data_type, "Date32");
+    assert_eq!(
+        tab.table.get(0, 1),
+        Some(&CellValue::Date("2026-03-19".into()))
+    );
+    assert!(ctx.data_mut(|d| d.get_temp::<related_column_dialog::Draft>(id).is_none()));
+    use octa::formats::{FormatReader, excel_reader::ExcelReader};
+    let temp = tempfile::tempdir().unwrap();
+    let xlsx = temp.path().join("related-dates.xlsx");
+    ExcelReader.write_file(&xlsx, &tab.table).unwrap();
+    let roundtrip = ExcelReader.read_file(&xlsx).unwrap();
+    assert_eq!(
+        roundtrip.get(0, 1),
+        Some(&CellValue::DateTime("2026-03-19 00:00:00".into()))
+    );
+    assert_eq!(roundtrip.get(2, 1), Some(&CellValue::Null));
+    assert_eq!(
+        roundtrip.get(2, 2),
+        Some(&CellValue::String("ambiguous".into()))
+    );
+}
+
+#[test]
+#[ignore = "opt-in read-only benchmark; prints counts and timings only"]
+fn benchmark_related_formula_with_real_lead_keys() {
+    use related_column::{Fields, Status, evaluate};
+    const SAMPLE: usize = 500_000;
+    let path = std::env::var_os("DBMASTER_BENCH_DUCKDB").expect("real lead database path");
+    let config = duckdb::Config::default()
+        .access_mode(duckdb::AccessMode::ReadOnly)
+        .unwrap();
+    let conn = duckdb::Connection::open_with_flags(std::path::PathBuf::from(path), config).unwrap();
+    conn.execute_batch("SET enable_external_access = false; SET threads = 2")
+        .unwrap();
+    let extracted = std::time::Instant::now();
+    let mut query = conn
+        .prepare("SELECT CAST(id AS VARCHAR), company_name FROM leads WHERE id IS NOT NULL LIMIT ?")
+        .unwrap();
+    let mut rows = query.query([SAMPLE as i64]).unwrap();
+    let mut source = data::DataTable::empty();
+    source.columns.push(ColumnInfo {
+        name: "company_id".into(),
+        data_type: "Utf8".into(),
+    });
+    let mut reference = data::DataTable::empty();
+    reference.columns = source.columns.clone();
+    reference.columns.push(ColumnInfo {
+        name: "score".into(),
+        data_type: "Utf8".into(),
+    });
+    while let Some(row) = rows.next().unwrap() {
+        let id: String = row.get(0).unwrap();
+        if source.row_count().is_multiple_of(10) {
+            let firm: Option<String> = row.get(1).unwrap();
+            reference.rows.push(vec![
+                CellValue::String(id.clone()),
+                firm.map_or(CellValue::Null, CellValue::String),
+            ]);
+        }
+        source.rows.push(vec![CellValue::String(id)]);
+    }
+    assert_eq!(source.row_count(), SAMPLE);
+    println!(
+        "case=extract elapsed_ms={} keys={} reference={}",
+        extracted.elapsed().as_millis(),
+        source.row_count(),
+        reference.row_count()
+    );
+    let fields = Fields {
+        source_key: 0,
+        reference_key: 0,
+        reference_value: 1,
+    };
+    let start = std::time::Instant::now();
+    let preview = evaluate(&source, &reference, fields, false).unwrap();
+    println!(
+        "case=preview elapsed_ms={} matched={} ambiguous={}",
+        start.elapsed().as_millis(),
+        preview.count(Status::Value) + preview.count(Status::NullValue),
+        preview.count(Status::Ambiguous)
+    );
+    let start = std::time::Instant::now();
+    let plan = evaluate(&source, &reference, fields, true).unwrap();
+    let plan_ms = start.elapsed().as_millis();
+    assert!(preview.digest == plan.digest);
+    assert!(preview.rows.is_none());
+    let rows = plan.rows.as_ref().unwrap();
+    assert_eq!(rows.len(), SAMPLE);
+    for (n, record) in rows.iter().enumerate() {
+        if let Some(r) = record.reference_row {
+            assert!(
+                reference.get(r, 0) == source.get(n, 0),
+                "reference came from a different key"
+            );
+        } else if n.is_multiple_of(10) {
+            assert!(matches!(
+                record.status,
+                Status::Ambiguous | Status::BlankKey
+            ));
+        }
+    }
+    println!("case=plan elapsed_ms={plan_ms} keys={}", rows.len());
+}
+
+#[test]
+fn related_formula_does_not_expose_api_paths_or_use_unproven_api_coverage() {
+    let (mut app, reference) = related_fixture();
+    let mut draft = related_column_dialog::Draft::testing(reference, true, false);
+    let fake_endpoint = "/fixtures?token=fixture-only-not-a-real-token";
+    app.tabs[1].api_origin = Some(crate::app::api_browser::ApiOrigin {
+        conn_id: "fixture".into(),
+        path: Some(fake_endpoint.into()),
+    });
+    app.tabs[1].custom_tab_label = Some(fake_endpoint.into());
+    assert!(app.tabs[1].table.total_rows.is_none());
+    assert!(
+        draft
+            .check(&app, false)
+            .unwrap_err()
+            .to_string()
+            .contains("Completeness")
+    );
+    assert!(!draft.ready());
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(Default::default(), |ui| draft.render(&app, ui, false, true));
+    output.textures_delta.clear();
+    assert!(output.shapes.iter().all(|s| match &s.shape {
+        egui::Shape::Text(t) => !t.galley.text().contains("fixture-only-not-a-real-token"),
+        _ => true,
+    }));
+    app.tabs[0].api_origin = app.tabs[1].api_origin.take();
+    assert!(
+        draft
+            .check(&app, false)
+            .unwrap_err()
+            .to_string()
+            .contains("Completeness")
+    );
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+}
+
+#[test]
+fn xlsx_date_reader_preserves_epoch_and_does_not_clamp_invalid_serials() {
+    use octa::formats::{FormatReader, excel_reader::ExcelReader};
+    use rust_xlsxwriter::{Format, Workbook};
+    use std::io::{Cursor, Read, Write};
+    let d = tempfile::tempdir().unwrap();
+    let date = Format::new().set_num_format("yyyy-mm-dd");
+    for (epoch1904, last, invalid) in [(false, 2_958_465.0, 60.0), (true, 2_957_003.0, 2_957_004.0)]
+    {
+        let path = d.path().join(if epoch1904 {
+            "mac-calendar.xlsx"
+        } else {
+            "calendar.xlsx"
+        });
+        let mut book = Workbook::new();
+        let sheet = book.add_worksheet();
+        sheet.write_string(0, 0, "day").unwrap();
+        sheet.write_number_with_format(1, 0, last, &date).unwrap();
+        sheet
+            .write_number_with_format(2, 0, invalid, &date)
+            .unwrap();
+        let bytes = book.save_to_buffer().unwrap();
+        if epoch1904 {
+            let mut input = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+            let mut output = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            for index in 0..input.len() {
+                let mut part = input.by_index(index).unwrap();
+                let name = part.name().unwrap().into_owned();
+                let mut data = Vec::new();
+                part.read_to_end(&mut data).unwrap();
+                if name == "xl/workbook.xml" {
+                    let text = std::str::from_utf8(&data).unwrap();
+                    assert_eq!(text.matches("<workbookPr ").count(), 1);
+                    data = text
+                        .replace("<workbookPr ", "<workbookPr date1904=\"1\" ")
+                        .into_bytes();
+                }
+                output
+                    .start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                output.write_all(&data).unwrap();
+            }
+            output.finish().unwrap();
+        } else {
+            std::fs::write(&path, bytes).unwrap();
+        }
+        let reopened = ExcelReader.read_file(&path).unwrap();
+        assert_eq!(
+            reopened.get(0, 0),
+            Some(&CellValue::DateTime("9999-12-31 00:00:00".into()))
+        );
+        assert_eq!(
+            reopened.get(1, 0),
+            Some(&CellValue::DateTime(invalid.to_string()))
+        );
+    }
+}
+
+fn aggregate_fixture() -> (OctaApp, u64) {
+    use CellValue::{Float, Int, Null, String as Text};
+    let text = |s: &str| Text(s.into());
+    let mut app = workbook_app();
+    app.tabs[0].table.columns.push(ColumnInfo {
+        name: "company_id".into(),
+        data_type: "Utf8".into(),
+    });
+    let keys = [
+        text("001"),
+        text("closed"),
+        text("empty"),
+        text("zero"),
+        text("unknown"),
+        text("bad"),
+        text("huge"),
+        Null,
+        Int(1),
+        text("1"),
+    ];
+    app.tabs[0].table.rows = keys.into_iter().map(|key| vec![key]).collect();
+    app.tabs[0].new_col_name = "open_value".into();
+    let mut reference = TabState::new(Default::default());
+    reference.table.columns = ["company_id", "score", "state"]
+        .map(|name| ColumnInfo {
+            name: name.into(),
+            data_type: "Utf8".into(),
+        })
+        .to_vec();
+    let amount = |key: &str, value, state: &str| vec![text(key), value, text(state)];
+    let big = "99999999999999999999999999999999999999";
+    reference.table.rows = vec![
+        amount("001", text("12345678901234567890.42"), "open"),
+        amount("001", Float(0.1), "open"),
+        amount("001", Float(0.2), "open"),
+        amount("001", Int(900), "closed"),
+        amount("001", Int(900), "Open"),
+        amount("closed", Int(77), "closed"),
+        amount("empty", Null, "open"),
+        amount("empty", text(""), "open"),
+        amount("zero", Int(150), "open"),
+        amount("zero", Int(-150), "open"),
+        amount("bad", text("not numeric"), "open"),
+        amount("huge", text(big), "open"),
+        amount("huge", text(big), "open"),
+        vec![Int(1), Int(19), text("open")],
+        amount("1", Int(26), "open"),
+        vec![Null, Int(300), text("open")],
+    ];
+    let id = reference.id.0;
+    app.tabs.push(reference);
+    (app, id)
+}
+
+#[test]
+fn aggregate_formula_distinguishes_zero_missing_filter_blanks_and_arithmetic_errors() {
+    let (mut app, reference) = aggregate_fixture();
+    let mut strict = related_column_dialog::Draft::testing_aggregate(
+        reference,
+        true,
+        Some(("state", "open")),
+        false,
+    );
+    strict.check(&app, false).unwrap();
+    assert!(
+        !strict.ready(),
+        "invalid amounts or an overflow must block by default"
+    );
+    assert!(strict.apply(&mut app, false).is_err());
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+    let unchanged = app.tabs[1].table.rows.clone();
+    {
+        use related_column::aggregate::{Criterion, Spec, evaluate};
+        let proof = evaluate(
+            &app.tabs[0].table,
+            &app.tabs[1].table,
+            Spec {
+                source_key: 0,
+                reference_key: 0,
+                value: Some(1),
+                criterion: Some((2, Criterion::Text("open"))),
+                program: None,
+            },
+            false,
+        )
+        .unwrap();
+        assert_eq!(proof.sample[2].evidence.first_null, Some(6));
+        assert_eq!(proof.sample[2].evidence.first_empty_text, Some(7));
+        assert_eq!(proof.sample[5].evidence.first_invalid, Some(10));
+    }
+
+    let mut sum = related_column_dialog::Draft::testing_aggregate(
+        reference,
+        true,
+        Some(("state", "open")),
+        true,
+    );
+    sum.check(&app, false).unwrap();
+    assert!(
+        sum.ready(),
+        "explicit NULL policy must allow a status column"
+    );
+    sum.apply(&mut app, false).unwrap();
+
+    let table = &mut app.tabs[0].table;
+    let values = [
+        CellValue::String("12345678901234567890.72".into()),
+        CellValue::Null,
+        CellValue::Null,
+        CellValue::Int(0),
+        CellValue::Null,
+        CellValue::Null,
+        CellValue::Null,
+        CellValue::Null,
+        CellValue::Int(19),
+        CellValue::Int(26),
+    ];
+    let statuses = [
+        "value",
+        "filtered_out",
+        "all_values_missing",
+        "value",
+        "missing",
+        "invalid_amount",
+        "overflow",
+        "blank_key",
+        "value",
+        "value",
+    ];
+    for (row, (value, status)) in values.into_iter().zip(statuses).enumerate() {
+        assert_eq!(table.get(row, 1), Some(&value));
+        assert_eq!(table.get(row, 2), Some(&CellValue::String(status.into())));
+    }
+    assert!(table.columns[1].data_type.starts_with("Decimal128("));
+    assert_eq!(table.undo_stack.len(), 1);
+    assert!(table.undo());
+    assert_eq!(table.col_count(), 1);
+    assert!(table.redo());
+    assert_eq!(table.get(3, 1), Some(&CellValue::Int(0)));
+    assert!(table.undo());
+
+    let mut count = related_column_dialog::Draft::testing_aggregate(
+        reference,
+        false,
+        Some(("state", "open")),
+        false,
+    );
+    count.check(&app, false).unwrap();
+    count.apply(&mut app, false).unwrap();
+    let table = &app.tabs[0].table;
+    for (row, n) in [3, 0, 2, 2, 0, 1, 2].into_iter().enumerate() {
+        assert_eq!(table.get(row, 1), Some(&CellValue::Int(n)));
+    }
+    assert_eq!(
+        table.get(1, 2),
+        Some(&CellValue::String("filtered_out".into()))
+    );
+    assert_eq!(table.get(4, 2), Some(&CellValue::String("missing".into())));
+    assert_eq!(table.get(7, 1), Some(&CellValue::Null));
+    assert_eq!(table.columns[1].data_type, "Int64");
+    assert_eq!(app.tabs[1].table.rows, unchanged);
+    assert!(app.tabs[1].table.undo_stack.is_empty());
+}
+
+#[test]
+fn aggregate_formula_checks_filter_and_amount_changes_beyond_preview() {
+    let (mut app, reference) = aggregate_fixture();
+    for row in 0..50 {
+        app.tabs[1].table.rows.push(vec![
+            CellValue::String("001".into()),
+            CellValue::Int(2),
+            CellValue::String(if row % 2 == 0 { "open" } else { "closed" }.into()),
+        ]);
+    }
+    let mut sum = related_column_dialog::Draft::testing_aggregate(
+        reference,
+        true,
+        Some(("state", "open")),
+        true,
+    );
+    sum.check(&app, false).unwrap();
+    let first = app.tabs[1].table.row_count() - 2;
+    // Counts, sum, and the displayed sample stay the same. The contributing
+    // reference rows changed, so the first proof cannot authorize this write.
+    app.tabs[1].table.rows[first][2] = CellValue::String("closed".into());
+    app.tabs[1].table.rows[first + 1][2] = CellValue::String("open".into());
+    assert!(
+        sum.apply(&mut app, false)
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+
+    sum.check(&app, false).unwrap();
+    app.tabs[1].table.rows[first + 1][1] = CellValue::Int(3);
+    assert!(
+        sum.apply(&mut app, false)
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
+    assert!(app.tabs[0].table.undo_stack.is_empty());
+
+    sum.check(&app, false).unwrap();
+    app.tabs[1].table.total_rows = Some(app.tabs[1].table.row_count() + 1);
+    assert!(
+        sum.apply(&mut app, false).is_err(),
+        "a partial reference was accepted"
+    );
+    assert_eq!(app.tabs[0].table.col_count(), 1);
+}
+
+#[test]
+fn aggregate_formula_filter_preserves_text_number_boolean_and_null_types() {
+    use related_column::aggregate::{Criterion, Spec, Status, evaluate};
+    let (mut app, _) = aggregate_fixture();
+    let key = CellValue::String("one".into());
+    app.tabs[0].table.rows = vec![vec![key.clone()]];
+    app.tabs[1].table.rows = [
+        CellValue::String("1".into()),
+        CellValue::Int(1),
+        CellValue::Bool(true),
+        CellValue::Null,
+        CellValue::String(String::new()),
+        CellValue::Bool(false),
+    ]
+    .into_iter()
+    .map(|state| vec![key.clone(), CellValue::Int(100), state])
+    .collect();
+    for (expected_row, criterion) in [
+        Criterion::Text("1"),
+        Criterion::Integer(1),
+        Criterion::Boolean(true),
+        Criterion::Null,
+        Criterion::Text(""),
+        Criterion::Boolean(false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = evaluate(
+            &app.tabs[0].table,
+            &app.tabs[1].table,
+            Spec {
+                source_key: 0,
+                reference_key: 0,
+                value: None,
+                criterion: Some((2, criterion)),
+                program: None,
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(out.count(Status::Value), 1);
+        assert_eq!(out.sample[0].evidence.joined, 6);
+        assert_eq!(out.sample[0].evidence.included, 1);
+        assert_eq!(out.sample[0].evidence.rows, [expected_row]);
+        assert_eq!(out.rows.as_ref().unwrap()[0].value, CellValue::Int(1));
+    }
+}
+
+#[test]
+fn aggregate_formula_keyboard_preview_shows_bounded_reference_evidence() {
+    use egui::accesskit::{Action, ActionRequest, NodeId, TreeId};
+    fn frame(app: &mut OctaApp, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 1000.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| render_add_column_dialog(app, ui.ctx()));
+        out.textures_delta.clear();
+        out
+    }
+    fn focus(id: NodeId) -> egui::Event {
+        egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target_tree: TreeId::ROOT,
+            target_node: id,
+            data: None,
+        })
+    }
+    fn node(out: &egui::FullOutput, names: &[&str]) -> NodeId {
+        out.platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(id, item)| {
+                (item.label().is_some_and(|label| names.contains(&label))
+                    && item.supports_action(Action::Focus))
+                .then_some(*id)
+            })
+            .expect("expected named and focusable action")
+    }
+    let enter = |pressed| egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for (grouped, advanced) in [(false, false), (true, false), (true, true)] {
+        let (mut app, reference) = aggregate_fixture();
+        app.tabs[0].table.rows.truncate(1);
+        app.tabs[1].table.rows = (0..9)
+            .map(|row| {
+                vec![
+                    CellValue::String("001".into()),
+                    CellValue::Int(row),
+                    CellValue::String(
+                        match (row, advanced) {
+                            (5, true) => "OPEN",
+                            (5, false) => "closed",
+                            _ => "open",
+                        }
+                        .into(),
+                    ),
+                ]
+            })
+            .collect();
+        app.tabs[0].show_add_column_dialog = true;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let id = egui::Id::new("octa_add_column_dialog").with(("related_column", app.tabs[0].id));
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                id,
+                if grouped {
+                    related_column_dialog::Draft::testing_count_with_groups(reference, advanced)
+                } else {
+                    related_column_dialog::Draft::testing_aggregate(
+                        reference,
+                        false,
+                        Some(("state", "open")),
+                        false,
+                    )
+                },
+            )
+        });
+        frame(&mut app, &ctx, vec![]);
+        let opened = frame(&mut app, &ctx, vec![]);
+        if grouped {
+            node(&opened, &["Untergruppe hinzufügen", "Add subgroup"]);
+        }
+        let check = node(&opened, &["Beziehung prüfen", "Check relationship"]);
+        let focused = frame(&mut app, &ctx, vec![focus(check)]);
+        assert_eq!(
+            focused
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .focus,
+            check
+        );
+        frame(&mut app, &ctx, vec![enter(true)]);
+        let preview = frame(&mut app, &ctx, vec![enter(false)]);
+        assert_eq!(app.tabs[0].table.col_count(), 1);
+        assert!(
+            preview.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Text(t) => t.galley.text().contains("1, 2, 3, 4, 5 (5 / 8)"),
+                _ => false,
+            }),
+            "preview did not show the bounded evidence for all contributing rows: {:?}",
+            preview
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+        );
+        if grouped {
+            let visible = preview
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert!(
+                visible
+                    .iter()
+                    .any(|text| text.contains("#1 state") && text.contains("#4 state"))
+            );
+            assert!(visible.iter().any(|text| text.contains("#1, #2, #4")));
+            if advanced {
+                let contains = octa::i18n::t("cond_op.contains");
+                assert!(visible.iter().any(|text| text.contains(contains.as_str())));
+                assert!(visible.iter().any(|text| text.contains("#2 score <= 0")));
+            }
+        }
+        let add_name = octa::i18n::t("common.add");
+        let add = node(&preview, &[add_name.as_str()]);
+        let focused = frame(&mut app, &ctx, vec![focus(add)]);
+        assert_eq!(
+            focused
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .focus,
+            add
+        );
+        frame(&mut app, &ctx, vec![enter(true)]);
+        assert_eq!(app.tabs[0].table.get(0, 1), Some(&CellValue::Int(8)));
+        assert_eq!(
+            app.tabs[0].table.get(0, 2),
+            Some(&CellValue::String("value".into()))
+        );
+        assert!(!app.tabs[0].show_add_column_dialog);
+    }
+}
+
+#[test]
+#[ignore = "opt-in read-only benchmark; prints counts and timings only"]
+fn benchmark_related_aggregates_with_real_lead_keys() {
+    use related_column::aggregate::{Criterion, Spec, Status, evaluate};
+    const SAMPLE: usize = 500_000;
+    let path = std::env::var_os("DBMASTER_BENCH_DUCKDB").expect("real lead database path");
+    let config = duckdb::Config::default()
+        .access_mode(duckdb::AccessMode::ReadOnly)
+        .unwrap();
+    let conn = duckdb::Connection::open_with_flags(std::path::PathBuf::from(path), config).unwrap();
+    conn.execute_batch("SET enable_external_access = false; SET threads = 2")
+        .unwrap();
+    let extracted = std::time::Instant::now();
+    let mut query = conn
+        .prepare("SELECT CAST(id AS VARCHAR) FROM leads WHERE id IS NOT NULL LIMIT ?")
+        .unwrap();
+    let mut rows = query.query([SAMPLE as i64]).unwrap();
+    let mut source = data::DataTable::empty();
+    source.columns.push(ColumnInfo {
+        name: "company_id".into(),
+        data_type: "Utf8".into(),
+    });
+    let mut reference = data::DataTable::empty();
+    reference.columns = source.columns.clone();
+    reference.columns.extend([
+        ColumnInfo {
+            name: "amount".into(),
+            data_type: "Decimal128(4, 1)".into(),
+        },
+        ColumnInfo {
+            name: "state".into(),
+            data_type: "Utf8".into(),
+        },
+    ]);
+    while let Some(row) = rows.next().unwrap() {
+        let id: String = row.get(0).unwrap();
+        if source.row_count().is_multiple_of(10) {
+            for (amount, state) in [(0.1, "open"), (0.2, "open"), (12.0, "closed")] {
+                reference.rows.push(vec![
+                    CellValue::String(id.clone()),
+                    CellValue::Float(amount),
+                    CellValue::String(state.into()),
+                ]);
+            }
+        }
+        source.rows.push(vec![CellValue::String(id)]);
+    }
+    assert_eq!(source.row_count(), SAMPLE);
+    println!(
+        "case=extract elapsed_ms={} keys={} reference={}",
+        extracted.elapsed().as_millis(),
+        source.row_count(),
+        reference.row_count()
+    );
+    for (case, value) in [("count", None), ("sum", Some(1))] {
+        let spec = Spec {
+            source_key: 0,
+            reference_key: 0,
+            value,
+            criterion: Some((2, Criterion::Text("open"))),
+            program: None,
+        };
+        let start = std::time::Instant::now();
+        let out = evaluate(&source, &reference, spec, true).unwrap();
+        let elapsed_ms = start.elapsed().as_millis();
+        let plan = out.rows.as_ref().unwrap();
+        assert_eq!(plan.len(), SAMPLE);
+        let matched = out.count(Status::Value);
+        assert_eq!(
+            matched, 50_000,
+            "expected matched keys from this checked fixture"
+        );
+        let expected = value.map_or(CellValue::Int(2), |_| CellValue::Float(0.3));
+        for n in (0..SAMPLE).step_by(10) {
+            assert!(
+                plan[n].status == Status::Value && plan[n].value == expected,
+                "different checked aggregate"
+            );
+        }
+        println!("case={case} elapsed_ms={elapsed_ms} keys={SAMPLE} matched={matched}");
+    }
+}
+
+#[test]
+fn aggregate_formula_exact_total_does_not_depend_on_intermediate_overflow() {
+    use octa::data::decimal::Exact;
+    use related_column::aggregate::{Spec, Status, evaluate};
+    let (mut app, _) = aggregate_fixture();
+    let key = CellValue::String("checked".into());
+    app.tabs[0].table.rows = vec![vec![key.clone()]];
+    let max = "170141183460469231731687303715884105727";
+    let negative = format!("-{max}");
+    let tiny = "0.00000000000000000000000000000000000001";
+    let spec = Spec {
+        source_key: 0,
+        reference_key: 0,
+        value: Some(1),
+        criterion: None,
+        program: None,
+    };
+    for (amounts, expected) in [
+        (vec![max, "1", "-1"], max),
+        (vec![max, "-1", "1"], max),
+        (vec![max, "0.0"], max),
+        (vec![max, tiny, negative.as_str()], tiny),
+        (vec![tiny, negative.as_str(), max], tiny),
+        (vec![negative.as_str(), "-1", "1"], negative.as_str()),
+        (vec![max, tiny, negative.as_str(), &format!("-{tiny}")], "0"),
+    ] {
+        app.tabs[1].table.rows = amounts
+            .into_iter()
+            .map(|amount| {
+                vec![
+                    key.clone(),
+                    CellValue::String(amount.into()),
+                    CellValue::Null,
+                ]
+            })
+            .collect();
+        let out = evaluate(&app.tabs[0].table, &app.tabs[1].table, spec, true).unwrap();
+        let result = &out.rows.as_ref().unwrap()[0];
+        assert_eq!(result.status, Status::Value);
+        assert!(
+            Exact::of_cell(&result.value)
+                .unwrap()
+                .same_value(Exact::parse(expected).unwrap())
+        );
+    }
+}
+
+fn refresh_lookup() -> (OctaApp, related_column_dialog::Draft) {
+    let (mut app, reference) = related_fixture();
+    let mut draft = related_column_dialog::Draft::testing(reference, true, false);
+    draft.check(&app, false).unwrap();
+    draft.apply(&mut app, false).unwrap();
+    app.tabs[0].new_col_name.clear();
+    draft.select_refresh("company_score");
+    (app, draft)
+}
+
+#[test]
+fn typed_relationship_preview_and_refresh_preserve_dates_timestamps_and_booleans() {
+    use CellValue::{Bool, Date, DateTime, String as Text};
+    for (ty, before, after, initial_label) in [
+        (
+            "Date32",
+            Date("2026-04-04".into()),
+            Date("2026-07-26".into()),
+            "2026-04-04 (Date)",
+        ),
+        (
+            "Timestamp(Microsecond, None)",
+            DateTime("2026-04-04T08:03:00.123456".into()),
+            DateTime("2026-04-05T19:58:31.123457".into()),
+            "2026-04-04T08:03:00.123456 (Timestamp)",
+        ),
+        ("Boolean", Bool(true), Bool(false), "true (Boolean)"),
+    ] {
+        let (mut app, reference) = related_fixture();
+        app.tabs[1].table.columns[1].data_type = ty.into();
+        app.tabs[1].table.rows[0][1] = before.clone();
+        let mut draft = related_column_dialog::Draft::testing(reference, true, false);
+        draft.check(&app, false).unwrap();
+        assert!(
+            draft
+                .checked_values()
+                .contains(&(1, initial_label, "Matched"))
+        );
+        assert_eq!(app.tabs[0].table.col_count(), 1);
+        assert!(draft.ready());
+        draft.apply(&mut app, false).unwrap();
+        assert_eq!(app.tabs[0].table.columns[1].data_type, ty);
+        assert_eq!(app.tabs[0].table.get(0, 1), Some(&before));
+
+        app.tabs[0].new_col_name.clear();
+        app.tabs[1].table.move_column(1, 0);
+        app.tabs[1].table.set(0, 0, after.clone());
+        draft.select_refresh("company_score");
+        draft.check(&app, false).unwrap();
+        assert!(draft.ready(), "moved typed input not resolved: {ty}");
+        assert_eq!(app.tabs[0].table.get(0, 1), Some(&before));
+        let reference_edits = app.tabs[1].table.edits.clone();
+        draft.apply(&mut app, false).unwrap();
+        assert_eq!(app.tabs[0].table.columns[1].data_type, ty);
+        assert_eq!(app.tabs[0].table.get(0, 1), Some(&after));
+        assert_eq!(app.tabs[0].table.get(0, 2), Some(&Text("value".into())));
+        assert_eq!(app.tabs[1].table.edits, reference_edits);
+    }
+}
+
+#[test]
+fn typed_relationship_preview_distinguishes_late_null_empty_zero_text_and_missing() {
+    use CellValue::{Float, Int, Null, String as Text};
+    let (mut app, reference) = related_fixture();
+    app.tabs[0].table.rows = (0..15).map(|key| vec![Int(key)]).collect();
+    app.tabs[1].table.rows = (0..14)
+        .map(|key| {
+            let value = match key {
+                5 => Text("0".into()),
+                6 => Text("NULL".into()),
+                8 => Null,
+                9 => Text("".into()),
+                10 => Float(-0.0),
+                11 => Text("\t".into()),
+                12 => Null,
+                13 => Int(0),
+                _ => Int(1),
+            };
+            vec![Int(key), value]
+        })
+        .collect();
+    let mut draft = related_column_dialog::Draft::testing(reference, false, false);
+    draft.check(&app, false).unwrap();
+    let examples = draft.checked_values();
+    for expect in [
+        (6, "0 (Text)", "Matched"),
+        (7, "NULL (Text)", "Matched"),
+        (9, "NULL", "Matched, NULL value"),
+        (10, "\"\" (Empty text)", "Matched"),
+        (11, "-0.0 (Number)", "Matched"),
+        (12, "Whitespace-only text", "Matched"),
+        (15, "No reference value", "No match"),
+    ] {
+        assert!(
+            examples.contains(&expect),
+            "missing {expect:?}: {examples:?}"
+        );
+    }
+    assert_eq!(examples.len(), 13, "one example per later kind");
+    draft.apply(&mut app, false).unwrap();
+    let table = &app.tabs[0].table;
+    assert_eq!(table.get(8, 1), Some(&Null));
+    assert_eq!(table.get(9, 1), Some(&Text("".into())));
+    assert_eq!(table.get(10, 1), Some(&Float(-0.0)));
+    assert_eq!(table.get(14, 2), Some(&Text("missing".into())));
+}
+
+#[test]
+fn typed_relationship_preview_keeps_late_decimal_zero_but_not_ordinary_numeric_text() {
+    use CellValue::{Int, String as Text};
+    let (mut app, reference) = related_fixture();
+    app.tabs[0].table.rows = (0..10).map(|key| vec![Int(key)]).collect();
+    app.tabs[1].table.rows = (0..10)
+        .map(|key| vec![Int(key), Text(if key < 8 { "1.25" } else { "0.00" }.into())])
+        .collect();
+    let mut draft = related_column_dialog::Draft::testing(reference, false, false);
+    draft.check(&app, false).unwrap();
+    assert_eq!(
+        draft.checked_values().len(),
+        8,
+        "UTF-8 values are still text"
+    );
+    app.tabs[1].table.columns[1].data_type = "Decimal128(10, 2)".into();
+    draft.check(&app, false).unwrap();
+    let examples = draft.checked_values();
+    assert_eq!(examples.len(), 9);
+    assert_eq!(examples[8], (9, "0.00 (Number stored as text)", "Matched"));
+    draft.apply(&mut app, false).unwrap();
+    assert_eq!(app.tabs[0].table.columns[1].data_type, "Decimal128(10, 2)");
+    assert_eq!(app.tabs[0].table.get(8, 1), Some(&Text("0.00".into())));
+}
+
+#[test]
+fn tracked_input_renames_follow_the_original_key_and_value_without_rebinding() {
+    fn text(s: &str) -> CellValue {
+        CellValue::String(s.into())
+    }
+    let (mut app, mut draft) = refresh_lookup();
+    app.tabs[0].table.rename_column(0, "customer_id".into());
+    let reference = &mut app.tabs[1].table;
+    reference.rename_column(0, "firm_id".into());
+    reference.rename_column(1, "verified_score".into());
+    reference.move_column(1, 0);
+    reference.insert_column(2, "score".into(), "Utf8".into());
+    reference.set(0, 0, text("Original"));
+    reference.set(0, 2, text("Impostor"));
+    let before = app.tabs[0].table.edits.clone();
+    draft.check(&app, false).unwrap();
+    assert!(draft.ready());
+    assert_eq!(app.tabs[0].table.edits, before);
+
+    app.tabs[1].table.rename_column(0, "reviewed".into());
+    assert!(
+        draft.apply(&mut app, false).is_err(),
+        "renamed after preview"
+    );
+    assert_eq!(app.tabs[0].table.edits, before);
+    draft.check(&app, false).unwrap();
+    draft.apply(&mut app, false).unwrap();
+    assert_eq!(app.tabs[0].table.get(0, 1), Some(&text("Original")));
+
+    let reference = &mut app.tabs[1].table;
+    // A rename back to the original label is safe once the name is unique.
+    reference.rename_column(2, "decoy_score".into());
+    reference.rename_column(0, "score".into());
+    reference.rename_column(2, "score".into()); // ambiguous current name
+    reference.set(0, 0, text("Still original"));
+    assert!(draft.check(&app, false).is_err());
+    assert!(!draft.ready());
+    app.tabs[1].table.rename_column(2, "decoy_score".into());
+    draft.check(&app, false).unwrap();
+    draft.apply(&mut app, false).unwrap();
+    assert_eq!(app.tabs[0].table.get(0, 1), Some(&text("Still original")));
+
+    let reference = &mut app.tabs[1].table;
+    reference.delete_column(0);
+    reference.insert_column(0, "score".into(), "Utf8".into());
+    reference.set(0, 0, text("Still original"));
+    let before = app.tabs[0].table.edits.clone();
+    assert!(draft.check(&app, false).is_err());
+    assert!(!draft.ready());
+    assert!(draft.apply(&mut app, false).is_err());
+    assert_eq!(app.tabs[0].table.edits, before);
+}
+
+#[test]
+fn tracked_input_renames_do_not_allow_column_type_replacement() {
+    let (mut app, mut draft) = refresh_lookup();
+    app.tabs[1].table.rename_column(1, "converted".into());
+    for row in 0..app.tabs[1].table.row_count() {
+        app.tabs[1]
+            .table
+            .set(row, 1, CellValue::String("12".into()));
+    }
+    assert!(app.tabs[1].table.convert_column(1, "Int64"));
+    let before = app.tabs[0].table.edits.clone();
+    assert!(draft.check(&app, false).is_err());
+    assert!(draft.apply(&mut app, false).is_err());
+    assert_eq!(app.tabs[0].table.edits, before);
+}
+
+#[test]
+fn refresh_lookup_protects_both_cells_and_updates_in_one_undo() {
+    fn text(s: &str) -> CellValue {
+        CellValue::String(s.into())
+    }
+    let (mut app, mut draft) = refresh_lookup();
+    app.tabs[0].table.set(0, 1, text("manual result"));
+    app.tabs[0].table.set(6, 2, text("manual status"));
+    app.tabs[1].table.set(0, 1, text("New Gold"));
+    app.tabs[1].table.set(1, 1, text("New Integer"));
+    app.tabs[1].table.set(4, 1, text("New formerly null"));
+    app.tabs[1].table.set(5, 1, CellValue::Null);
+    let undo = app.tabs[0].table.undo_stack.len();
+    let edits = app.tabs[0].table.edits.clone();
+    let reference = app.tabs[1].table.edits.clone();
+    draft.check(&app, false).unwrap();
+    assert!(draft.ready());
+    assert_eq!(app.tabs[0].table.edits, edits, "preview is read-only");
+    assert_eq!(app.tabs[0].table.undo_stack.len(), undo);
+    draft.apply(&mut app, false).unwrap();
+    let target = &app.tabs[0].table;
+    assert_eq!(target.col_count(), 3);
+    assert_eq!(target.get(0, 1), Some(&text("manual result")));
+    assert_eq!(target.get(0, 2), Some(&text("value")));
+    assert_eq!(target.get(6, 1), Some(&CellValue::Null));
+    assert_eq!(target.get(6, 2), Some(&text("manual status")));
+    assert_eq!(target.get(1, 1), Some(&text("New Integer")));
+    assert_eq!(target.get(7, 1), Some(&CellValue::Null));
+    assert_eq!(target.get(7, 2), Some(&text("null_value")));
+    assert_eq!(target.undo_stack.len(), undo + 1);
+    assert_eq!(app.tabs[1].table.edits, reference);
+    draft.check(&app, false).unwrap();
+    assert!(!draft.ready(), "a second check has no eligible changes");
+    app.tabs[0].table.undo();
+    assert_eq!(app.tabs[0].table.get(1, 1), Some(&text("Integer only")));
+    assert_eq!(app.tabs[0].table.get(7, 1), Some(&text("")));
+    assert_eq!(app.tabs[0].table.get(7, 2), Some(&text("value")));
+    assert_eq!(app.tabs[0].table.get(0, 1), Some(&text("manual result")));
+    draft.check(&app, false).unwrap();
+    assert!(!draft.ready(), "undo is protected just like a manual edit");
+    app.tabs[0].table.redo();
+    assert_eq!(app.tabs[0].table.get(1, 1), Some(&text("New Integer")));
+    assert_eq!(app.tabs[0].table.get(7, 2), Some(&text("null_value")));
+}
+
+#[test]
+fn refresh_declines_stale_input_output_key_order_and_readonly() {
+    let text = |s: &str| CellValue::String(s.into());
+    let (mut app, mut draft) = refresh_lookup();
+    app.tabs[1].table.set(0, 1, text("preview value"));
+    draft.check(&app, false).unwrap();
+    assert!(draft.ready());
+    // Change a different reference row after the read-only preview.
+    app.tabs[1].table.set(7, 1, text("unsampled"));
+    let edits = app.tabs[0].table.edits.clone();
+    // Blank keys are by design excluded; edit a keyed reference outside
+    // the changed example as well.
+    app.tabs[1].table.set(6, 1, text("new nonmatched value"));
+    assert!(draft.apply(&mut app, false).is_err());
+    assert_eq!(app.tabs[0].table.edits, edits);
+
+    draft.check(&app, false).unwrap();
+    app.tabs[0].table.set(5, 2, text("changed outside sample"));
+    let edits = app.tabs[0].table.edits.clone();
+    assert!(draft.apply(&mut app, false).is_err());
+    assert_eq!(app.tabs[0].table.edits, edits);
+
+    draft.check(&app, false).unwrap();
+    app.readonly_mode = true;
+    assert!(draft.apply(&mut app, false).is_err());
+    app.readonly_mode = false;
+
+    draft.check(&app, false).unwrap();
+    app.tabs[0].table.move_row(0, 1);
+    let edits = app.tabs[0].table.edits.clone();
+    assert!(draft.apply(&mut app, false).is_err());
+    assert!(draft.check(&app, false).is_err());
+    assert_eq!(app.tabs[0].table.edits, edits);
+}
+
+#[test]
+fn grouped_formula_refresh_follows_a_renamed_condition_and_fences_changed_cells() {
+    let (mut app, reference) = aggregate_fixture();
+    let text = |value: &str| CellValue::String(value.into());
+    app.tabs[0].table.rows.truncate(1);
+    app.tabs[1].table.rows = vec![
+        vec![text("001"), CellValue::Int(0), text("open")],
+        vec![text("001"), CellValue::Int(1), text("open")],
+        vec![text("001"), CellValue::Int(3), text("closed")],
+    ];
+    let mut draft = related_column_dialog::Draft::testing_count_with_groups(reference, true);
+    draft.check(&app, false).unwrap();
+    draft.apply(&mut app, false).unwrap();
+    assert_eq!(app.tabs[0].table.get(0, 1), Some(&CellValue::Int(2)));
+    draft.select_refresh("open_value");
+    app.tabs[1].table.rename_column(1, "verified_score".into());
+    app.tabs[1].table.move_column(1, 0);
+    app.tabs[1].table.set(1, 2, text("closed"));
+    draft.check(&app, false).unwrap();
+    assert!(draft.ready());
+
+    // The rules still exclude this row, but the checked evidence changed.
+    app.tabs[1].table.set(2, 0, CellValue::Int(1));
+    let before = app.tabs[0].table.edits.clone();
+    assert!(draft.apply(&mut app, false).is_err());
+    assert_eq!(app.tabs[0].table.edits, before);
+    draft.check(&app, false).unwrap();
+    draft.apply(&mut app, false).unwrap();
+    assert_eq!(app.tabs[0].table.get(0, 1), Some(&CellValue::Int(1)));
+
+    let mut builder = super::super::model_package::Builder::default();
+    let refusal = app.portable_related_model(&mut builder).unwrap_err();
+    assert!(
+        refusal.to_string().contains("filter groups")
+            || refusal.to_string().contains("Filtergruppen"),
+        "{refusal:#}"
+    );
+}
+
+#[test]
+fn refresh_aggregate_uses_original_filter_and_refuses_lossy_sum_type() {
+    let text = |s: &str| CellValue::String(s.into());
+    for sum in [false, true] {
+        let (mut app, reference) = aggregate_fixture();
+        // Keep exactly known Decimal128 data, minus the corrupt fixture rows.
+        app.tabs[0].table.rows = vec![vec![text("001")], vec![text("empty")]];
+        app.tabs[1].table.rows = [
+            vec![text("001"), CellValue::Float(0.1), text("open")],
+            vec![text("001"), CellValue::Float(0.2), text("open")],
+            vec![text("empty"), CellValue::Int(0), text("open")],
+        ]
+        .into();
+        let mut draft = related_column_dialog::Draft::testing_aggregate(
+            reference,
+            sum,
+            Some(("state", "open")),
+            false,
+        );
+        draft.check(&app, false).unwrap();
+        draft.apply(&mut app, false).unwrap();
+        let output_type = app.tabs[0].table.columns[1].data_type.clone();
+        draft.select_refresh("open_value");
+        // Preserve the typed criterion when its input is renamed and moved.
+        app.tabs[1].table.rename_column(2, "current_state".into());
+        app.tabs[1].table.move_column(2, 0);
+        app.tabs[1].table.set(1, 0, text("Open"));
+        draft.check(&app, false).unwrap();
+        assert!(draft.ready());
+        draft.apply(&mut app, false).unwrap();
+        assert_eq!(
+            app.tabs[0].table.get(0, 1),
+            Some(&if sum {
+                CellValue::Float(0.1)
+            } else {
+                CellValue::Int(1)
+            })
+        );
+        assert_eq!(app.tabs[0].table.columns[1].data_type, output_type);
+        if sum {
+            app.tabs[1].table.set(0, 2, CellValue::Float(0.01));
+            draft.check(&app, false).unwrap();
+            assert!(!draft.ready(), "a value needing higher scale cannot fit");
+            let edits = app.tabs[0].table.edits.clone();
+            assert!(draft.apply(&mut app, false).is_err());
+            assert_eq!(app.tabs[0].table.edits, edits);
+        }
+    }
+}
+
+#[test]
+fn refresh_keyboard_preview_and_apply_without_new_column_name() {
+    use egui::accesskit::{Action, ActionRequest, NodeId, TreeId};
+    let (mut app, _) = refresh_lookup();
+    app.tabs[1].table.rename_column(1, "reviewed_score".into());
+    app.tabs[1]
+        .table
+        .set(0, 1, CellValue::String("Platinum".into()));
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    app.open_related_refresh(&ctx);
+    let frame = |app: &mut OctaApp, events| {
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 1000.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| render_add_column_dialog(app, ui.ctx()));
+        out.textures_delta.clear();
+        out
+    };
+    let enter = |pressed| egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let node = |out: &egui::FullOutput, names: &[&str]| {
+        out.platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find_map(|(id, item)| {
+                (item.label().is_some_and(|label| names.contains(&label))
+                    && item.supports_action(Action::Focus))
+                .then_some(*id)
+            })
+            .expect("visible focusable action")
+    };
+    let focus = |app: &mut OctaApp, id: NodeId| {
+        let focused = frame(
+            app,
+            vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Focus,
+                target_tree: TreeId::ROOT,
+                target_node: id,
+                data: None,
+            })],
+        );
+        assert_eq!(
+            focused
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .unwrap()
+                .focus,
+            id
+        );
+    };
+    frame(&mut app, vec![]);
+    let opened = frame(&mut app, vec![]);
+    let check = node(&opened, &[octa::i18n::t("related_refresh.check").as_str()]);
+    focus(&mut app, check);
+    frame(&mut app, vec![enter(true)]);
+    let preview = frame(&mut app, vec![enter(false)]);
+    let visible: Vec<_> = preview
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text()),
+            _ => None,
+        })
+        .collect();
+    for clue in [
+        "score -> reviewed_score (Utf8)",
+        "Gold (Text) [value]",
+        "Platinum (Text) [value]",
+    ] {
+        assert!(
+            visible.iter().any(|text| text.contains(clue)),
+            "missing {clue}: {visible:?}"
+        );
+    }
+    assert_eq!(
+        app.tabs[0].table.get(0, 1),
+        Some(&CellValue::String("Gold".into()))
+    );
+    let apply = node(&preview, &[octa::i18n::t("common.apply").as_str()]);
+    focus(&mut app, apply);
+    frame(&mut app, vec![enter(true)]);
+    assert!(!app.tabs[0].show_add_column_dialog);
+    assert_eq!(
+        app.tabs[0].table.get(0, 1),
+        Some(&CellValue::String("Platinum".into()))
+    );
+}
+
+#[test]
+#[ignore = "opt-in read-only benchmark; prints counts and timings only"]
+fn benchmark_related_refresh_with_real_lead_keys() {
+    use related_column::refresh::Baseline;
+    use std::time::Instant;
+    const SAMPLE: usize = 500_000;
+    let path = std::env::var_os("DBMASTER_BENCH_DUCKDB").expect("real lead database path");
+    let config = duckdb::Config::default()
+        .access_mode(duckdb::AccessMode::ReadOnly)
+        .unwrap();
+    let conn = duckdb::Connection::open_with_flags(std::path::PathBuf::from(path), config).unwrap();
+    conn.execute_batch("SET enable_external_access = false; SET threads = 2")
+        .unwrap();
+    let start = Instant::now();
+    let mut query = conn
+        .prepare("SELECT CAST(id AS VARCHAR) FROM leads WHERE id IS NOT NULL LIMIT ?")
+        .unwrap();
+    let mut rows = query.query([SAMPLE as i64]).unwrap();
+    let mut table = data::DataTable::empty();
+    table.columns = [
+        ("lead_id", "Utf8"),
+        ("count", "Int64"),
+        ("count_status", "Utf8"),
+    ]
+    .map(|(name, ty)| ColumnInfo {
+        name: name.into(),
+        data_type: ty.into(),
+    })
+    .into();
+    let old = vec![(CellValue::Int(0), "missing"); SAMPLE];
+    let mut new = old.clone();
+    while let Some(row) = rows.next().unwrap() {
+        let id: String = row.get(0).unwrap();
+        let index = table.row_count();
+        if index.is_multiple_of(10) {
+            new[index] = (CellValue::Int(2), "value");
+        }
+        let value = if index.is_multiple_of(100) { 99 } else { 0 };
+        table.rows.push(vec![
+            CellValue::String(id),
+            CellValue::Int(value),
+            CellValue::String("missing".into()),
+        ]);
+    }
+    assert_eq!(table.row_count(), SAMPLE);
+    println!(
+        "case=extract elapsed_ms={} keys={SAMPLE}",
+        start.elapsed().as_millis()
+    );
+    let start = Instant::now();
+    let baseline = Baseline::capture(&table, 0, &old).unwrap();
+    println!(
+        "case=baseline elapsed_ms={} keys={SAMPLE}",
+        start.elapsed().as_millis()
+    );
+    let mut proof = None;
+    for (case, materialize) in [("preview", false), ("plan", true)] {
+        let start = Instant::now();
+        let diff = baseline
+            .compare(&table, 0, [1, 2], &new, materialize)
+            .unwrap();
+        let elapsed_ms = start.elapsed().as_millis();
+        assert_eq!(
+            (diff.changed, diff.protected, diff.unchanged),
+            (45_000, 5_000, 450_000)
+        );
+        if let Some(expected) = proof {
+            assert_eq!(diff.before, expected);
+        }
+        proof = Some(diff.before);
+        if materialize {
+            let rows = diff.rows.unwrap();
+            assert_eq!(rows.len(), 45_000);
+            assert!(rows.windows(2).all(|pair| pair[0] < pair[1]));
+            assert!(
+                rows.iter()
+                    .all(|i| i.is_multiple_of(10) && !i.is_multiple_of(100))
+            );
+        } else {
+            assert!(diff.rows.is_none());
+        }
+        println!(
+            "case={case} elapsed_ms={elapsed_ms} keys={SAMPLE} changed={} protected={}",
+            diff.changed, diff.protected
+        );
+    }
+}
+
+#[test]
+fn refresh_follows_column_moves_but_refuses_identical_replacement_columns() {
+    fn text(s: &str) -> CellValue {
+        CellValue::String(s.into())
+    }
+    let (mut app, mut draft) = refresh_lookup();
+    app.tabs[1].table.set(0, 1, text("updated"));
+    // Move the status before the key; normal changes in presentation do not
+    // replace a column. The plan follows the original two identities.
+    app.tabs[0].table.move_column(2, 0);
+    draft.check(&app, false).unwrap();
+    assert!(draft.ready());
+    draft.apply(&mut app, false).unwrap();
+    assert_eq!(app.tabs[0].table.get(0, 2), Some(&text("updated")));
+    assert_eq!(app.tabs[0].table.get(0, 0), Some(&text("value")));
+
+    let target = &mut app.tabs[0].table;
+    let original: Vec<_> = (0..target.row_count())
+        .map(|r| {
+            [
+                target.get(r, 2).unwrap().clone(),
+                target.get(r, 0).unwrap().clone(),
+            ]
+        })
+        .collect();
+    target.rename_column(2, "original_value".into());
+    target.rename_column(0, "original_status".into());
+    target.insert_column(3, "company_score".into(), "Utf8".into());
+    target.insert_column(4, "company_score_status".into(), "Utf8".into());
+    for (r, [value, status]) in original.into_iter().enumerate() {
+        target.set(r, 3, value);
+        target.set(r, 4, status);
+    }
+    let edits = target.edits.clone();
+    app.tabs[1]
+        .table
+        .set(0, 1, text("must not overwrite the replacements"));
+    assert!(draft.check(&app, false).is_err());
+    assert_eq!(app.tabs[0].table.edits, edits);
+}
+
+#[test]
+fn grouped_decimal_formula_preview_apply_and_refresh_do_not_round() {
+    let text = |s: &str| CellValue::String(s.into());
+    for sum in [false, true] {
+        let (mut app, reference) = aggregate_fixture();
+        app.tabs[0].table.rows.truncate(1);
+        app.tabs[1].table.columns[1].data_type = "Decimal128(38, 2)".into();
+        app.tabs[1].table.rows = [
+            ("10.00", "open"),
+            ("10.01", "open"),
+            ("10.06", "open"),
+            ("10.009", "open"),
+            ("10.08", "closed"),
+            ("-10.06", "open"),
+        ]
+        .map(|(amount, state)| vec![text("001"), text(amount), text(state)])
+        .into();
+        let mut draft = related_column_dialog::Draft::testing_decimal_group(reference, sum);
+        draft.check(&app, false).unwrap();
+        assert_eq!(
+            draft.checked_values()[0].1,
+            if sum { "20.07 (Number)" } else { "2 (Number)" },
+        );
+        draft.apply(&mut app, false).unwrap();
+        assert_eq!(
+            app.tabs[0].table.get(0, 1),
+            Some(&if sum {
+                CellValue::Float(20.07)
+            } else {
+                CellValue::Int(2)
+            }),
+        );
+        draft.select_refresh("open_value");
+        app.tabs[1].table.rename_column(1, "verified_amount".into());
+        app.tabs[1].table.set(1, 1, text("10.00"));
+        draft.check(&app, false).unwrap();
+        assert!(draft.ready());
+        app.tabs[1].table.set(2, 1, text("10.08"));
+        let edits = app.tabs[0].table.edits.clone();
+        assert!(draft.apply(&mut app, false).is_err());
+        assert_eq!(app.tabs[0].table.edits, edits);
+        draft.check(&app, false).unwrap();
+        draft.apply(&mut app, false).unwrap();
+        assert_eq!(
+            app.tabs[0].table.get(0, 1),
+            Some(&if sum {
+                CellValue::Float(10.08)
+            } else {
+                CellValue::Int(1)
+            }),
+        );
+        app.tabs[1].table.columns[1].data_type = "Utf8".into();
+        assert!(draft.check(&app, false).is_err());
+    }
+}

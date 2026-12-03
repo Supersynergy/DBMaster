@@ -1,7 +1,7 @@
-//! MCP (Model Context Protocol) server for Octa, exposed via `octa --mcp`.
+//! MCP (Model Context Protocol) server for DBMaster, exposed via `octa --mcp`.
 //!
 //! The server is a stdio JSON-RPC endpoint built on `rmcp`. It re-uses the
-//! library crate's `FormatRegistry` to read any of the formats Octa supports
+//! library crate's `FormatRegistry` to read any of the formats DBMaster supports
 //! in the GUI, plus `octa::sql::run_query` for DuckDB execution.
 //!
 //! ## Modular tool layout
@@ -26,6 +26,7 @@
 //! via the tool's `limit` parameter and respond with `truncated` /
 //! `cell_truncated` flags so the model can re-query for more.
 
+pub mod call_log;
 pub mod tool_groups;
 pub mod tools;
 
@@ -42,7 +43,7 @@ use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt, tool, tool_handler,
 // `OctaMcpServer::new` receives the resolved values from AppSettings, so
 // there's no second copy of them to drift.
 
-/// Octa's MCP server state. Holds the configured row + cell caps plus the
+/// DBMaster's MCP server state. Holds the configured row + cell caps plus the
 /// rmcp tool router. Cloneable so rmcp can fan out per-request handlers.
 #[derive(Clone)]
 pub struct OctaMcpServer {
@@ -66,6 +67,8 @@ pub struct OctaMcpServer {
     pub db_connections: Vec<octa::db::DbConnection>,
     /// Saved API endpoints, read once at startup.
     pub api_connections: Vec<octa::api::ApiConnection>,
+    /// Saved libraries, read once at startup.
+    pub libraries: Vec<octa::sql::library::Library>,
     /// rmcp tool routing table (populated by `#[tool_router]`).
     pub tool_router: ToolRouter<OctaMcpServer>,
 }
@@ -86,6 +89,7 @@ impl OctaMcpServer {
             self.large_file_min_bytes,
         );
         ctx.api_connections = self.api_connections.clone();
+        ctx.libraries = self.libraries.clone();
         ctx
     }
 }
@@ -118,6 +122,7 @@ impl OctaMcpServer {
         for name in hidden {
             tool_router.remove_route(name);
         }
+        let settings = octa::ui::settings::AppSettings::load();
         Self {
             default_row_limit,
             cell_byte_cap,
@@ -126,8 +131,9 @@ impl OctaMcpServer {
             backup_before_modify,
             read_only,
             // Settings are read once at server startup, like the caps above.
-            db_connections: octa::ui::settings::AppSettings::load().db_connections,
-            api_connections: octa::ui::settings::AppSettings::load().api_connections,
+            db_connections: settings.db_connections,
+            api_connections: settings.api_connections,
+            libraries: settings.libraries,
             tool_router,
         }
     }
@@ -286,6 +292,21 @@ Use a connection's `name` with `list_db_tables`, `query_db`, `write_db_table`, a
     }
 
     #[tool(
+        description = "List the saved libraries (Settings -> Libraries): named mappings of a \
+database connection, schema or table, a local folder or file, or a cloud folder or object, which \
+every `run_sql` query can read with no `path` at all. Each entry has `name`, `kind` (database, \
+folder, file, cloud), `source` (what it maps), `write_as` (how a query names its tables: `sales` \
+for one table, `sales.<table>`, or `sales.<schema>.<table>`), `fetch_all`, and `problem` when it \
+cannot be used. Read-only; connects to nothing. A query that names a library reaches its source."
+    )]
+    async fn list_libraries(
+        &self,
+        Parameters(p): Parameters<tools::list_libraries::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::list_libraries::handle(self, p).await
+    }
+
+    #[tool(
         description = "List the schemas and tables of a saved live-database connection (see \
 `list_db_connections` for the names). Pass `schema` to list only that schema's tables. Returns \
 `tables` as an array of `{schema, table}`. Query a listed table with `query_db` (e.g. SELECT * \
@@ -437,7 +458,7 @@ rows, items}`. Pass `catalog` on Snowflake, Databricks and BigQuery."
 
     #[tool(
         description = "Count rows in a tabular file. Loads the table and reports its row count. \
-For streaming formats (Parquet, CSV, TSV) the count is bounded by Octa's 2,000,000-row \
+For streaming formats (Parquet, CSV, TSV) the count is bounded by DBMaster's 2,000,000-row \
 initial-load cap; the response flags `initial_load_capped: true` when the count may not \
 reflect every row in the source. Pass `unlimited: true` to lift the cap and get the true \
 total. A large Parquet, CSV or JSON file is counted exactly straight from the file without \
@@ -452,7 +473,9 @@ reading it, and the response then carries `streamed: true`."
 
     #[tool(
         description = "Run a DuckDB SQL query against one or more files using the multi-table \
-SQL workspace. The primary `path` file is loaded and registered as `data`. Use `extra_tables` \
+SQL workspace. The primary `path` file is loaded and registered as `data`. The saved libraries \
+(see `list_libraries`) are there by name too, so a query of libraries alone needs no `path`; a \
+library that could not be used says why in `library_notes`. Use `extra_tables` \
 to register additional files (any format Octa supports) under SQL identifiers so the query can \
 JOIN across heterogeneous sources. Use `attach` to ATTACH whole DuckDB or SQLite files so \
 their tables are queryable as `alias.schema.tbl` without row copies. Use `write_to` to write \
@@ -975,7 +998,7 @@ orphan_values, orphans: [{value, rows}], sentence}`."
     }
 
     #[tool(
-        description = "Replay a saved recipe (`.ocp`, recorded in the Octa GUI: renames, type \
+        description = "Replay a saved recipe (`.ocp`, recorded in the DBMaster GUI: renames, type \
 changes, sorts, dropped duplicates, filled gaps, split/merged columns and more, all by column \
 name) on a table and return the result. `recipe_path` is the recipe; `path` / `open_tab` the \
 table. Returns `{steps: [{step, ran, error}], skipped, table}`. A step whose column is missing is \
@@ -1351,6 +1374,34 @@ are default anonymise-column rules (full SHA-256 hash) ready to pass to the `ano
 // (which would rebuild the route table on every tool call).
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for OctaMcpServer {
+    /// What `#[tool_handler]` would generate, timed for `--mcp-log`.
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, McpError> {
+        let logged = call_log::enabled().then(|| {
+            (
+                request.name.to_string(),
+                call_log::sources(request.arguments.as_ref()),
+                std::time::Instant::now(),
+            )
+        });
+        let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        let result = self.tool_router.call(tcc).await;
+        if let Some((tool, sources, started)) = logged {
+            let outcome = match &result {
+                Ok(rmcp::model::CallToolResponse::Complete(r)) if r.is_error == Some(true) => {
+                    "error"
+                }
+                Ok(_) => "ok",
+                Err(_) => "rejected",
+            };
+            call_log::record(&tool, &sources, started.elapsed(), outcome);
+        }
+        result
+    }
+
     fn get_info(&self) -> ServerConfig {
         let row_limit_str = self
             .default_row_limit
@@ -1373,7 +1424,7 @@ impl ServerHandler for OctaMcpServer {
         names.sort_unstable();
         let tool_list = names.join(", ");
         let instructions = format!(
-            "Octa MCP server - inspect tabular data files (Parquet, CSV, JSON, SQLite, DuckDB, \
+            "DBMaster MCP server - inspect tabular data files (Parquet, CSV, JSON, SQLite, DuckDB, \
              Excel, Access, ORC, Arrow, Avro, SAS (also transport files), QVD, SPSS, Stata, RDS, HDF5, MATLAB, NetCDF, DBF, GeoPackage, Lance, mail \
              and calendar files, and text formats) and run DuckDB SQL against them.\n\n\
              Default response row limit: {row_limit_str}. Default cell-size cap: {cell_cap_str}.\n\
@@ -1394,6 +1445,14 @@ impl ServerHandler for OctaMcpServer {
             .with_protocol_version(ProtocolVersion::V_2024_11_05)
             .with_instructions(instructions)
     }
+}
+
+/// How many of `hidden` this server really serves. The catalogue the flags
+/// are read against also names the Assistant's own tools, which are never
+/// routes here.
+fn hidden_route_count(hidden: &[&str]) -> usize {
+    let router = OctaMcpServer::tool_router();
+    hidden.iter().filter(|name| router.has_route(name)).count()
 }
 
 /// Run the MCP server over stdio. Blocks until the client disconnects.
@@ -1428,8 +1487,9 @@ pub async fn run(
     // Say how many tools are actually on offer. A client reads the list once
     // and carries it in every request to its model, so a filter that silently
     // did nothing (or hid too much) is worth noticing at startup.
-    if !hidden.is_empty() {
-        mode_str.push_str(&format!(" [{} tools hidden]", hidden.len()));
+    let hidden_count = hidden_route_count(hidden);
+    if hidden_count > 0 {
+        mode_str.push_str(&format!(" [{hidden_count} tools hidden]"));
     }
     eprintln!(
         "octa --mcp ready{mode_str} (default response row limit: {row_str}, cell cap: {cell_str}, \

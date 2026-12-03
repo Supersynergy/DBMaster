@@ -288,6 +288,32 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> Color32 {
     Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8)
 }
 
+/// Turn animations and smooth scrolling off while `reduce` is set. Called
+/// every frame: applying a theme builds a fresh default style, which would
+/// bring the motion back. Restores egui's defaults only when the setting was
+/// switched off, so styles set by anyone else are left alone.
+pub fn apply_motion(ctx: &egui::Context, reduce: bool) {
+    let id = egui::Id::new("octa_reduced_motion");
+    let was = ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let style = ctx.global_style();
+    let still = egui::style::ScrollAnimation::none();
+    if reduce && (style.animation_time != 0.0 || style.scroll_animation != still) {
+        ctx.all_styles_mut(|s| {
+            s.animation_time = 0.0;
+            s.scroll_animation = still;
+        });
+    } else if !reduce && was {
+        let default = Style::default();
+        ctx.all_styles_mut(|s| {
+            s.animation_time = default.animation_time;
+            s.scroll_animation = default.scroll_animation;
+        });
+    }
+    if reduce != was {
+        ctx.data_mut(|d| d.insert_temp(id, reduce));
+    }
+}
+
 /// Apply the theme to an egui context.
 pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode, font: FontSettings) {
     let mut colors = ThemeColors::for_mode(mode);
@@ -397,7 +423,7 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode, font: FontSettings) {
     // epaint panics on a family bound to no face.
     let custom = readable_custom_font(font.custom_path);
     let has_custom = custom.is_some();
-    // egui caches by content hash, so a repeat from Settings is cheap.
+    // egui caches by content hash, so a repeat (settings, zoom) is cheap.
     ctx.set_fonts(font_definitions(custom));
 
     let proportional = primary_family(&font, has_custom);

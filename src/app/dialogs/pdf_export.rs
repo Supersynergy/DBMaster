@@ -75,6 +75,13 @@ impl OctaApp {
         if tab.mark_filter_active {
             parts.push("marked rows only".to_string());
         }
+        let mut colours: Vec<_> = tab.colour_filters.iter().collect();
+        colours.sort_unstable_by_key(|(col, _)| **col);
+        for (&col, colour) in colours {
+            if let Some(column) = tab.table.columns.get(col) {
+                parts.push(format!("{} colour: {}", column.name, colour.label()));
+            }
+        }
         parts.join(", ")
     }
 

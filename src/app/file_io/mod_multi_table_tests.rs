@@ -76,6 +76,8 @@ fn smart_workbook_edits_the_filtered_row_and_preserves_the_other_sheet() {
         &cols,
     );
     app.ask_filter_job = Some(AskFilterJob {
+        run: crate::app::state::AskRun::start("fixture"),
+        tab_idx: index,
         target,
         columns: cols,
         original_search: None,

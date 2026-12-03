@@ -106,7 +106,7 @@ fn plan_indices(tab: &TabState, keys: &[usize], keep: KeepWhich) -> Result<Vec<u
 }
 
 fn hidden(tab: &TabState, row: usize) -> bool {
-    tab.table.hidden_rows.contains(&row) || tab.filtered_rows.binary_search(&row).is_err()
+    tab.table.hidden_rows.contains(&row) || tab.visible_row_position(row).is_none()
 }
 
 fn same_cell(a: Option<&CellValue>, b: Option<&CellValue>) -> bool {

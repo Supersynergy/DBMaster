@@ -14,11 +14,13 @@ impl SettingsDialog {
             .num_columns(2)
             .spacing([16.0, 8.0])
             .show(ui, |ui| {
-                ui.label(crate::i18n::t("release.check_on_start"))
-                    .on_hover_text(crate::i18n::t("release.check_on_start_hint"));
-                ui.checkbox(&mut self.draft.check_updates_on_start, "")
-                    .on_hover_text(crate::i18n::t("release.check_on_start_hint"));
-                ui.end_row();
+                if option_env!("DBMASTER_RELEASE_BUILD").is_none() {
+                    ui.label(crate::i18n::t("release.check_on_start"))
+                        .on_hover_text(crate::i18n::t("release.check_on_start_hint"));
+                    ui.checkbox(&mut self.draft.check_updates_on_start, "")
+                        .on_hover_text(crate::i18n::t("release.check_on_start_hint"));
+                    ui.end_row();
+                }
 
                 ui.label(crate::i18n::t("release.show_notes"))
                     .on_hover_text(crate::i18n::t("release.show_notes_hint"));

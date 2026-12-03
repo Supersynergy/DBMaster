@@ -10,12 +10,33 @@ use std::path::{Path, PathBuf};
 const EXEMPT: &[(&str, usize, &str)] = &[
     // Read from their own state in `long_task_label` (or the status bar's
     // busy hint, which it asks first).
+    (
+        "app/ask_box.rs",
+        1,
+        "the database read inside an Ask job (busy hint)",
+    ),
     ("app/ask_filter_job.rs", 1, "status bar busy hint"),
     ("app/ask_sql_job.rs", 1, "status bar busy hint"),
+    ("app/enrich.rs", 1, "status bar enrich progress and cancellation"),
+    (
+        "app/multi_search/lead_lookup.rs",
+        2,
+        "single and batch search own their progressive status and cancellation",
+    ),
+    (
+        "app/multi_search/lead_lookup/mapping.rs",
+        1,
+        "field editor owns its source-catalogue spinner",
+    ),
+    (
+        "app/dialogs/join_preview.rs",
+        1,
+        "join preview owns its spinner and cancels when inputs change",
+    ),
     (
         "app/central_panel/interaction.rs",
-        3,
-        "row and page loading: busy hint",
+        4,
+        "row/page loading: busy hint; Linux contact opener reports failure only",
     ),
     ("app/chat/agent.rs", 1, "assistant session"),
     (
@@ -41,18 +62,29 @@ const EXEMPT: &[(&str, usize, &str)] = &[
     ("app/file_io/mod.rs", 1, "file load (busy hint)"),
     ("app/folder_compare.rs", 2, "listed"),
     ("app/full_scan.rs", 2, "listed"),
-    ("app/pushdown.rs", 4, "server analyses (busy hint)"),
+    ("app/pushdown.rs", 5, "analyses (busy hint) and a private DuckDB cancellation helper"),
     ("app/sql_panel/render.rs", 1, "SQL run"),
     ("app/sql_panel/server.rs", 1, "SQL run on the server"),
     (
-        "app/sql_panel/workspace.rs",
+        "app/cloud_browser.rs",
+        5,
+        "folder listing x2 (sidebar, SQL workspace tree), sign-in, union (busy hint) x2",
+    ),
+    // UI-local interactions and internal helpers have no finish notification.
+    (
+        "app/chat_panel/voice.rs",
         1,
-        "union progress (busy hint)",
+        "microphone capture/transcription belongs to the voice control",
     ),
     (
-        "app/cloud_browser.rs",
-        4,
-        "folder listing, sign-in, union (busy hint) x2",
+        "app/dialogs/rel_map/native_review_engine.rs",
+        1,
+        "replays cancellation until the existing native review worker exits",
+    ),
+    (
+        "ui/images.rs",
+        1,
+        "bounded cell-image cache fills in the background",
     ),
     // Not a task anyone waits on.
     (
@@ -81,6 +113,11 @@ const EXEMPT: &[(&str, usize, &str)] = &[
         "Settings: test a chat profile",
     ),
     ("app/git_marks.rs", 1, "sidebar Git marks"),
+    (
+        "app/sidebar.rs",
+        1,
+        "operating system file-manager handoff, reports failures only",
+    ),
     ("view_modes/map.rs", 1, "one tile, seconds, not a long task"),
     (
         "app/update_check/mod.rs",
@@ -94,13 +131,18 @@ const EXEMPT: &[(&str, usize, &str)] = &[
     ),
     (
         "ui/settings/dialog/cloud_section.rs",
-        1,
-        "Settings: test a connection",
+        2,
+        "Settings: browser sign-in and test a connection",
     ),
     (
         "ui/settings/dialog/db_section.rs",
         2,
         "Settings: test a connection",
+    ),
+    (
+        "ui/settings/dialog/library_section.rs",
+        1,
+        "Settings: test a library (Test connection)",
     ),
     (
         "ui/settings/dialog/jev_section.rs",

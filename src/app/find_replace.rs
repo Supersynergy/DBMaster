@@ -39,6 +39,7 @@ impl OctaApp {
             .filter(|&c| c < tab.table.col_count())
             .unwrap_or(0);
         tab.column_filter_picker_col = Some(col);
+        tab.column_colour_overview = Default::default();
         tab.column_filter_value_search.clear();
         tab.column_filter_shape_draft = None;
         // Seed the draft with the saved set. If nothing is saved, leave it
@@ -60,6 +61,18 @@ impl OctaApp {
     }
 
     pub(crate) fn recompute_filter(&mut self) {
+        let tab = &mut self.tabs[self.active_tab];
+        tab.filter_generation = tab.filter_generation.wrapping_add(1);
+        tab.column_colour_overview.invalidate();
+        // A refresh can change a complete table into a preview. Do not keep
+        // advertising a colour filter that could only inspect the loaded page.
+        if tab.colour_filter_needs_full_table() && !tab.colour_filters.is_empty() {
+            tab.colour_filters.clear();
+            self.status_message = Some((
+                octa::i18n::t("facet.colour_full_table"),
+                std::time::Instant::now(),
+            ));
+        }
         // A large-file tab filters in SQL, against the file, not with a row
         // vector: `filtered_rows` over forty million rows is the allocation the
         // mode exists to avoid. It still needs one row per row of the *page*,
@@ -68,6 +81,7 @@ impl OctaApp {
         if self.tabs[self.active_tab].large.is_some() {
             let tab = &mut self.tabs[self.active_tab];
             tab.filtered_rows = (0..tab.table.row_count()).collect();
+            tab.named_view_row_positions = None;
             tab.filter_dirty = false;
             tab.search_cell_matches.clear();
             tab.validation_violations.clear();
@@ -130,9 +144,27 @@ impl OctaApp {
             _ => (0, col_count),
         };
 
-        if !text_hides_rows && !has_column_filters && !has_predicates && !mark_hides_rows {
+        if !text_hides_rows
+            && !has_column_filters
+            && !has_predicates
+            && !mark_hides_rows
+            && tab.colour_filters.is_empty()
+        {
             tab.filtered_rows = (0..tab.table.row_count()).collect();
         } else {
+            let saved_colours = tab.saved_colour_matches();
+            let live_colours;
+            let colour_filters = if let Some((cols, _)) = &saved_colours {
+                live_colours = tab
+                    .colour_filters
+                    .iter()
+                    .filter(|(col, _)| !cols.contains(col))
+                    .map(|(&col, &colour)| (col, colour))
+                    .collect();
+                &live_colours
+            } else {
+                &tab.colour_filters
+            };
             tab.filtered_rows = (0..tab.table.row_count())
                 .filter(|&row_idx| {
                     // 0. Filter to marked (row set): keep only marked rows when
@@ -172,6 +204,15 @@ impl OctaApp {
                     // 3. Comparison filters (`amount > 1000`), which a value
                     //    allow-set cannot express. Also ANDed.
                     octa::data::predicate_filter::row_passes(&local_predicates, &tab.table, row_idx)
+                        && octa::data::mark_filter::row_passes_colours(
+                            &tab.table,
+                            &tab.conditional_format_rules,
+                            colour_filters,
+                            row_idx,
+                        )
+                        && saved_colours
+                            .as_ref()
+                            .is_none_or(|(_, matches)| matches[row_idx])
                 })
                 .collect();
         }
@@ -207,6 +248,8 @@ impl OctaApp {
                     .retain(|row_idx| set.contains(row_idx) == df.keep_duplicates);
             }
         }
+
+        tab.sort_named_view_rows();
 
         // Highlight matches are a table-view concern; text/tree views compute
         // their own match count each frame, so only touch the nav bookkeeping

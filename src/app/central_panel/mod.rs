@@ -64,6 +64,7 @@ impl OctaApp {
             return;
         }
         self.render_load_banners(ui);
+        self.render_ask_line(ui);
         self.render_filter_chips(ui);
 
         // A tab whose rows were dropped by View -> Tab memory reads its

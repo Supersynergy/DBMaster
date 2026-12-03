@@ -26,6 +26,11 @@ use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_d
 
 use crate::app::state::{JoinCondDraft, JoinState, OctaApp, SpatialDraft, TabState};
 
+#[path = "join_preview.rs"]
+pub(crate) mod join_preview;
+
+use join_preview::Plan;
+
 impl OctaApp {
     /// Build the default join state: left = active tab, right = the first other
     /// tab, one `=` condition on the first column of each.
@@ -44,6 +49,7 @@ impl OctaApp {
             }],
             join_type: JoinType::Left,
             spatial: None,
+            preview: Default::default(),
             error: None,
             size: DialogSize::default(),
         }
@@ -108,6 +114,7 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
     let mut close = false;
     let mut apply = false;
+    let mut check = false;
     let mut st = app.join_dialog.take().unwrap();
 
     // Clamp tab indices and condition column indices against the current tabs
@@ -159,6 +166,8 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .retain(|&i| i < n_tabs && i != st.left_tab && i != st.right_tab);
     }
 
+    let plan = Plan::from_draft(app, &st);
+    st.preview.reconcile(plan.as_ref().ok());
     let mut size = st.size;
     let minimized = size == DialogSize::Minimized;
     let mut remove_cond: Option<usize> = None;
@@ -194,11 +203,28 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("join_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                control_row(ui, |ui| {
+                    let pending = st.preview.is_pending();
+                    let hint = plan.as_ref().err().copied().unwrap_or("loadall.counting");
+                    check = ui
+                        .add_enabled(
+                            !pending && plan.is_ok(),
+                            egui::Button::new(octa::i18n::t("join.preview")),
+                        )
+                        .on_hover_text(octa::i18n::t("join.preview_hint"))
+                        .on_disabled_hover_text(octa::i18n::t(hint))
+                        .clicked();
                     let no_points = st.spatial.is_some() && left_points.is_none();
                     if ui
-                        .add_enabled(!no_points, egui::Button::new(octa::i18n::t("join.apply")))
-                        .on_disabled_hover_text(octa::i18n::t("join.spatial_no_points"))
+                        .add_enabled(
+                            !no_points && !pending,
+                            egui::Button::new(octa::i18n::t("join.apply")),
+                        )
+                        .on_disabled_hover_text(octa::i18n::t(if pending {
+                            "loadall.counting"
+                        } else {
+                            "join.spatial_no_points"
+                        }))
                         .clicked()
                     {
                         apply = true;
@@ -386,6 +412,7 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 add_cond = true;
             }
 
+            join_preview::show(ui, &st.preview);
             if let Some(err) = &st.error {
                 ui.add_space(6.0);
                 octa::ui::message::selectable_message_sized(
@@ -416,7 +443,23 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         });
     }
 
-    if apply {
+    if close {
+        return;
+    }
+    let plan = Plan::from_draft(app, &st);
+    // Recheck the draft after drawing its pickers.
+    st.preview.reconcile(plan.as_ref().ok());
+    if check && let Ok(plan) = &plan {
+        st.error = None;
+        st.preview.start(
+            ctx,
+            plan.clone(),
+            &app.tabs[st.left_tab].table,
+            &app.tabs[st.right_tab].table,
+        );
+        ctx.request_repaint();
+    }
+    if apply && !st.preview.is_pending() {
         let applied = match &st.spatial {
             Some(sp) => apply_spatial(app, &st, sp),
             None => apply_join(app, &st),
@@ -426,9 +469,18 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             Err(e) => st.error = Some(e),
         }
     }
-    if !close {
-        app.join_dialog = Some(st);
-    }
+    app.join_dialog = Some(st);
+}
+
+fn resolve_conditions(app: &OctaApp, st: &JoinState) -> Vec<JoinCond> {
+    st.conds
+        .iter()
+        .map(|c| JoinCond {
+            left_col: col_name(app, st.left_tab, c.left_col),
+            op: c.op,
+            right_col: col_name(app, st.right_tab, c.right_col),
+        })
+        .collect()
 }
 
 /// Snapshot the two chosen tabs and run the two-table join, opening the result
@@ -441,17 +493,12 @@ fn apply_join(app: &mut OctaApp, st: &JoinState) -> Result<(), String> {
         return Err(octa::i18n::t("join.need_key"));
     }
 
-    // Resolve condition column indices to names against the current schemas.
-    let conds: Vec<JoinCond> = st
-        .conds
-        .iter()
-        .map(|c| JoinCond {
-            left_col: col_name(app, st.left_tab, c.left_col),
-            op: c.op,
-            right_col: col_name(app, st.right_tab, c.right_col),
-        })
-        .collect();
-
+    st.preview.verify(
+        Plan::from_draft(app, st),
+        &app.tabs[st.left_tab].table,
+        &app.tabs[st.right_tab].table,
+    )?;
+    let conds = resolve_conditions(app, st);
     let mut left = app.tabs[st.left_tab].table.clone();
     left.apply_edits();
     let mut right = app.tabs[st.right_tab].table.clone();

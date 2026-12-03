@@ -3,8 +3,8 @@
 //! Every other reader in Octa produces a whole [`DataTable`]; this one produces
 //! a **handle**. The rows stay on disk and DuckDB fetches the slice the table
 //! view is currently showing, which is what makes a 40 GB CSV viewable at all.
-//! Only the formats DuckDB can scan in place qualify ([`ScanKind`]); anything
-//! else has to be read the ordinary way.
+//! Native DuckDB tables and the file formats in [`ScanKind`] can be paged
+//! directly; anything else has to be read the ordinary way.
 //!
 //! `page` and `filtered_count` build their SQL from typed inputs: the sort
 //! column is addressed by **name**, taken from `self.columns` and quoted, never
@@ -27,6 +27,7 @@ use crate::data::value_frequency::{ValueFrequency, ValueFrequencyRow};
 use crate::data::{CellValue, ColumnInfo, DataTable};
 use crate::formats::duckdb_reader::{
     column_zones, duckdb_session_timezone, duckdb_type_to_arrow, duckdb_value_to_cell_tz,
+    reads_as_text,
 };
 
 /// The formats DuckDB can scan straight off disk.
@@ -44,8 +45,8 @@ impl ScanKind {
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
         match ext.as_str() {
-            "parquet" | "pq" => Some(ScanKind::Parquet),
-            "csv" | "tsv" | "txt" => Some(ScanKind::Csv),
+            "parquet" | "pq" | "parq" => Some(ScanKind::Parquet),
+            "csv" | "tsv" | "tab" | "txt" => Some(ScanKind::Csv),
             "json" | "jsonl" | "ndjson" => Some(ScanKind::Json),
             _ => None,
         }
@@ -58,10 +59,54 @@ impl ScanKind {
         let quoted = path.to_string_lossy().replace('\'', "''");
         match self {
             ScanKind::Parquet => format!("read_parquet('{quoted}')"),
-            ScanKind::Csv => format!("read_csv_auto('{quoted}')"),
+            ScanKind::Csv => match scan_separator(path) {
+                Ok(declared) => csv_scan_expr(&quoted, declared, None),
+                // The public expression has no Result return type. Fail
+                // during binding, even for a query requesting only COUNT(*).
+                Err(_) => format!("read_csv_auto('{quoted}', delim=error('Declared separator is not a tab in this TSV file.'))"),
+            },
             ScanKind::Json => format!("read_json_auto('{quoted}')"),
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum CsvScanDialect {
+    Auto,
+    Tab,
+    Declared(u8),
+}
+
+fn scan_separator(path: &Path) -> Result<CsvScanDialect> {
+    let tabbed = path.extension().is_some_and(|ext| {
+        ext.eq_ignore_ascii_case("tsv") || ext.eq_ignore_ascii_case("tab")
+    });
+    let declared = super::csv_reader::declared_separator(path);
+    anyhow::ensure!(
+        !tabbed || declared.is_none_or(|delimiter| delimiter == b'\t'),
+        "Declared separator is not a tab in this TSV file."
+    );
+    Ok(match declared {
+        Some(delimiter) => CsvScanDialect::Declared(delimiter),
+        None if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("tab")) => {
+            CsvScanDialect::Tab
+        }
+        None => CsvScanDialect::Auto,
+    })
+}
+
+fn csv_scan_expr(quoted: &str, dialect: CsvScanDialect, types: Option<&str>) -> String {
+    // Only the directive skips a physical record. For TAB, fix the
+    // delimiter but leave header detection to DuckDB, as for legacy TSV.
+    let declaration = match dialect {
+        CsvScanDialect::Auto => String::new(),
+        CsvScanDialect::Tab => ", delim='\t'".to_owned(),
+        CsvScanDialect::Declared(delimiter) => {
+            format!(", skip=1, header=true, delim='{}'", char::from(delimiter))
+        }
+    };
+    let typed = types.map(|types| format!(", types={{{types}}}")).unwrap_or_default();
+    format!("read_csv_auto('{quoted}'{declaration}{typed})")
 }
 
 impl ScanKind {
@@ -75,10 +120,12 @@ impl ScanKind {
         conn: &Connection,
         path: &Path,
     ) -> Result<(String, Option<usize>)> {
-        let plain = self.scan_expr(path);
         if self != ScanKind::Csv {
-            return Ok((plain, None));
+            return Ok((self.scan_expr(path), None));
         }
+        let quoted = path.to_string_lossy().replace('\'', "''");
+        let declared = scan_separator(path)?;
+        let plain = csv_scan_expr(&quoted, declared, None);
         let mut stmt = conn
             .prepare(&format!("DESCRIBE SELECT * FROM {plain}"))
             .with_context(|| format!("describing {}", path.display()))?;
@@ -92,7 +139,6 @@ impl ScanKind {
         if doubles.is_empty() {
             return Ok((plain, None));
         }
-        let quoted = path.to_string_lossy().replace('\'', "''");
         let types = |of: &dyn Fn(usize) -> String| {
             doubles
                 .iter()
@@ -103,10 +149,7 @@ impl ScanKind {
         };
         // The same columns read as text, measured: are they all plain decimals,
         // and how many digits either side of the point.
-        let as_text = format!(
-            "read_csv_auto('{quoted}', types={{{}}})",
-            types(&|_| "VARCHAR".into())
-        );
+        let as_text = csv_scan_expr(&quoted, declared, Some(&types(&|_| "VARCHAR".into())));
         let measures: Vec<String> = doubles
             .iter()
             .map(|name| {
@@ -161,7 +204,7 @@ impl ScanKind {
             .collect::<Vec<_>>()
             .join(", ");
         Ok((
-            format!("read_csv_auto('{quoted}', types={{{typed}}})"),
+            csv_scan_expr(&quoted, declared, Some(&typed)),
             rows,
         ))
     }
@@ -176,6 +219,9 @@ pub struct LargeTable {
     /// value can be matched in a query (see [`LargeTable::values_filter`]).
     duck_types: Vec<String>,
     row_count: usize,
+    /// Native tables retain original order without a sort and use a unique
+    /// tie-breaker when an explicit sort can permute equal values.
+    tie_breaker: Option<&'static str>,
 }
 
 /// Open `path` as a paged scan.
@@ -184,15 +230,62 @@ pub fn open(path: &Path) -> Result<LargeTable> {
         .ok_or_else(|| anyhow::anyhow!("{} cannot be scanned in place", path.display()))?;
     let conn = Connection::open_in_memory().context("opening an in-memory DuckDB connection")?;
     let (scan, counted) = kind.exact_scan_expr(&conn, path)?;
+    open_scan(conn, scan, counted, path, false)
+}
 
+/// Open an existing native table directly, without changing the source database.
+#[doc(hidden)]
+pub fn open_duckdb_table(path: &Path, label: &str) -> Result<LargeTable> {
+    use crate::formats::duckdb_reader::{list_tables_in, open_read_only};
+    use crate::sql::quote_ident;
+
+    let conn = open_read_only(path)?;
+    conn.execute_batch("SET preserve_insertion_order = true")?;
+    let database: String = conn.query_row("SELECT current_database()", [], |r| r.get(0))?;
+    let catalogue = list_tables_in(&conn, false)?;
+    let mut scans = catalogue.iter().filter_map(|t| {
+        let schema = t.schema.as_deref()?;
+        let scan = format!("{}.{}", quote_ident(schema), quote_ident(&t.name));
+        (t.qualified_name() == label || scan == label)
+            .then(|| format!("{}.{scan}", quote_ident(&database)))
+    });
+    let scan = scans
+        .next()
+        .with_context(|| format!("DuckDB table not found: {label}"))?;
+    if scans.next().is_some() {
+        bail!("Ambiguous DuckDB table: {label}");
+    }
+    open_scan(conn, scan, None, path, true)
+}
+
+fn open_scan(
+    conn: Connection,
+    scan: String,
+    counted: Option<usize>,
+    path: &Path,
+    native: bool,
+) -> Result<LargeTable> {
     let session_tz = duckdb_session_timezone(&conn);
     let mut stmt = conn
         .prepare(&format!("DESCRIBE SELECT * FROM {scan}"))
         .with_context(|| format!("describing {}", path.display()))?;
-    let described: Vec<(String, String)> = stmt
+    let mut described: Vec<(String, String)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     drop(stmt);
+    let tie_breaker = native.then(|| {
+        if described
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("rowid"))
+        {
+            "row_number() OVER ()"
+        } else {
+            "rowid"
+        }
+    });
+    if native {
+        described.retain(|(name, _)| name != crate::formats::duckdb_reader::ROW_ID_COL);
+    }
     let columns: Vec<ColumnInfo> = described
         .iter()
         .map(|(name, ty)| ColumnInfo {
@@ -221,6 +314,7 @@ pub fn open(path: &Path) -> Result<LargeTable> {
         columns,
         duck_types,
         row_count,
+        tie_breaker,
     })
 }
 
@@ -505,8 +599,8 @@ impl LargeTable {
         let q = self.quoted_column(col)?;
         let name = self.columns.get(col)?.name.clone();
         let zone = column_zones(&self.columns).into_iter().nth(col).flatten();
-        // The driver panics on a `TIME_NS` value, as in `page`.
-        let label_sql = if self.duck_types.get(col)?.eq_ignore_ascii_case("TIME_NS") {
+        // As text where the driver cannot hand the value over, as in `page`.
+        let label_sql = if reads_as_text(self.duck_types.get(col)?) {
             format!("CAST({q} AS VARCHAR)")
         } else {
             q.clone()
@@ -519,8 +613,12 @@ impl LargeTable {
         };
         let scan = self.scan.clone();
         let needle = search.trim().to_lowercase();
+        let native_conn = self.tie_breaker.map(|_| self.conn.try_clone());
         Some(move || {
-            let conn = Connection::open_in_memory().context("opening a DuckDB connection")?;
+            let conn = match native_conn {
+                Some(conn) => conn?,
+                None => Connection::open_in_memory().context("opening a DuckDB connection")?,
+            };
             let f = &filled_sql;
             let (unique, nulls, filled): (i64, i64, i64) = conn.query_row(
                 &format!(
@@ -578,6 +676,81 @@ impl LargeTable {
         filter: Option<&str>,
     ) -> Result<DataTable> {
         self.reader().page(&self.conn, offset, len, order, filter)
+    }
+
+    /// Find a native source row in a read-only snapshot and load a window
+    /// around it. The caller also checks the physical file/WAL version
+    /// captured by the lookup. The page carries hidden row IDs only for
+    /// validation, never as data columns.
+    /// The digest is hexadecimal SHA-256, or the literal `null` for SQL NULL.
+    #[doc(hidden)]
+    pub fn locate_duckdb_row(
+        &self,
+        rowid: i64,
+        column: &str,
+        expected_digest: &str,
+        len: usize,
+    ) -> Result<(DataTable, usize, usize)> {
+        if rowid < 0 || len == 0 || self.tie_breaker != Some("rowid") {
+            bail!("The source table does not expose a physical row identifier.");
+        }
+        let col_idx = self
+            .columns
+            .iter()
+            .position(|c| c.name == column)
+            .context("The matching column no longer exists.")?;
+        let col = self
+            .quoted_column(col_idx)
+            .context("The matching column no longer exists.")?;
+        let transaction = self.conn.unchecked_transaction()?;
+        let matched: bool = transaction.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {} WHERE rowid = ? AND coalesce(sha256(CAST({col} AS VARCHAR)), 'null') = ?)", self.scan),
+            duckdb::params![rowid, expected_digest],
+            |r| r.get(0),
+        )?;
+        if !matched {
+            bail!("The source row changed. Search again.");
+        }
+        let rank: i64 = transaction.query_row(
+            &format!("SELECT count(*) FROM {} WHERE rowid < ?", self.scan),
+            [rowid],
+            |r| r.get(0),
+        )?;
+        let offset = usize::try_from(rank)?
+            .saturating_sub(len / 2)
+            .min(self.row_count.saturating_sub(len));
+        // Find the narrow physical window first. Applying a deep OFFSET to
+        // every data column would read millions of unrelated cells.
+        let preceding = usize::try_from(rank)? - offset;
+        let start = if preceding == 0 {
+            rowid
+        } else {
+            transaction.query_row(
+                &format!(
+                    "SELECT min(id) FROM
+                    (SELECT rowid AS id FROM {} WHERE rowid < ? ORDER BY rowid DESC LIMIT ?)",
+                    self.scan
+                ),
+                duckdb::params![rowid, i64::try_from(preceding)?],
+                |r| r.get::<_, i64>(0),
+            )?
+        };
+        let end: i64 = transaction.query_row(
+            &format!(
+                "SELECT max(id) FROM
+                (SELECT rowid AS id FROM {} WHERE rowid >= ? ORDER BY rowid LIMIT ?)",
+                self.scan
+            ),
+            duckdb::params![start, i64::try_from(len)?],
+            |r| r.get(0),
+        )?;
+        let locator = PageLocator { rowid, start, end };
+        let (page, row) =
+            self.reader()
+                .read_page(&transaction, offset, len, None, None, Some(locator))?;
+        let row = row.context("The source order no longer identifies this row. Search again.")?;
+        transaction.commit()?;
+        Ok((page, row, col_idx))
     }
 
     /// How many rows the filter keeps. `None` filter is the whole file, which
@@ -657,6 +830,11 @@ impl LargeTable {
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
+        } else if self.tie_breaker.is_some() {
+            (0..self.columns.len())
+                .filter_map(|i| self.quoted_column(i))
+                .collect::<Vec<_>>()
+                .join(", ")
         } else {
             "*".to_string()
         };
@@ -671,6 +849,9 @@ impl LargeTable {
                 " ORDER BY {c} {}",
                 if asc { "ASC" } else { "DESC" }
             ));
+            if let Some(tie) = self.tie_breaker {
+                select.push_str(&format!(", {tie}"));
+            }
         }
         let target = target.to_path_buf();
         Ok((
@@ -689,6 +870,7 @@ impl LargeTable {
             columns: self.columns.clone(),
             duck_types: self.duck_types.clone(),
             row_count: self.row_count,
+            tie_breaker: self.tie_breaker,
         }
     }
 }
@@ -723,16 +905,16 @@ impl ExportFormat {
     ) -> Option<Self> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
-            "csv" | "tsv" => {
+            "csv" | "tsv" | "tab" => {
                 let (delimiter, decimal_comma, bom) =
-                    delimited.unwrap_or((if ext == "tsv" { b'\t' } else { b',' }, false, false));
+                    delimited.unwrap_or((if ext == "csv" { b',' } else { b'\t' }, false, false));
                 Some(Self::Delimited {
                     delimiter,
                     decimal_comma,
                     bom,
                 })
             }
-            "parquet" | "pq" => Some(Self::Parquet {
+            "parquet" | "pq" | "parq" => Some(Self::Parquet {
                 codec: parquet.compression.clone(),
                 row_group_size: parquet.row_group_size,
             }),
@@ -799,6 +981,12 @@ impl ExportFormat {
     }
 }
 
+struct PageLocator {
+    rowid: i64,
+    start: i64,
+    end: i64,
+}
+
 /// The scan, the schema and the row count: everything [`LargeTable::page`]
 /// and [`LargeTable::filtered_count`] read, apart from the connection.
 struct PageReader {
@@ -806,6 +994,7 @@ struct PageReader {
     columns: Vec<ColumnInfo>,
     duck_types: Vec<String>,
     row_count: usize,
+    tie_breaker: Option<&'static str>,
 }
 
 impl PageReader {
@@ -817,26 +1006,39 @@ impl PageReader {
         order: Option<(usize, bool)>,
         filter: Option<&str>,
     ) -> Result<DataTable> {
-        // Listed, not `*`: the driver panics on a `TIME_NS` value, so that column
-        // comes as text, which is also the type `duckdb_type_to_arrow` gives it.
+        Ok(self.read_page(conn, offset, len, order, filter, None)?.0)
+    }
+
+    fn read_page(
+        &self,
+        conn: &Connection,
+        offset: usize,
+        len: usize,
+        order: Option<(usize, bool)>,
+        filter: Option<&str>,
+        locator: Option<PageLocator>,
+    ) -> Result<(DataTable, Option<usize>)> {
+        // Listed, not `*`: a column the driver cannot hand over comes as text,
+        // which is also how `duckdb_type_to_arrow` types it.
         let list: Vec<String> = self
             .columns
             .iter()
             .zip(&self.duck_types)
-            .map(|(c, ty)| {
-                let name = crate::sql::quote_ident(&c.name);
-                if ty.eq_ignore_ascii_case("TIME_NS") {
-                    format!("CAST({name} AS VARCHAR) AS {name}")
-                } else {
-                    name
-                }
-            })
+            .map(|(c, ty)| crate::formats::duckdb_reader::select_item(&c.name, ty))
             .collect();
-        let mut sql = format!("SELECT {} FROM {}", list.join(", "), self.scan);
-        if let Some(f) = filter.filter(|f| !f.trim().is_empty()) {
+        let locator_column = if locator.is_some() { ", rowid" } else { "" };
+        let mut sql = format!(
+            "SELECT {}{locator_column} FROM {}",
+            list.join(", "),
+            self.scan
+        );
+        if locator.is_some() {
+            sql.push_str(" WHERE rowid BETWEEN ? AND ? ORDER BY rowid");
+        } else if let Some(f) = filter.filter(|f| !f.trim().is_empty()) {
             sql.push_str(&format!(" WHERE {f}"));
         }
-        if let Some((col, asc)) = order
+        if locator.is_none()
+            && let Some((col, asc)) = order
             && let Some(c) = self.columns.get(col)
         {
             sql.push_str(&format!(
@@ -844,15 +1046,29 @@ impl PageReader {
                 c.name.replace('"', "\"\""),
                 if asc { "ASC" } else { "DESC" }
             ));
+            if let Some(tie) = self.tie_breaker {
+                sql.push_str(&format!(", {tie}"));
+            }
         }
-        sql.push_str(&format!(" LIMIT {len} OFFSET {offset}"));
+        if locator.is_none() {
+            sql.push_str(&format!(" LIMIT {len} OFFSET {offset}"));
+        }
 
         let mut stmt = conn.prepare(&sql)?;
         let col_count = self.columns.len();
         let zones = column_zones(&self.columns);
         let mut rows: Vec<Vec<CellValue>> = Vec::new();
-        let mut q = stmt.query([])?;
+        let mut q = match &locator {
+            Some(window) => stmt.query([window.start, window.end])?,
+            None => stmt.query([])?,
+        };
+        let mut found = None;
         while let Some(r) = q.next()? {
+            if let Some(window) = &locator
+                && r.get::<_, i64>(col_count)? == window.rowid
+            {
+                found = Some(rows.len());
+            }
             let mut row = Vec::with_capacity(col_count);
             for (i, tz) in zones.iter().enumerate() {
                 row.push(duckdb_value_to_cell_tz(r.get_ref(i)?, tz.as_deref()));
@@ -867,7 +1083,7 @@ impl PageReader {
         // "rows 500 to 600 of 40,000,000" rather than "100 rows".
         table.total_rows = Some(self.row_count);
         table.row_offset = offset;
-        Ok(table)
+        Ok((table, found))
     }
 
     fn count(&self, conn: &Connection, filter: Option<&str>) -> Result<usize> {

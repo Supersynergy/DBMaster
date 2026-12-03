@@ -1,9 +1,9 @@
 //! Writing password-protected files: AES-256 zips.
 //!
-//! The write half of `decrypt.rs`. Octa protects a file by putting it in a
+//! The write half of `decrypt.rs`. DBMaster protects a file by putting it in a
 //! zip whose entry is AES-256 encrypted. That is the only protection it
 //! writes: a password-protected xlsx is out of reach (see
-//! `decrypt::xlsx_needs_passphrase`). Octa, 7-Zip and Keka open these zips;
+//! `decrypt::xlsx_needs_passphrase`). DBMaster, 7-Zip and Keka open these zips;
 //! the zip tools built into Windows and macOS do not.
 //!
 //! Same rule as `decrypt.rs`: **a passphrase never appears in an error, a log
@@ -141,7 +141,7 @@ pub fn write_table_encrypted(
     let writer = registry
         .reader_for_path(&plain)
         .filter(|r| r.supports_write() && !r.writes_a_folder())
-        .ok_or_else(|| anyhow::anyhow!("Octa cannot write {entry_name}: pick another format"))?;
+        .ok_or_else(|| anyhow::anyhow!("DBMaster cannot write {entry_name}: pick another format"))?;
     writer.write_file_with_options(&plain, table, opts)?;
     write_encrypted_zip(zip_path, &[(entry_name, &plain)], passphrase)
 }
@@ -163,7 +163,7 @@ pub fn write_bytes_encrypted(
 /// A private folder (owner-only on Unix) for decrypted copies, removed on
 /// drop. It holds a locked `.lock` file for its whole life: that is how
 /// [`sweep_stale_protected_dirs`] tells a crashed session's leftovers from a
-/// running Octa's folder.
+/// running DBMaster's folder.
 pub struct ProtectedTempDir {
     // Field order matters: fields drop in declaration order, and the lock
     // file must be closed before the folder is removed (Windows refuses to
@@ -202,15 +202,15 @@ impl ProtectedTempDir {
 
 /// Remove the private folders that crashed sessions left in `root`. A
 /// folder whose lock can be taken has no living owner; one whose lock is
-/// held belongs to a running Octa and stays. Returns how many were removed.
+/// held belongs to a running DBMaster and stays. Returns how many were removed.
 ///
 /// Runs at startup in a shared temp folder, so it trusts nothing there:
 /// symlinks are never followed, the lock is opened without blocking (a FIFO
-/// planted as `.lock` must not hang Octa), and anything unreadable is left.
+/// planted as `.lock` must not hang DBMaster), and anything unreadable is left.
 ///
 /// ponytail: folders younger than `MIN_STALE_AGE` are skipped, which covers
 /// the instant between `tempdir_in` and its lock file in another starting
-/// Octa; a crash leftover younger than that is swept by the next start.
+/// DBMaster; a crash leftover younger than that is swept by the next start.
 pub fn sweep_stale_protected_dirs(root: &Path) -> usize {
     sweep_older_than(root, MIN_STALE_AGE)
 }

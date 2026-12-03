@@ -10,6 +10,7 @@ static REPAINT: OnceLock<eframe::egui::Context> = OnceLock::new();
 unsafe extern "C" {
     fn octa_listen_for_documents();
     fn octa_set_identity(version: *const c_char);
+    fn octa_open_contact_url(uri: *const c_char) -> bool;
     fn octa_add_workbook_menu(titles: *const *const c_char) -> bool;
 }
 
@@ -64,6 +65,7 @@ pub fn menu_actions(language: &str) -> Vec<i32> {
             "common.open",
             "view_menu.column_navigator",
             "help_menu.settings",
+            "dialog.about_title",
         ]
         .map(|key| std::ffi::CString::new(octa::i18n::t(key)).unwrap());
         let pointers = titles.each_ref().map(|title| title.as_ptr());
@@ -72,4 +74,9 @@ pub fn menu_actions(language: &str) -> Vec<i32> {
         }
     }
     std::mem::take(&mut *MENU_ACTIONS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Hand a contact to the macOS handler associated with its scheme.
+pub(crate) fn open_contact(uri: &str) -> bool {
+    std::ffi::CString::new(uri).is_ok_and(|uri| unsafe { octa_open_contact_url(uri.as_ptr()) })
 }

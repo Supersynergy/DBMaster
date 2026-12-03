@@ -3,8 +3,28 @@
 //!
 //! Split out of `app/dialogs/rel_map.rs` (1,434 lines). Code moved unchanged.
 
-use super::draw::edge_tooltip;
 use super::*;
+use super::{display_edges::DisplayEdge, draw::display_tooltip};
+
+/// Per-diagram layout. The catalogue map and a confirmed trail never share
+/// node positions, selected edges, expanded columns, or saved drag offsets.
+#[derive(Default)]
+pub(super) struct Canvas {
+    pub(super) positions: Vec<Pos2>,
+    pub(super) chip_offsets: Vec<Vec2>,
+    pub(super) expanded: HashSet<usize>,
+    pub(super) inspected_edge: Option<usize>,
+}
+
+impl Canvas {
+    pub(super) fn for_map(map: &RelMap, named: bool) -> Self {
+        Self {
+            positions: seed_positions(map.nodes.len(), named),
+            chip_offsets: vec![Vec2::ZERO; map.edges.len()],
+            ..Self::default()
+        }
+    }
+}
 
 /// How many columns a box lists: all of them once the user has clicked its
 /// `+N` row open, otherwise the first `MAX_LISTED_COLS`.
@@ -79,7 +99,7 @@ pub(super) fn anchor(top_left: Pos2, col: usize, right_side: bool, listed: usize
 /// which is the only difference between what is on screen and what is
 /// written to a file. Sharing the arithmetic is what stops the two drifting.
 pub(super) fn edge_geometry(
-    st: &RelMapState,
+    st: &Canvas,
     map: &RelMap,
     ei: usize,
 ) -> Option<(Pos2, Pos2, Pos2, bool)> {
@@ -90,6 +110,7 @@ pub(super) fn edge_geometry(
     let rn = map.nodes.get(e.right_table)?;
     // Attach to whichever sides face each other, so the line does not cross
     // back over its own box.
+    let self_key = e.left_table == e.right_table;
     let left_first = lp.x <= rp.x;
     let a = anchor(
         lp,
@@ -100,12 +121,127 @@ pub(super) fn edge_geometry(
     let b = anchor(
         rp,
         e.right_col,
-        !left_first,
+        self_key || !left_first,
         listed_cols(rn.columns.len(), st.expanded.contains(&e.right_table)),
     );
     let straight_mid = Pos2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-    let bend = st.chip_offsets.get(ei).copied().unwrap_or_default();
+    let mut bend = st.chip_offsets.get(ei).copied().unwrap_or_default();
+    if self_key && bend == Vec2::ZERO {
+        // Both ports are on the same side so the label is not buried inside
+        // the table box. An extra vertical bend keeps a same-column loop visible.
+        bend = Vec2::new(95.0, if a == b { 24.0 } else { 0.0 });
+    }
     Some((a, b, straight_mid + bend, bend != Vec2::ZERO))
+}
+
+/// The on-screen and exported chip use the same widths; see the export
+/// renderer's chip_width. Scores and short FK tags keep their compact size.
+fn chip_width(label: &str) -> f32 {
+    if label.is_ascii() && label.len() <= 6 {
+        46.0
+    } else {
+        132.0
+    }
+}
+
+pub(super) const CHIP_H: f32 = 18.0;
+
+pub(super) struct PlacedEdge<'a> {
+    pub(super) edge: &'a DisplayEdge,
+    pub(super) a: Pos2,
+    pub(super) b: Pos2,
+    pub(super) mid: Pos2,
+    pub(super) bent: bool,
+    pub(super) label: String,
+    pub(super) width: f32,
+}
+
+pub(super) fn place_edges<'a>(
+    ctx: &egui::Context,
+    st: &Canvas,
+    map: &RelMap,
+    edges: &'a [DisplayEdge],
+) -> Vec<PlacedEdge<'a>> {
+    let mut placed: Vec<PlacedEdge<'_>> = Vec::with_capacity(edges.len());
+    let mut occupied = std::collections::BTreeMap::<i32, Vec<usize>>::new();
+    let spacing = CHIP_H + 4.0;
+    let lane = |y: f32| (y / spacing).floor() as i32;
+    for edge in edges {
+        let Some((a, b, mut mid, mut bent)) = edge_geometry(st, map, edge.index) else {
+            continue;
+        };
+        let e = &map.edges[edge.index];
+        let label = if let Some(confirmed) = &edge.confirmed {
+            match confirmed.profile {
+                trail_eval::Profile::Measured { kind, .. } => {
+                    format!("{}. {}", confirmed.step, draw::cardinality(kind))
+                }
+                _ => format!("#{}", confirmed.step),
+            }
+        } else if edge.compound() {
+            let text = format!(
+                "{}x {}",
+                edge.parts.len(),
+                e.constraint.as_deref().unwrap_or("-")
+            );
+            elide_to_width(&text, 124.0, |v| {
+                ctx.fonts_mut(|f| {
+                    f.layout_no_wrap(
+                        v.to_owned(),
+                        FontId::proportional(11.0),
+                        egui::Color32::WHITE,
+                    )
+                    .size()
+                    .x
+                })
+            })
+        } else if edge.incomplete {
+            format!("{}?", t("relmap.chip_declared"))
+        } else if e.scored {
+            format!("{:.2}", e.score)
+        } else {
+            t("relmap.chip_declared")
+        };
+        let width = chip_width(&label);
+        let automatic = st
+            .chip_offsets
+            .get(edge.index)
+            .is_none_or(|v| *v == Vec2::ZERO);
+        if automatic {
+            // Different table pairs can cross at the same point. Look at
+            // all nearby chip bounds, not only siblings on the same pair.
+            // One y stripe and its neighbours cover the exclusion distance.
+            loop {
+                let row = lane(mid.y);
+                let next = occupied
+                    .range(row.saturating_sub(1)..=row.saturating_add(1))
+                    .flat_map(|(_, indices)| indices)
+                    .filter_map(|&i| {
+                        let old = &placed[i];
+                        ((mid.x - old.mid.x).abs() < (width + old.width) / 2.0 + 4.0
+                            && (mid.y - old.mid.y).abs() < spacing)
+                            .then_some(old.mid.y + spacing)
+                    })
+                    .reduce(f32::max);
+                let Some(bottom) = next.filter(|y| *y > mid.y) else {
+                    break;
+                };
+                mid.y = bottom;
+                bent = true;
+            }
+        }
+        occupied.entry(lane(mid.y)).or_default().push(placed.len());
+        placed.push(PlacedEdge {
+            edge,
+            a,
+            b,
+            mid,
+            bent,
+            label,
+            width,
+        });
+    }
+    placed
 }
 
 /// Parse a typed threshold. Accepts a comma decimal mark, because half of
@@ -121,12 +257,12 @@ pub(super) fn parse_score(text: &str) -> Option<f64> {
 }
 
 /// Seed a grid so the first render is readable before anyone drags anything.
-pub(super) fn seed_positions(count: usize) -> Vec<Pos2> {
+pub(super) fn seed_positions(count: usize, named: bool) -> Vec<Pos2> {
     let per_row = (count as f32).sqrt().ceil().max(1.0) as usize;
     (0..count)
         .map(|i| {
             Pos2::new(
-                20.0 + (i % per_row) as f32 * GRID_X,
+                20.0 + (i % per_row) as f32 * if named { GRID_X + 64.0 } else { GRID_X },
                 20.0 + (i / per_row) as f32 * GRID_Y,
             )
         })
@@ -142,6 +278,17 @@ pub(super) fn seed_positions(count: usize) -> Vec<Pos2> {
 pub(super) fn build_layout(
     st: &RelMapState,
     map: &RelMap,
+    visuals: &egui::Visuals,
+    ctx: &egui::Context,
+) -> MapLayout {
+    let display = display_edges::edges(map, &st.db_fks);
+    build_visual_layout(&st.canvas, map, &display, visuals, ctx)
+}
+
+pub(super) fn build_visual_layout(
+    st: &Canvas,
+    map: &RelMap,
+    display: &[DisplayEdge],
     visuals: &egui::Visuals,
     ctx: &egui::Context,
 ) -> MapLayout {
@@ -162,31 +309,25 @@ pub(super) fn build_layout(
         })
         .collect();
 
-    let edges = map
-        .edges
-        .iter()
-        .enumerate()
-        .filter_map(|(ei, e)| {
-            let (a, b, mid, bent) = edge_geometry(st, map, ei)?;
-            Some(EdgeLine {
+    let edges = place_edges(ctx, st, map, display)
+        .into_iter()
+        .map(|p| {
+            let e = &map.edges[p.edge.index];
+            EdgeLine {
                 left_table: e.left_table,
                 left_col: e.left_col,
                 right_table: e.right_table,
                 right_col: e.right_col,
-                ax: a.x,
-                ay: a.y,
-                bx: b.x,
-                by: b.y,
-                mx: mid.x,
-                my: mid.y,
-                bent,
-                label: if e.scored {
-                    format!("{:.2}", e.score)
-                } else {
-                    t("relmap.chip_declared")
-                },
-                tooltip: edge_tooltip(map, e),
-            })
+                ax: p.a.x,
+                ay: p.a.y,
+                bx: p.b.x,
+                by: p.b.y,
+                mx: p.mid.x,
+                my: p.mid.y,
+                bent: p.bent,
+                label: p.label,
+                tooltip: display_tooltip(map, p.edge),
+            }
         })
         .collect();
 
@@ -234,13 +375,10 @@ pub(super) fn export_map(layout: &MapLayout, format: RelMapExportFormat) -> Opti
 /// because both change how many boxes and lines there are, and both index
 /// vectors have to stay parallel to them.
 pub(super) fn apply_map(st: &mut RelMapState, map: RelMap) {
-    st.positions = seed_positions(map.nodes.len());
-    // Node indices belong to the map that produced them, so a new map cannot
-    // inherit which boxes were open.
-    st.expanded.clear();
+    let named = display_edges::edges(&map, &st.db_fks)
+        .iter()
+        .any(DisplayEdge::compound);
+    st.canvas = Canvas::for_map(&map, named);
     st.export_result = None;
-    // Index-parallel to the edges, so `get(ei)` is always in range. ZERO
-    // means every edge starts out straight.
-    st.chip_offsets = vec![Vec2::ZERO; map.edges.len()];
     st.map = Some(map);
 }

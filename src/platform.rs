@@ -167,70 +167,173 @@ pub fn set_taskbar_icon(
     }
 }
 
-/// Hand `path` to the OS: a file goes to its associated app, a folder to the
-/// file manager. Spawn-and-forget like the URL opener - the handler outlives
-/// this process, so a slow launch never blocks the UI.
-pub fn open_with_default_app(path: &Path) -> std::io::Result<()> {
-    open_command(path).spawn().map(|_| ())
-}
-
-/// Select `path` in the OS file manager (Finder / Explorer / the desktop's
-/// file manager). A folder is simply opened.
-pub fn reveal_in_file_manager(path: &Path) -> std::io::Result<()> {
-    reveal_command(path).spawn().map(|_| ())
-}
-
-#[cfg(target_os = "macos")]
-fn open_command(path: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new("open");
-    cmd.arg(path);
-    cmd
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn open_command(path: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new("xdg-open");
-    cmd.arg(path);
-    cmd
-}
-
-#[cfg(windows)]
-fn open_command(path: &Path) -> std::process::Command {
-    // `start` hands the path to the registered handler; explorer.exe would
-    // only open the containing folder for a file.
-    let mut cmd = std::process::Command::new("cmd");
-    cmd.args(["/c", "start", "", &path.to_string_lossy()]);
-    cmd
-}
-
-#[cfg(target_os = "macos")]
-fn reveal_command(path: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new("open");
-    cmd.args(["-R"]).arg(path);
-    cmd
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn reveal_command(path: &Path) -> std::process::Command {
-    // No freedesktop "reveal" verb; the containing folder is the closest
-    // honest equivalent.
-    let dir = if path.is_dir() {
-        path.to_path_buf()
+/// Open a web address, a `mailto:` or a file or folder with whatever the
+/// system opens it with. The error only says the opener could not be
+/// started; what it does next is out of sight.
+#[cfg(not(target_os = "windows"))]
+pub fn open_with_system(target: &str) -> std::io::Result<()> {
+    let bin = if cfg!(target_os = "macos") {
+        "open"
     } else {
-        path.parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| std::path::PathBuf::from("."))
+        "xdg-open"
     };
-    let mut cmd = std::process::Command::new("xdg-open");
-    cmd.arg(dir);
-    cmd
+    std::process::Command::new(bin)
+        .arg(target)
+        .spawn()
+        .map(drop)
 }
 
-#[cfg(windows)]
-fn reveal_command(path: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new("explorer");
-    cmd.arg(format!("/select,{}", path.display()));
-    cmd
+/// [`open_with_system`] on Windows hands the target to the shell directly.
+/// Never through `cmd /C start`: Rust quotes an argument only when it holds a
+/// space, and cmd.exe reads `&` as "next command", so every sign-in address
+/// (its parameters are joined by `&`) arrived cut off after the first one.
+#[cfg(target_os = "windows")]
+pub fn open_with_system(target: &str) -> std::io::Result<()> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let (verb, file) = (wide("open"), wide(target));
+    // SAFETY: two NUL-terminated UTF-16 buffers that outlive the call; the
+    // other pointers may be null.
+    let code = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    // Above 32 is success. Below, the shell's own codes, which Windows only
+    // explains (in the user's language) as the error numbers they stand for.
+    let os_error = match code {
+        33.. => return Ok(()),
+        0 | 8 => 8,            // out of memory
+        26 => 32,              // SE_ERR_SHARE: ERROR_SHARING_VIOLATION
+        27 | 31 => 1155,       // SE_ERR_ASSOCINCOMPLETE, SE_ERR_NOASSOC: ERROR_NO_ASSOCIATION
+        28..=30 => 1156,       // SE_ERR_DDE*: ERROR_DDE_FAIL
+        32 => 1157,            // SE_ERR_DLLNOTFOUND: ERROR_DLL_NOT_FOUND
+        other => other as i32, // 2, 3, 5, 11 are error numbers already
+    };
+    Err(std::io::Error::from_raw_os_error(os_error))
+}
+
+fn file_manager_directory(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    let path = std::path::absolute(path)?;
+    if !path.metadata()?.is_dir() {
+        return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory));
+    }
+    Ok(path)
+}
+
+/// Open the directory itself, unlike revealing an item in its parent.
+/// On Unix this waits for the opener's status. Call off the UI thread.
+pub fn open_folder_in_file_manager(path: &Path) -> std::io::Result<()> {
+    let folder = file_manager_directory(path)?;
+    #[cfg(target_os = "windows")]
+    {
+        open_with_system(&folder.to_string_lossy())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // Use the native path as an absolute, single argument, not a shell
+        // string or a URL. Spaces and non-UTF-8 names stay intact.
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        run_folder_opener(Path::new(opener), &folder)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn run_folder_opener(opener: &Path, folder: &Path) -> std::io::Result<()> {
+    let status = std::process::Command::new(opener)
+        .arg(folder)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "{}: {status}",
+            opener.display()
+        )))
+    }
+}
+
+/// Show `path` in the system's file manager, never waited for. Finder and
+/// Explorer select it. On Linux the freedesktop file-manager interface
+/// selects it in Files, Dolphin, Nemo, Thunar, Caja and the others that
+/// offer it; where none answers, or `dbus-send` is missing, the folder opens
+/// with nothing selected.
+pub fn reveal_in_file_manager(path: &Path) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(path)
+            .spawn()
+            .map(drop)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // One raw piece in explorer's documented form: Rust's own quoting
+        // would wrap `/select,` in the quotes too. A Windows path holds no `"`.
+        std::process::Command::new("explorer")
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn()
+            .map(drop)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let folder = path.parent().unwrap_or(path).to_path_buf();
+        let open_folder = move || open_with_system(&folder.to_string_lossy());
+        let Some(item) = show_items_arg(path) else {
+            return open_folder();
+        };
+        let show = std::process::Command::new("dbus-send")
+            .args([
+                "--session",
+                "--print-reply",
+                "--dest=org.freedesktop.FileManager1",
+                "--type=method_call",
+                "/org/freedesktop/FileManager1",
+                "org.freedesktop.FileManager1.ShowItems",
+            ])
+            .arg(item)
+            .arg("string:")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let Ok(mut show) = show else {
+            return open_folder();
+        };
+        // Waited for on a thread of its own: a file manager that is not
+        // running yet is started first, which takes a moment.
+        std::thread::spawn(move || {
+            if !show.wait().is_ok_and(|status| status.success()) {
+                let _ = open_folder();
+            }
+        });
+        Ok(())
+    }
+}
+
+/// `dbus-send`'s spelling of a one-item list holding `path`'s `file://`
+/// address. Its list syntax splits on commas, so they are escaped too.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn show_items_arg(path: &Path) -> Option<String> {
+    let uri = url::Url::from_file_path(path).ok()?;
+    Some(format!("array:string:{}", uri.as_str().replace(',', "%2C")))
 }
 
 #[cfg(test)]

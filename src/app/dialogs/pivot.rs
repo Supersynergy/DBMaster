@@ -409,7 +409,10 @@ fn execute_pivot(app: &mut OctaApp, ctx: &egui::Context, st: &PivotState, cols: 
             let reason = octa::i18n::t("pushdown.time_sum_loaded")
                 .replace("{loaded}", &loaded)
                 .replace("{column}", &column);
+            let drill = drill_spec(app, st, cols);
+            let before = app.tabs.len();
             app.open_reshape_tab_local(&sql, &verb, "dialog.pv_failed", Some(reason));
+            app.attach_pivot_drill(before, drill);
         }
         (PivotKind::Pivot, Some(src)) => {
             let name = |i: Option<usize>| i.and_then(|i| cols.get(i)).cloned().unwrap_or_default();
@@ -443,8 +446,39 @@ fn execute_pivot(app: &mut OctaApp, ctx: &egui::Context, st: &PivotState, cols: 
             let reason = octa::i18n::t("pushdown.unpivot_loaded").replace("{loaded}", &loaded);
             app.open_reshape_tab_local(&sql, &verb, "dialog.pv_failed", Some(reason));
         }
-        (_, None) => app.open_reshape_tab_local(&sql, &verb, "dialog.pv_failed", None),
+        (PivotKind::Pivot, None) => {
+            let drill = drill_spec(app, st, cols);
+            let before = app.tabs.len();
+            app.open_reshape_tab_local(&sql, &verb, "dialog.pv_failed", None);
+            app.attach_pivot_drill(before, drill);
+        }
+        (PivotKind::Unpivot, None) => {
+            app.open_reshape_tab_local(&sql, &verb, "dialog.pv_failed", None)
+        }
     }
+}
+
+/// What the local pivot is computed from, for **Show source rows**.
+fn drill_spec(
+    app: &OctaApp,
+    st: &PivotState,
+    cols: &[String],
+) -> Option<octa::sql::pivot_drill::PivotDrill> {
+    let name = |i: Option<usize>| i.and_then(|i| cols.get(i)).cloned();
+    let mut source = app.tabs.get(app.active_tab)?.table.clone();
+    source.apply_edits();
+    let group: Vec<String> = st
+        .group_cols
+        .iter()
+        .filter_map(|&i| cols.get(i).cloned())
+        .collect();
+    Some(octa::sql::pivot_drill::PivotDrill::new(
+        source,
+        &name(st.on_col)?,
+        st.agg,
+        &name(st.value_col)?,
+        &group,
+    ))
 }
 
 #[cfg(test)]

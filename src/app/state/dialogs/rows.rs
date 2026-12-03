@@ -347,6 +347,8 @@ pub(crate) struct JoinState {
     /// `Some` when the Spatial type is picked; it replaces `join_type` and
     /// the conditions.
     pub(crate) spatial: Option<SpatialDraft>,
+    /// Background counts and the key snapshot they describe.
+    pub(crate) preview: crate::app::dialogs::join::join_preview::Preview,
     /// Last error from Apply, shown inline (None = no error yet).
     pub(crate) error: Option<String>,
     /// Dialog window sizing (Normal / Maximized / Minimized).

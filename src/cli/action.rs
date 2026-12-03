@@ -182,6 +182,7 @@ pub enum Action {
         join_file: Vec<PathBuf>,
         join_on: Vec<String>,
         join_type: Option<String>,
+        dry_run: bool,
     },
     Dedupe {
         path: PathBuf,
@@ -302,6 +303,10 @@ pub enum Action {
     ToWorkbook {
         out: PathBuf,
         inputs: Vec<PathBuf>,
+        marks: Vec<super::workbook::marks::RowMark>,
+        row_rules_file: Option<PathBuf>,
+        mark_dry_run: bool,
+        mark_summary: bool,
     },
     SyncSql {
         path: PathBuf,
@@ -368,8 +373,17 @@ pub enum Action {
     AddConnection {
         spec: String,
         secret_env: Option<String>,
+        hmac_env: Option<String>,
     },
     RemoveConnection(String),
+    /// `--list-libraries`.
+    ListLibraries,
+    /// `--add-library SPEC`.
+    AddLibrary(String),
+    /// `--remove-library NAME`.
+    RemoveLibrary(String),
+    /// `--test-library NAME`.
+    TestLibrary(String),
     /// What a column's values look like. `--shapes FILE --shapes-column COL`.
     Shapes(Box<super::shapes::Args>),
     /// Columns that always follow another column. `--lookups FILE`.

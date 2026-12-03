@@ -79,7 +79,7 @@ macro_rules! define_chat_tools {
             if ctx.read_only && write_tool_names().contains(&name) {
                 return Err(
                     "writes are disabled: this chat profile does not allow writes \
-                     (enable \"Allow writes\" on the profile in Settings), or Octa is in \
+                     (enable \"Allow writes\" on the profile in Settings), or DBMaster is in \
                      Read-only mode (View > Read-only mode)"
                         .to_string(),
                 );
@@ -319,6 +319,7 @@ define_chat_tools! {
     "move_object"              => move_object,
     "delete_object"            => delete_object,
     "list_db_connections"      => list_db_connections,
+    "list_libraries"           => list_libraries,
     "list_db_tables"           => list_db_tables,
     "db_relationships"         => db_relationships,
     "query_db"                 => query_db,

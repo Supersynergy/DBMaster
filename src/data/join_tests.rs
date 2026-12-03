@@ -267,3 +267,230 @@ fn join_tables_leaves_number_keys_of_different_widths_as_numbers() {
     let out = join_tables(&[("a", &a), ("b", &b)], &["id".into()], JoinType::Inner).unwrap();
     assert_eq!(out.row_count(), 1);
 }
+
+fn count(left: &DataTable, right: &DataTable, conds: &[JoinCond], how: JoinType) -> JoinCounts {
+    preview_two(left, right, conds, how, |_| Ok(())).unwrap()
+}
+
+#[test]
+fn preview_matches_all_six_equality_joins_with_composite_duplicates_and_nulls() {
+    let t = |values: &[(Option<i64>, &str)], text: bool| {
+        tbl(
+            &[
+                ("id", if text { "Utf8" } else { "Int64" }),
+                ("site", "Utf8"),
+            ],
+            values
+                .iter()
+                .map(|&(n, site)| {
+                    let key = match n {
+                        Some(n) if text => CellValue::String(n.to_string()),
+                        Some(n) => CellValue::Int(n),
+                        None => CellValue::Null,
+                    };
+                    vec![key, CellValue::String(site.into())]
+                })
+                .collect(),
+        )
+    };
+    let left = t(
+        &[
+            (Some(1), "EU"),
+            (Some(1), "EU"),
+            (Some(1), "US"),
+            (None, "EU"),
+            (Some(2), "EU"),
+            (Some(2), "EU"),
+        ],
+        false,
+    );
+    let right = t(
+        &[
+            (Some(1), "EU"),
+            (Some(1), "EU"),
+            (Some(1), "EU"),
+            (Some(1), "APAC"),
+            (None, "EU"),
+            (None, "EU"),
+            (Some(8), "EU"),
+        ],
+        true,
+    );
+    let conds = [eq("id", "id"), eq("site", "site")];
+    for (how, expected) in [
+        (JoinType::Inner, 6),
+        (JoinType::Left, 10),
+        (JoinType::Right, 10),
+        (JoinType::Full, 14),
+        (JoinType::Semi, 2),
+        (JoinType::Anti, 4),
+    ] {
+        let counts = count(&left, &right, &conds, how);
+        assert_eq!(
+            counts,
+            JoinCounts {
+                left_unmatched: 4,
+                right_unmatched: 4,
+                left_duplicate_keys: 2,
+                right_duplicate_keys: 1,
+                many_to_many_keys: 1,
+                result_rows: expected,
+            },
+            "{how:?}"
+        );
+        let actual = join_two(("l", &left), ("r", &right), &conds, how).unwrap();
+        assert_eq!(actual.row_count() as u128, expected, "{how:?}");
+    }
+}
+
+#[test]
+fn integral_join_keys_do_not_round_adjacent_large_ids() {
+    let a = 9_007_199_254_740_992;
+    let left = ints("id", &[a, a + 1, i64::MAX]);
+    let right = ints("ref", &[a + 1, i64::MAX - 1, i64::MAX]);
+    let conds = [eq("id", "ref")];
+    let counts = count(&left, &right, &conds, JoinType::Inner);
+    assert_eq!(counts.result_rows, 2);
+    assert_eq!((counts.left_unmatched, counts.right_unmatched), (1, 1));
+    let out = join_two(("l", &left), ("r", &right), &conds, JoinType::Inner).unwrap();
+    assert_eq!(out.row_count(), 2);
+    for row in 0..out.row_count() {
+        let id = out.get(row, 0).unwrap().to_string();
+        assert!(id == (a + 1).to_string() || id == i64::MAX.to_string());
+        assert_eq!(id, out.get(row, 1).unwrap().to_string());
+    }
+}
+
+#[test]
+fn grouped_join_preview_counts_billions_without_building_result_rows() {
+    let left = ints("id", &vec![7; 70_000]);
+    let right = ints("prod", &vec![7; 70_000]);
+    let counts = count(&left, &right, &[eq("id", "prod")], JoinType::Left);
+    assert_eq!(counts.result_rows, 4_900_000_000);
+    assert_eq!(counts.many_to_many_keys, 1);
+    assert_eq!(
+        (counts.left_duplicate_keys, counts.right_duplicate_keys),
+        (1, 1)
+    );
+    assert_eq!((counts.left_unmatched, counts.right_unmatched), (0, 0));
+}
+
+#[test]
+fn join_preview_handles_empty_keys_and_refuses_partial_inputs_or_range_joins() {
+    let mut left = ints("id", &[1, 2]);
+    let right = ints("id", &[]);
+    let conds = [eq("id", "id")];
+    let counts = count(&left, &right, &conds, JoinType::Full);
+    assert_eq!(
+        (
+            counts.result_rows,
+            counts.left_unmatched,
+            counts.right_unmatched
+        ),
+        (2, 2, 0)
+    );
+    assert_eq!(count(&right, &right, &conds, JoinType::Full).result_rows, 0);
+    let range = [JoinCond {
+        op: JoinOp::Gt,
+        ..eq("id", "id")
+    }];
+    assert!(preview_two(&left, &right, &range, JoinType::Inner, |_| Ok(())).is_err());
+    left.total_rows = Some(200);
+    assert!(preview_two(&left, &right, &conds, JoinType::Inner, |_| Ok(())).is_err());
+}
+
+#[test]
+fn weighted_preflight_matches_each_prefix_for_all_equality_join_types() {
+    // The pairwise SQL USING casts between BIGINT and DOUBLE can merge
+    // otherwise distinct BIGINT keys. Outer joins also choose their
+    // own USING output key. Compare every prefix, not only the final total.
+    let a = 9_007_199_254_740_992_i64;
+    let l = ints("id", &[a, a + 1, 3, 3, 5]);
+    let m = tbl(
+        &[("id", "Float64")],
+        vec![
+            vec![CellValue::Float(a as f64)],
+            vec![CellValue::Float(3.0)],
+            vec![CellValue::Float(4.0)],
+            vec![CellValue::Null],
+        ],
+    );
+    let mut r = ints("id", &[a + 1, 3, 4, 9, 9]);
+    r.rows.push(vec![CellValue::Null]);
+    let z = ints("id", &[a, a + 1, 4, 11]);
+    let named = [("l", &l), ("m", &m), ("r", &r), ("z", &z)];
+    let keys = ["id".to_owned()];
+    for how in [
+        JoinType::Inner,
+        JoinType::Left,
+        JoinType::Right,
+        JoinType::Full,
+        JoinType::Semi,
+        JoinType::Anti,
+    ] {
+        let report = preflight_join_tables(&named, &keys, how).unwrap();
+        assert_eq!(report.steps.len(), 3);
+        for (i, step) in report.steps.iter().enumerate() {
+            let actual = join_tables(&named[..i + 2], &keys, how).unwrap();
+            assert_eq!(step.right_input, i + 2);
+            assert_eq!(
+                step.result_rows,
+                actual.row_count().to_string(),
+                "{how:?} step {i}"
+            );
+        }
+        assert_eq!(report.inputs[1].null_key_rows, "1");
+        assert_eq!(report.inputs[0].repeated_keys, "1");
+    }
+}
+
+#[test]
+fn weighted_preflight_keeps_exact_counts_beyond_u64_without_expansion() {
+    let repeats = ints("__octa_weight_0", &vec![7; 10_000]);
+    let named = [
+        ("a", &repeats),
+        ("b", &repeats),
+        ("c", &repeats),
+        ("d", &repeats),
+        ("e", &repeats),
+    ];
+    let report =
+        preflight_join_tables(&named, &["__octa_weight_0".into()], JoinType::Inner).unwrap();
+    assert_eq!(report.steps[0].result_rows, "100000000");
+    assert_eq!(report.result_rows, "100000000000000000000");
+    assert!(
+        report
+            .steps
+            .iter()
+            .all(|s| s.left_unmatched == "0" && s.right_unmatched == "0")
+    );
+}
+
+#[test]
+fn preflight_reports_every_step_even_if_input_row_cap_is_small() {
+    let l = ints("ID", &[1]);
+    let r = ints("id", &[2]);
+    let empty = ints("id", &[]);
+    let s = [("l", &l), ("r", &r), ("empty", &empty)];
+    let _guard = crate::formats::ThreadRowCap::new(1);
+    let report = preflight_join_tables(&s, &["iD".into()], JoinType::Full).unwrap();
+    assert_eq!(report.inputs.len(), 3);
+    assert_eq!(report.steps.len(), 2);
+    assert_eq!(
+        (
+            &*report.steps[0].left_unmatched,
+            &*report.steps[0].right_unmatched
+        ),
+        ("1", "1")
+    );
+    assert_eq!(
+        (
+            &*report.steps[1].left_unmatched,
+            &*report.steps[1].right_unmatched
+        ),
+        ("2", "0")
+    );
+    assert_eq!(report.result_rows, "2");
+    let err = preflight_join_tables(&s, &["id".into(), "ID".into()], JoinType::Left).unwrap_err();
+    assert!(err.to_string().contains("only once"));
+}

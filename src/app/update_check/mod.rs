@@ -18,7 +18,30 @@ const UPDATE_BODY_LIMIT: u64 = 512 * 1024 * 1024;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub(crate) const DBVIEWY_RELEASES_URL: &str = "https://github.com/Supersynergy/DBviewy/releases";
+const GET_OCTA: &str =
+    "curl -fsSL https://raw.githubusercontent.com/Supersynergy/DBviewy/master/get-octa.sh | bash";
+
+/// The command a Mac user runs to update. Octa cannot update itself there:
+/// the release is a signed `DBMaster.app`, and swapping the binary inside it the
+/// way Linux and Windows do breaks the seal, so the update dialog shows the
+/// one-line installer instead. It names the folder the running bundle sits in,
+/// unless that is the default `~/Applications`. The installer preserves an
+/// older DBviewy bundle during the change of name.
+pub(crate) fn mac_update_command(exe: &std::path::Path, home: &std::path::Path) -> String {
+    // .../DBMaster.app/Contents/MacOS/octa
+    let dir = exe
+        .ancestors()
+        .nth(3)
+        .filter(|bundle| bundle.extension().is_some_and(|e| e == "app"))
+        .and_then(std::path::Path::parent);
+    match dir {
+        Some(dir) if dir != home.join("Applications") => {
+            let quoted = dir.to_string_lossy().replace('\'', r"'\''");
+            format!("{GET_OCTA} -s -- '{quoted}'")
+        }
+        _ => GET_OCTA.to_string(),
+    }
+}
 
 /// Hex SHA-256 of a byte slice.
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
@@ -134,7 +157,7 @@ fn fetch_latest_version() -> Result<String, String> {
         .build()
         .into();
     let resp = agent
-        .get(format!("{DBVIEWY_RELEASES_URL}/latest"))
+        .get("https://github.com/Supersynergy/DBviewy/releases/latest")
         .header("User-Agent", &format!("octa/{}", VERSION))
         .call()
         .map_err(|e| failed("errs.upd_request_failed", e))?;

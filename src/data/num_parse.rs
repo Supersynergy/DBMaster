@@ -241,6 +241,11 @@ pub(crate) fn is_zero_padded_integer(text: &str) -> bool {
     matches!(digits, [b'0', b'0'..=b'9', rest @ ..] if rest.iter().all(u8::is_ascii_digit))
 }
 
+pub(crate) fn is_zero_padded(text: &str) -> bool {
+    is_zero_padded_integer(text)
+}
+
+
 /// A column worth scanning: a text column. Typed columns (`Float64`, `Date32`,
 /// ...) are already numbers or dates and must not be touched.
 pub fn column_is_candidate(table: &DataTable, col: usize) -> bool {

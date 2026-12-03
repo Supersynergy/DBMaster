@@ -1,0 +1,16 @@
+# Opt-in overlay for the locally signed DBMaster macOS bundle:
+# cargo +stable build --locked --offline --config pkg/macos/local-performance.toml --bin octa
+# Use the same overlay for parity when compiling the lead benchmark.
+# This does not change the normal developer profile.
+[profile.dev.package.octa]
+opt-level = 2
+debug = 0
+
+# cc-rs uses this package's opt-level for the embedded C++ engine. Do not
+# append -O0 via the old local CXXFLAGS override.
+[profile.dev.package.libduckdb-sys]
+opt-level = 2
+debug = 0
+
+[env]
+CXXFLAGS = { value = "-g0", force = true }

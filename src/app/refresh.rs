@@ -400,10 +400,8 @@ impl OctaApp {
             re(&mut d.tab_a)?;
             re(&mut d.tab_b)
         });
-        keep(&mut self.referential_dialog, |d| {
-            re(&mut d.parent_tab)?;
-            re(&mut d.child_tab)
-        });
+        // Referential picks keep stable TabIds. Removed tabs no longer resolve
+        // in that dialog, so it can ask for a replacement without retargeting.
         keep(&mut self.join_diag_dialog, |d| {
             re(&mut d.left_tab)?;
             re(&mut d.right_tab)

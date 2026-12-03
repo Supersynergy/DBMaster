@@ -96,6 +96,8 @@ impl OllamaUi {
 /// UI-side state for the chat panel. The live conversation lives behind the
 /// `Arc<Mutex<..>>` so the worker thread can mutate it.
 pub(crate) struct ChatPanelState {
+    /// This chat's answers to "may the Assistant use this connection".
+    pub(crate) consent: crate::mcp::tools::consent::ConsentBook,
     pub visible: bool,
     pub input: String,
     voice: voice::VoiceInput,
@@ -182,6 +184,7 @@ impl ChatPanelState {
     pub fn new(settings: &AppSettings) -> Self {
         let profile = chat_profiles::active_profile(settings);
         ChatPanelState {
+            consent: Default::default(),
             visible: false,
             input: String::new(),
             voice: voice::VoiceInput::default(),
@@ -613,6 +616,8 @@ impl OctaApp {
             self.collect_writing_offer();
         }
         let markdown = self.settings.chat_render_markdown;
+        // Read before the session lock, so the two locks never nest.
+        let waiting = self.chat.consent.pending().is_some();
         let session = self.chat.session.clone();
         let guard = session.lock().unwrap();
 
@@ -640,14 +645,18 @@ impl OctaApp {
                     }
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new().size(14.0));
-                        let label = match stream.phase {
-                            TurnPhase::Streaming => t("chat.working"),
-                            TurnPhase::ExecutingTools => {
-                                format!(
-                                    "{} ({})",
-                                    t("chat.running_tools"),
-                                    stream.pending_tool_count
-                                )
+                        let label = if waiting {
+                            t("consent.waiting")
+                        } else {
+                            match stream.phase {
+                                TurnPhase::Streaming => t("chat.working"),
+                                TurnPhase::ExecutingTools => {
+                                    format!(
+                                        "{} ({})",
+                                        t("chat.running_tools"),
+                                        stream.pending_tool_count
+                                    )
+                                }
                             }
                         };
                         // How long this phase has run. A local model may read
@@ -918,12 +927,8 @@ impl OctaApp {
             return;
         }
         if filter_now {
-            self.ask_filter_for(
-                ui.ctx(),
-                self.chat.input.clone(),
-                chat_profiles::active_profile(&self.settings),
-                false,
-            );
+            let profile = chat_profiles::active_profile(&self.settings);
+            self.ask_filter_for_profile(ui.ctx(), self.chat.input.clone(), profile);
         }
         if send_now && !self.chat.input.trim().is_empty() {
             let ctx = ui.ctx().clone();

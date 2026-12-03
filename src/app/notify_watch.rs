@@ -170,7 +170,7 @@ impl OctaApp {
             body.push('\n');
             body.push_str(msg);
         }
-        octa::notify::send("Octa".to_string(), body);
+        octa::notify::send("DBMaster".to_string(), body);
     }
 }
 

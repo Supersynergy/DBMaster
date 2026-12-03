@@ -373,6 +373,7 @@ fn a_long_command_keeps_a_full_width_button_and_accessible_name_at_large_text_si
     ctx.enable_accesskit();
     let row = Row {
         action: SA::OpenFile,
+        example: None,
         hint_of: "command.open_file",
         name: "Vollständige Datenbankverbindungseinstellungen zur Arbeitsmappe öffnen".into(),
         place: "Datenbankverbindungen und Arbeitsmappen".into(),
@@ -473,9 +474,30 @@ fn a_feature_inside_a_dialog_is_listed_under_its_own_name() {
         ("previous row", SA::OpenCalculatedColumn),
         ("currency", SA::OpenReferenceData),
         ("inflation", SA::OpenReferenceData),
+        ("colour entire row", SA::OpenConditionalFormat),
+        ("load row rules", SA::OpenConditionalFormat),
+        ("save row rules", SA::OpenConditionalFormat),
+        ("add condition", SA::OpenConditionalFormat),
+        ("colour overview", SA::OpenColumnFilter),
+        ("join preview", SA::OpenJoin),
         ("postcode", SA::OpenReferenceData),
         ("NUTS", SA::OpenReferenceData),
         ("Kreisschlüssel", SA::OpenReferenceData),
+        ("ticked tables", SA::OpenFile),
+        ("before the assistant uses", SA::OpenSettings),
+        ("change the order", SA::OpenSettings),
+        ("copy hidden columns", SA::OpenSettings),
+        ("test connection", SA::OpenSettings),
+        ("subfolders", SA::Libraries),
+        ("objects listed in a cloud folder", SA::OpenSettings),
+        ("one source", SA::OpenSettings),
+        ("keep a fetched table", SA::OpenSettings),
+        ("size limit for fetched tables", SA::OpenSettings),
+        ("folder for fetched tables", SA::OpenSettings),
+        ("keep fetched tables when DBMaster closes", SA::OpenSettings),
+        ("example values", SA::OpenSettings),
+        ("questions ask remembers", SA::OpenSettings),
+        ("hmac", SA::OpenSettings),
     ] {
         let rows = app.command_rows(query);
         let row = rows
@@ -489,8 +511,9 @@ fn a_feature_inside_a_dialog_is_listed_under_its_own_name() {
 /// A typo in `INSIDE` would list the raw key as a command name.
 #[test]
 fn every_inside_name_is_a_real_key() {
+    // A missing key comes back as itself; a real name may end in "...".
     for &(key, _) in INSIDE {
-        assert!(!t(key).contains('.'), "{key} does not resolve");
+        assert_ne!(t(key), key, "{key} does not resolve");
     }
 }
 
@@ -881,7 +904,61 @@ fn keyboard_select_blanks_returns_focus_and_leaves_other_tabs_unchanged() {
 fn frequency_result_table_is_discoverable() {
     let (app, _) = opened("");
     let rows = app.command_rows("frequency report as table");
-    assert!(rows.iter().any(|row| row.action == SA::ColumnValueFrequency));
+    assert!(
+        rows.iter()
+            .any(|row| row.action == SA::ColumnValueFrequency)
+    );
+}
+
+#[test]
+fn pivot_source_rows_are_findable_and_say_why_they_are_unavailable() {
+    let (app, _) = opened("");
+    let rows = app.command_rows("pivot source");
+    let row = rows
+        .iter()
+        .find(|row| row.action == SA::ShowPivotSource)
+        .expect("listed");
+    // An ordinary table is no pivot result: listed, but greyed with a reason.
+    assert!(row.why.is_some());
+    assert!(app.selected_pivot_source().is_err());
+}
+
+#[test]
+fn reduce_motion_is_findable_in_settings() {
+    let (app, _) = opened("");
+    assert!(
+        app.command_rows("reduce motion")
+            .iter()
+            .any(|row| row.action == SA::OpenSettings)
+    );
+}
+
+#[test]
+fn a_recipe_without_data_is_findable_in_the_recipe_panel() {
+    let (app, _) = opened("");
+    let label = t("recipe.save_shared");
+    for query in [label.as_str(), "without data"] {
+        assert!(
+            app.command_rows(query)
+                .iter()
+                .any(|row| row.action == SA::ToggleRecipePanel),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn rule_priority_is_findable_in_conditional_formatting() {
+    let (app, _) = opened("");
+    let label = t("dialog.cnf_priority");
+    for query in [label.as_str(), "rule priority"] {
+        assert!(
+            app.command_rows(query)
+                .iter()
+                .any(|row| row.action == SA::OpenConditionalFormat),
+            "{query}"
+        );
+    }
 }
 
 #[test]
@@ -927,4 +1004,1019 @@ fn fill_selection_command_opens_the_review_and_is_disabled_in_readonly() {
     assert!(app.command_search.is_none());
     assert!(app.value_fill.is_some());
     assert!(app.tabs[0].table.edits.is_empty());
+}
+
+#[test]
+fn exact_formula_names_open_the_matched_example_without_overwriting_the_draft() {
+    let (mut app, ctx) = opened("");
+    assert!(app.command_rows("").iter().all(|row| row.example.is_none()));
+    assert!(
+        app.command_rows("rm")
+            .iter()
+            .all(|row| row.example.is_none())
+    );
+    for (query, expected) in [
+        ("pmt", "PMT"),
+        ("=rmz", "PMT"),
+        ("bw", "PV"),
+        ("FV", "FV"),
+        ("zw", "FV"),
+        (" länge ", "LEN"),
+    ] {
+        let rows = app.command_rows(query);
+        let row = rows.first().expect("exact recipe is advertised");
+        assert_eq!(row.action, SA::OpenFormulaExamples);
+        assert_eq!(row.example, Some(expected));
+        assert!(row.why.is_some());
+    }
+    app.open_new_table_tab(2, 3);
+    app.tabs[app.active_tab].show_add_column_dialog = true;
+    app.tabs[app.active_tab].new_col_formula = "=7".into();
+    app.readonly_mode = true;
+    assert!(app.command_rows("=rmz")[0].why.is_some());
+    app.readonly_mode = false;
+    assert!(app.command_rows("=rmz")[0].why.is_none());
+    settle(&mut app, &ctx);
+    step(&mut app, &ctx, vec![egui::Event::Text("=rmz".into())]);
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(app.command_search.is_none());
+    let tab = &app.tabs[app.active_tab];
+    assert_eq!(tab.new_col_formula, "=7");
+    assert!(tab.new_col_examples.is_some());
+    let mut frame = || {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut result = ctx.run_ui(input, |ui| {
+            super::super::dialogs::add_column::render_add_column_dialog(&mut app, ui.ctx())
+        });
+        result.textures_delta.clear();
+        result
+    };
+    // Both the Insert Column window and its nested modal need a sizing pass.
+    frame();
+    frame();
+    let result = frame();
+    let text: Vec<_> = result
+        .shapes
+        .iter()
+        .filter_map(|item| match &item.shape {
+            egui::Shape::Text(text) if item.clip_rect.intersects(text.visual_bounding_rect()) => {
+                Some(text.galley.text())
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(text.contains(&"PMT / RMZ"), "{text:?}");
+    assert!(!text.contains(&"PV / BW"), "{text:?}");
+    let tab = &app.tabs[app.active_tab];
+    let search = egui::Id::new(("dbviewy_formula_examples", tab.id)).with("query");
+    assert!(ctx.memory(|memory| memory.has_focus(search)));
+    assert_eq!(tab.new_col_formula, "=7");
+    assert_eq!(tab.table.col_count(), 2);
+    assert!(tab.table.edits.is_empty());
+    assert!(tab.table.undo_stack.is_empty());
+}
+
+#[test]
+fn keyboard_colour_filter_uses_the_selected_sample_and_preserves_the_value_filter() {
+    use octa::data::{CellValue as Cell, ColumnInfo, MarkColor, MarkKey};
+    let (mut app, ctx) = opened("");
+    app.command_search = None;
+    app.readonly_mode = true;
+    let tab = &mut app.tabs[0];
+    tab.table.columns = ["Status", "Team"]
+        .map(|name| ColumnInfo {
+            name: name.into(),
+            data_type: "Utf8".into(),
+        })
+        .into();
+    tab.table.rows = [("Overdue", "A"), ("Overdue", "B"), ("Paid", "A")]
+        .map(|(status, team)| vec![Cell::String(status.into()), Cell::String(team.into())])
+        .into();
+    tab.table.set_mark(MarkKey::Row(0), MarkColor::Red);
+    tab.table.set_mark(MarkKey::Row(1), MarkColor::Red);
+    tab.table.set_mark(MarkKey::Cell(2, 1), MarkColor::Red);
+    tab.column_filters.insert(1, ["A".into()].into());
+    tab.table_state.selected_cell = Some((0, 0));
+    let original = tab.table.rows.clone();
+    let marks = tab.table.marks.clone();
+    app.recompute_filter();
+    assert_eq!(app.tabs[0].filtered_rows, [0, 2]);
+
+    ctx.memory_mut(|m| m.request_focus(other_field()));
+    app.open_command_search(&ctx);
+    let label = t("facet.by_colour");
+    app.command_search.as_mut().unwrap().query = label.clone();
+    settle(&mut app, &ctx);
+    let rows = app.command_rows(&label);
+    assert_eq!(rows[0].action, SA::FilterByCellColour);
+    assert!(rows[0].why.is_none());
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(ctx.memory(|m| m.has_focus(other_field())));
+    app.recompute_filter();
+    let tab = &app.tabs[0];
+    assert_eq!(tab.colour_filters.get(&0), Some(&MarkColor::Red));
+    assert_eq!(tab.column_filters.get(&1), Some(&["A".into()].into()));
+    assert_eq!(tab.filtered_rows, [0]);
+    assert_eq!(tab.table.rows, original);
+    assert_eq!(tab.table.marks, marks);
+    app.filter_to_selected_cell_colour();
+    assert!(!app.tabs[0].filter_dirty);
+}
+
+#[test]
+fn named_views_are_findable_and_explain_when_they_are_unavailable() {
+    let (mut app, _) = opened("named views");
+    let row = |app: &OctaApp| {
+        app.command_rows("named views")
+            .into_iter()
+            .find(|item| item.action == SA::OpenNamedViews)
+            .expect("named views in Find a command")
+    };
+    assert_eq!(row(&app).why, Some(t("greyed.need_table")));
+    app.open_new_table_tab(2, 2);
+    assert_eq!(row(&app).why, Some(t("greyed.named_views_local_only")));
+    app.tabs[app.active_tab].table.source_path = Some("cases.csv".into());
+    assert!(row(&app).why.is_none());
+    assert!(SA::OpenNamedViews.default_combo().key.is_none());
+}
+
+fn lead_app() -> (OctaApp, egui::Context) {
+    use octa::data::{CellValue, ColumnInfo, DataTable};
+    let (mut app, ctx) = opened("lead contacts");
+    app.command_search = None;
+    ctx.enable_accesskit();
+    app.settings.show_row_numbers = false;
+    app.readonly_mode = true;
+    let tab = &mut app.tabs[0];
+    let mut table = DataTable::empty();
+    table.columns = ["company", "website", "notes"]
+        .map(|name| ColumnInfo {
+            name: name.into(),
+            data_type: "Utf8".into(),
+        })
+        .to_vec();
+    table.rows = [
+        ["wrong", "https://wrong.example.org", ""],
+        ["wanted", "HTTPS://right.example.org", "ignored@example.org"],
+    ]
+    .map(|row| row.map(|value| CellValue::String(value.into())).to_vec())
+    .to_vec();
+    tab.table = table;
+    tab.filtered_rows = vec![1];
+    tab.table_state.selected_cell = Some((1, 0));
+    (app, ctx)
+}
+
+fn lead_frame(
+    app: &mut OctaApp,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(900.0, 650.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let mut text = String::new();
+    let mut output = ctx.run_ui(input, |ui| {
+        octa::ui::shortcuts::begin_frame();
+        app.handle_shortcuts(ui.ctx());
+        ui.add(egui::TextEdit::singleline(&mut text).id(other_field()));
+        app.render_row_links(ui.ctx());
+        app.render_command_search(ui.ctx());
+    });
+    output.textures_delta.clear();
+    output
+}
+
+fn urls(output: &egui::FullOutput) -> Vec<&str> {
+    output
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|cmd| match cmd {
+            egui::OutputCommand::OpenUrl(url) => Some(url.url.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn lead_picker_from_palette(app: &mut OctaApp, ctx: &egui::Context) -> egui::FullOutput {
+    ctx.memory_mut(|m| m.request_focus(other_field()));
+    app.open_command_search(ctx);
+    app.command_search.as_mut().unwrap().query = "lead contacts".into();
+    for _ in 0..3 {
+        assert!(urls(&lead_frame(app, ctx, vec![])).is_empty());
+    }
+    let found = app.command_rows("lead contacts");
+    assert_eq!(found[0].action, SA::OpenRowLinks);
+    assert!(found[0].why.is_none());
+    assert!(urls(&lead_frame(app, ctx, key(egui::Key::Enter))).is_empty());
+    assert!(app.command_search.is_none());
+    let out = lead_frame(app, ctx, vec![]);
+    assert!(crate::app::lead_row_links::picker_open(ctx));
+    assert!(urls(&out).is_empty());
+    out
+}
+
+#[test]
+fn lead_contacts_command_chooses_filtered_row_without_numbers_via_tab_and_enter() {
+    let (mut app, ctx) = lead_app();
+    let opened = lead_picker_from_palette(&mut app, &ctx);
+    let nodes = &opened
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes;
+    assert!(
+        nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("HTTPS://right.example.org"))
+    );
+    assert!(!nodes.iter().any(|(_, node)| {
+        ["https://wrong.example.org", "ignored@example.org"]
+            .contains(&node.label().unwrap_or_default())
+    }));
+    assert!(urls(&lead_frame(&mut app, &ctx, key(egui::Key::Tab))).is_empty());
+    let out = lead_frame(&mut app, &ctx, key(egui::Key::Enter));
+    assert_eq!(urls(&out), ["HTTPS://right.example.org"]);
+    assert!(!crate::app::lead_row_links::picker_open(&ctx));
+    assert!(ctx.memory(|m| m.has_focus(other_field())));
+    assert!(app.tabs[0].table.edits.is_empty());
+}
+
+#[test]
+fn lead_contacts_command_rejects_ambiguous_or_stale_rows_and_restores_focus() {
+    let (mut app, ctx) = lead_app();
+    app.tabs[0].table_state.selected_rows = [0, 1].into_iter().collect();
+    assert_eq!(
+        app.command_unavailable(SA::OpenRowLinks),
+        Some(t("row_links.select_one"))
+    );
+    app.tabs[0].table_state.selected_rows.clear();
+    lead_picker_from_palette(&mut app, &ctx);
+    assert!(urls(&lead_frame(&mut app, &ctx, key(egui::Key::Escape))).is_empty());
+    assert!(!crate::app::lead_row_links::picker_open(&ctx));
+    assert!(ctx.memory(|m| m.has_focus(other_field())));
+
+    app.open_row_links(&ctx);
+    assert!(urls(&lead_frame(&mut app, &ctx, vec![])).is_empty());
+    assert!(urls(&lead_frame(&mut app, &ctx, key(egui::Key::Tab))).is_empty());
+    app.tabs[0].table.row_offset = 200;
+    let out = lead_frame(&mut app, &ctx, key(egui::Key::Enter));
+    assert!(urls(&out).is_empty());
+    assert!(!crate::app::lead_row_links::picker_open(&ctx));
+}
+
+/// The cell menu's File entries (2026-11-26), found by what they do.
+#[test]
+fn the_cell_file_entries_are_found_by_name() {
+    let (app, _) = opened("");
+    for (query, action) in [
+        ("open file", SA::OpenCellFile),
+        ("file manager", SA::RevealCellFile),
+        ("file in new tab", SA::OpenCellFileInTab),
+        ("file path", SA::CopyCellFilePath),
+    ] {
+        assert!(
+            app.command_rows(query).iter().any(|r| r.action == action),
+            "{query} finds nothing"
+        );
+    }
+}
+
+/// Libraries (2026-11-27), found by its name and by what it is for.
+#[test]
+fn libraries_are_found_by_name() {
+    let (app, _) = opened("");
+    for query in ["libraries", "library"] {
+        assert!(
+            app.command_rows(query)
+                .iter()
+                .any(|r| r.action == SA::Libraries),
+            "{query} finds nothing"
+        );
+    }
+}
+
+/// The SQL panel's Libraries button (2026-11-27) is found by its name.
+#[test]
+fn the_libraries_button_is_found_by_name() {
+    let (app, _) = opened("");
+    assert!(
+        app.command_rows("libraries")
+            .iter()
+            .any(|r| r.action == SA::ToggleSqlLibraries),
+        "libraries finds nothing"
+    );
+}
+
+#[test]
+fn relationship_refresh_is_searchable_but_explains_when_there_is_no_recipe() {
+    let (mut app, _ctx) = opened("check relationship changes");
+    app.open_new_table_tab(2, 3);
+    let row = app
+        .command_rows("check relationship changes")
+        .into_iter()
+        .find(|row| row.action == SA::OpenRelatedRefresh)
+        .expect("related refresh must appear in Find a command");
+    assert_eq!(row.why, Some(t("related_refresh.need_recipe")));
+    assert!(!app.tabs[app.active_tab].show_add_column_dialog);
+}
+
+#[test]
+fn verified_lead_contact_is_findable_without_opening_a_mail_app() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 3);
+    let name = t("lead_contact.title");
+    assert!(
+        app.command_rows(&name)
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch && row.why.is_none())
+    );
+}
+
+#[test]
+fn more_lead_name_suggestions_are_findable_in_the_batch_panel() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 3);
+    let name = t("lead_batch.more_names");
+    assert!(
+        app.command_rows(&name)
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch && row.why.is_none())
+    );
+}
+
+#[test]
+fn lead_batch_status_filter_is_findable_in_the_batch_panel() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 3);
+    let name = t("lead_batch.status_filter");
+    assert!(
+        app.command_rows(&name)
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch && row.why.is_none())
+    );
+}
+
+#[test]
+fn lead_table_coverage_is_findable_in_the_lead_batch_panel() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 3);
+    assert!(
+        app.command_rows("search coverage")
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch && row.why.is_none())
+    );
+}
+
+#[test]
+fn parquet_original_rows_are_findable_in_the_lead_batch_panel() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 3);
+    app.readonly_mode = true;
+    let hint = t("lead_parquet.title");
+    assert!(
+        app.command_rows(&hint)
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch && row.why.is_none())
+    );
+}
+
+#[test]
+fn sqlite_original_rows_are_findable_in_the_lead_batch_panel() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 3);
+    app.readonly_mode = true;
+    let hint = t("lead_original.sqlite_title");
+    assert!(
+        app.command_rows(&hint)
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch && row.why.is_none())
+    );
+    assert!(
+        app.command_rows("sqlite original row")
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch)
+    );
+    assert!(app.tabs[app.active_tab].table.edits.is_empty());
+}
+
+#[test]
+fn lead_catalogue_scope_command_opens_the_editor_without_creating_a_table() {
+    let query = t("lead_catalogue.use_scope");
+    let (mut app, ctx) = opened(&query);
+    assert!(app.command_rows(&query).iter().any(|row|
+        row.hint_of == "lead_catalogue.use_scope" && row.why.is_none()));
+    settle(&mut app, &ctx);
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(app.multi_search.visible);
+    assert_eq!(app.tabs[app.active_tab].table.col_count(), 0);
+}
+
+#[test]
+fn result_source_command_opens_lead_panel_without_starting_search() {
+    let query = t("lead_result_source.title");
+    let (mut app, ctx) = opened(&query);
+    assert!(app.command_rows(&query).iter().any(|row|
+        row.hint_of == "lead_result_source.title" && row.why.is_none()));
+    settle(&mut app, &ctx);
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(app.multi_search.visible);
+    assert_eq!(app.tabs[app.active_tab].table.col_count(), 0);
+    app.multi_search.running.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(app.command_rows(&query).iter().any(|row|
+        row.hint_of == "lead_result_source.title" && row.why.is_some()));
+    app.open_lead_result_sources(&ctx);
+    assert!(app.multi_search.running.load(std::sync::atomic::Ordering::Relaxed));
+    app.multi_search.running.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[test]
+fn lead_email_domain_command_opens_search_without_creating_a_tab() {
+    let query = t("lead_email_domain.title");
+    let (mut app, ctx) = opened(&query);
+    assert!(app.command_rows(&query).iter().any(|row|
+        row.hint_of == "lead_email_domain.title" && row.why.is_none()));
+    settle(&mut app, &ctx);
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(app.multi_search.visible);
+    assert_eq!(app.tabs[app.active_tab].table.col_count(), 0);
+}
+
+#[test]
+fn lead_lookup_command_is_available_on_start_but_never_cancels_a_directory_scan() {
+    use std::sync::atomic::Ordering;
+    let query = t("start.lead_lookup");
+    let (mut app, ctx) = opened(&query);
+    let lookup = |app: &OctaApp| {
+        app.command_rows(&query).into_iter()
+            .find(|row| row.hint_of == "start.lead_lookup")
+            .expect("Lead lookup should be findable")
+    };
+    assert!(lookup(&app).why.is_none());
+    assert!(lookup(&app).keys.is_empty());
+    app.multi_search.running.store(true, Ordering::Relaxed);
+    assert!(lookup(&app).why.is_some());
+    app.open_lead_search(&ctx);
+    assert!(!app.multi_search.visible);
+    assert!(app.multi_search.running.load(Ordering::Relaxed));
+    app.multi_search.running.store(false, Ordering::Relaxed);
+    settle(&mut app, &ctx);
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(app.multi_search.visible);
+    assert!(app.multi_search.focus_query);
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.tabs[0].table.col_count(), 0);
+    assert!(app.pending_open_queue.is_empty());
+
+    app.open_lead_batch(&ctx);
+    app.open_lead_search(&ctx);
+    assert!(app.multi_search.visible);
+    assert!(!app.multi_search.focus_query, "keep the existing batch form");
+    assert!(app.pending_open_queue.is_empty());
+}
+
+#[test]
+fn lead_batch_search_command_is_findable_without_enabling_editing() {
+    let (mut app, ctx) = opened("lead batch search");
+    let row = |app: &OctaApp| {
+        app.command_rows("lead batch search")
+            .into_iter()
+            .find(|row| row.action == SA::OpenLeadBatch)
+            .expect("batch lead search must be findable")
+    };
+    assert!(row(&app).why.is_none());
+    assert!(app.command_rows(&t("lead_delimited.add_sources")).iter().any(|row| {
+        row.action == SA::OpenLeadBatch && row.why.is_none()
+    }));
+    assert_eq!(app.tabs[app.active_tab].table.col_count(), 0);
+    app.readonly_mode = true;
+    assert!(row(&app).why.is_none());
+    settle(&mut app, &ctx);
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(app.multi_search.visible);
+    assert!(app.readonly_mode);
+    assert!(app.tabs[app.active_tab].table.edits.is_empty());
+    assert_eq!(app.tabs[app.active_tab].table.col_count(), 0);
+}
+
+#[test]
+fn lead_review_export_command_opens_search_without_creating_a_tab() {
+    let (mut app, ctx) = opened("lead review export");
+    let row = |app: &OctaApp| {
+        app.command_rows("lead review export")
+            .into_iter()
+            .find(|row| row.action == SA::OpenLeadReview)
+            .expect("review export must be discoverable")
+    };
+    assert!(row(&app).why.is_some());
+    app.open_new_table_tab(2, 3);
+    let tabs_before = app.tabs.len();
+    assert!(row(&app).why.is_none());
+    settle(&mut app, &ctx);
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(app.multi_search.visible);
+    assert_eq!(app.tabs.len(), tabs_before);
+    assert!(app.tabs[app.active_tab].table.source_path.is_none());
+}
+
+#[test]
+fn lead_candidate_comparison_command_opens_the_lead_search() {
+    let (mut app, ctx) = opened("compare lead candidates");
+    let row = |app: &OctaApp| {
+        app.command_rows(&t("lead_compare.title"))
+            .into_iter()
+            .find(|row| row.action == SA::OpenLeadCompare)
+            .expect("candidate comparison must be discoverable")
+    };
+    assert!(row(&app).why.is_none());
+    let before = app.tabs.len();
+    settle(&mut app, &ctx);
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    settle(&mut app, &ctx);
+    assert!(app.multi_search.visible);
+    assert_eq!(app.tabs.len(), before);
+}
+
+#[test]
+fn saved_lead_decisions_are_discoverable_without_a_source_open() {
+    let (app, _) = opened("");
+    for key in ["lead_decisions.save", "lead_decisions.manage"] {
+        let rows = app.command_rows(&t(key));
+        assert!(rows.iter().any(|row| row.action == SA::OpenLeadCompare
+            && row.hint_of == key
+            && row.why.is_none()));
+    }
+}
+
+#[test]
+fn compound_keys_are_discoverable_in_the_relationship_map() {
+    let (app, _) = opened("");
+    let key = "relmap_composite.command";
+    assert!(
+        app.command_rows(&t(key))
+            .iter()
+            .any(|r| r.action == SA::OpenRelMap && r.hint_of == key)
+    );
+}
+
+#[test]
+fn verified_path_diagram_is_discoverable_in_the_relationship_map() {
+    let (app, _) = opened("");
+    let key = "relmap_verified.show";
+    assert!(
+        app.command_rows(&t(key))
+            .iter()
+            .any(|r| r.action == SA::OpenRelMap && r.hint_of == key)
+    );
+}
+
+#[test]
+fn unassigned_relationship_rows_are_discoverable_in_the_map() {
+    let (app, _) = opened("");
+    let key = "relmap_unassigned.inspect";
+    assert!(
+        app.command_rows(&t(key))
+            .iter()
+            .any(|r| r.action == SA::OpenRelMap && r.hint_of == key)
+    );
+}
+
+#[test]
+fn native_relationship_diagnosis_is_discoverable_in_the_map() {
+    let (app, _) = opened("");
+    let key = "relmap_native.title";
+    assert!(
+        app.command_rows(&t(key))
+            .iter()
+            .any(|r| r.action == SA::OpenRelMap && r.hint_of == key)
+    );
+}
+
+#[test]
+fn saved_native_relationships_are_discoverable_in_the_map() {
+    let (app, _) = opened("");
+    for key in ["relmap_binding.load", "relmap_binding.save"] {
+        assert!(
+            app.command_rows(&t(key))
+                .iter()
+                .any(|r| r.action == SA::OpenRelMap && r.hint_of == key)
+        );
+    }
+}
+
+#[test]
+fn native_key_uniqueness_is_discoverable_in_the_relationship_map() {
+    let (app, _) = opened("");
+    let key = "relmap_uniq.measure";
+    assert!(
+        app.command_rows(&t(key))
+            .iter()
+            .any(|r| r.action == SA::OpenRelMap && r.hint_of == key)
+    );
+}
+
+#[test]
+fn relationship_snapshot_comparison_is_discoverable_by_name() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 1);
+    let query = t("refint.compare");
+    let rows = app.command_rows(&query);
+    assert!(
+        rows.iter()
+            .any(|r| r.action == SA::OpenReferential && r.why.is_none())
+    );
+}
+
+#[test]
+fn formula_lineage_is_discoverable_by_name() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 1);
+    app.readonly_mode = true;
+    let query = t("related_refresh.lineage");
+    let rows = app.command_rows(&query);
+    assert!(rows.iter().any(|r| r.action == SA::OpenRelatedRefresh
+        && r.why.as_deref() == Some(t("related_refresh.need_recipe").as_str())));
+}
+
+#[test]
+fn follow_relationship_path_is_discoverable_by_name() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("relmap.trail"));
+    assert!(rows.iter().any(|r| r.action == SA::OpenRelMap));
+}
+
+#[test]
+fn relationship_path_compare_is_discoverable_by_name() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("relmap.trail_compare"));
+    assert!(rows.iter().any(|r| r.action == SA::OpenRelMap));
+}
+
+#[test]
+fn formula_row_scope_is_discoverable_and_respects_read_only() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 1);
+    let query = t("formula_scope.title");
+    let rows = app.command_rows(&query);
+    assert!(
+        rows.iter()
+            .any(|r| r.action == SA::OpenFormulaScope && r.why.is_none())
+    );
+    app.readonly_mode = true;
+    let rows = app.command_rows(&query);
+    assert!(
+        rows.iter()
+            .any(|r| r.action == SA::OpenFormulaScope && r.why.is_some())
+    );
+}
+
+#[test]
+fn decimal_threshold_command_opens_grouped_formula_draft() {
+    let query = t(DECIMAL_RELATIONSHIP);
+    let (mut app, ctx) = opened(&query);
+    app.open_new_table_tab(2, 1);
+    app.open_new_table_tab(2, 1);
+    let row = app
+        .command_rows(&query)
+        .into_iter()
+        .find(|row| row.hint_of == DECIMAL_RELATIONSHIP)
+        .expect("decimal formula command by name");
+    assert_eq!(row.place, t("dialog.add_column_title"));
+    assert!(row.why.is_none());
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    assert!(app.command_search.is_none());
+    assert!(app.tabs[app.active_tab].show_add_column_dialog);
+    assert_eq!(
+        app.grouped_relationship_unavailable(),
+        Some(t("related_group.finish_draft"))
+    );
+}
+
+#[test]
+fn date_threshold_command_opens_grouped_formula_draft() {
+    let query = t(DATE_RELATIONSHIP);
+    let (mut app, ctx) = opened(&query);
+    app.open_new_table_tab(2, 1);
+    app.open_new_table_tab(2, 1);
+    let row = app
+        .command_rows(&query)
+        .into_iter()
+        .find(|row| row.hint_of == DATE_RELATIONSHIP)
+        .expect("date formula command by name");
+    assert_eq!(row.place, t("dialog.add_column_title"));
+    assert!(row.why.is_none());
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    assert!(app.command_search.is_none());
+    assert!(app.tabs[app.active_tab].show_add_column_dialog);
+    assert_eq!(
+        app.grouped_relationship_unavailable(),
+        Some(t("related_group.finish_draft"))
+    );
+}
+#[test]
+fn clock_threshold_command_opens_grouped_formula_draft() {
+    let query = t(CLOCK_RELATIONSHIP);
+    let (mut app, ctx) = opened(&query);
+    app.open_new_table_tab(2, 1);
+    app.open_new_table_tab(2, 1);
+    let row = app
+        .command_rows(&query)
+        .into_iter()
+        .find(|row| row.hint_of == CLOCK_RELATIONSHIP)
+        .expect("clock formula command by name");
+    assert_eq!(row.place, t("dialog.add_column_title"));
+    assert!(row.why.is_none());
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    assert!(app.command_search.is_none());
+    assert!(app.tabs[app.active_tab].show_add_column_dialog);
+    assert_eq!(
+        app.grouped_relationship_unavailable(),
+        Some(t("related_group.finish_draft"))
+    );
+}
+#[test]
+fn timestamp_threshold_command_opens_grouped_formula_draft() {
+    let query = t(TIMESTAMP_RELATIONSHIP);
+    let (mut app, ctx) = opened(&query);
+    app.open_new_table_tab(2, 1);
+    app.open_new_table_tab(2, 1);
+    let row = app
+        .command_rows(&query)
+        .into_iter()
+        .find(|row| row.hint_of == TIMESTAMP_RELATIONSHIP)
+        .expect("timestamp formula command by name");
+    assert_eq!(row.place, t("dialog.add_column_title"));
+    assert!(row.why.is_none());
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    assert!(app.command_search.is_none());
+    assert!(app.tabs[app.active_tab].show_add_column_dialog);
+    assert_eq!(
+        app.grouped_relationship_unavailable(),
+        Some(t("related_group.finish_draft"))
+    );
+}
+
+#[test]
+fn grouped_relationship_command_opens_the_ready_draft_by_keyboard_without_editing() {
+    use egui::accesskit::Role;
+    let query = t(GROUPED_RELATIONSHIP);
+    let (mut app, ctx) = opened(&query);
+    let reason = |app: &OctaApp| {
+        let row = app
+            .command_rows(&query)
+            .into_iter()
+            .find(|row| row.hint_of == GROUPED_RELATIONSHIP)
+            .expect("grouped relationship command by name");
+        assert_eq!(row.place, t("dialog.add_column_title"));
+        assert!(row.keys.is_empty());
+        row.why
+    };
+    assert_eq!(reason(&app), Some(t("related_group.need_tables")));
+
+    app.open_new_table_tab(2, 1);
+    let reference = app.active_tab;
+    app.tabs[reference].custom_tab_label = Some("Reference fixture".into());
+    app.open_new_table_tab(2, 1);
+    let target = app.active_tab;
+    assert_ne!(target, reference);
+    assert_eq!(reason(&app), None);
+    app.tabs[reference].table.row_offset = 7;
+    assert_eq!(reason(&app), Some(t("related_group.need_tables")));
+    app.tabs[reference].table.row_offset = 0;
+    app.readonly_mode = true;
+    assert_eq!(reason(&app), Some(t("context_menu.header_row_readonly")));
+    app.readonly_mode = false;
+
+    let widths: Vec<_> = app.tabs.iter().map(|tab| tab.table.col_count()).collect();
+    ctx.enable_accesskit();
+    assert_eq!(ctx.memory(|m| m.focused()), Some(field_id()));
+    step(&mut app, &ctx, key(egui::Key::Enter));
+    assert!(app.command_search.is_none());
+    assert_eq!(app.active_tab, target);
+    assert!(app.tabs[target].show_add_column_dialog);
+    assert!(!app.tabs[reference].show_add_column_dialog);
+    assert!(app.tabs[target].new_col_name.is_empty());
+
+    let draw = |app: &mut OctaApp, events: Vec<egui::Event>| {
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 1000.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| super::super::dialogs::add_column::render_add_column_dialog(app, ui.ctx()),
+        )
+    };
+    draw(&mut app, vec![]).textures_delta.clear();
+    let mut frame = draw(&mut app, vec![]);
+    let name = egui::Id::new("octa_add_column_dialog").with(("name", app.tabs[target].id));
+    assert_eq!(ctx.memory(|m| m.focused()), Some(name));
+    frame.textures_delta.clear();
+    let nodes = &frame
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .unwrap()
+        .nodes;
+    assert!(nodes.iter().any(|(_, node)| {
+        node.role() == Role::CheckBox
+            && node
+                .label()
+                .is_some_and(|s| ["AND/OR groups", "UND-/ODER-Gruppen"].contains(&s))
+            && node.toggled() == Some(egui::accesskit::Toggled::True)
+    }));
+    assert_eq!(reason(&app), Some(t("related_group.finish_draft")));
+    draw(
+        &mut app,
+        vec![egui::Event::Text("Preserve the draft".into())],
+    )
+    .textures_delta
+    .clear();
+    app.open_grouped_relationship(&ctx);
+    assert_eq!(app.tabs[target].new_col_name, "Preserve the draft");
+    assert_eq!(
+        app.tabs
+            .iter()
+            .map(|tab| tab.table.col_count())
+            .collect::<Vec<_>>(),
+        widths
+    );
+}
+
+#[test]
+fn full_table_formula_distinct_count_is_findable_by_name() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("summary_stat.unique_count"));
+    assert!(rows.iter().any(|row| row.action == SA::OpenFullTableFormula
+        && row.why.as_deref() == Some(t("duckdb_formula.need_source").as_str())));
+}
+
+#[test]
+fn full_table_formula_is_findable_with_a_reason_when_no_local_source_is_open() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("duckdb_formula.title"));
+    let row = rows
+        .iter()
+        .find(|r| r.action == SA::OpenFullTableFormula)
+        .expect("find full-table formula");
+    assert_eq!(
+        row.why.as_deref(),
+        Some(t("duckdb_formula.need_source").as_str())
+    );
+}
+
+#[test]
+fn temporal_relationship_is_discoverable_with_a_reason_when_inputs_are_missing() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("temporal_rel.title"));
+    let item = rows
+        .iter()
+        .find(|item| item.action == SA::OpenTemporalRelationship)
+        .expect("find time-valid relationship by name");
+    assert_eq!(
+        item.why.as_deref(),
+        Some(t("temporal_rel.need_tabs").as_str())
+    );
+}
+
+#[test]
+fn merge_priority_can_be_found_by_name() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("merge_priority.title"));
+    assert!(rows.iter().any(|row| row.action == SA::OpenMergePriority));
+}
+
+#[test]
+fn formula_dependencies_command_is_findable_with_a_reason_if_no_recipe_exists() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("formula_deps.title"));
+    let row = rows
+        .iter()
+        .find(|r| r.action == SA::OpenFormulaDependencies)
+        .expect("find graph command");
+    assert_eq!(
+        row.why.as_deref(),
+        Some(t("formula_deps.need_recipe").as_str())
+    );
+}
+
+#[test]
+fn formula_versions_command_is_findable_with_a_reason_if_no_recipe_exists() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("formula_versions.title"));
+    let row = rows
+        .iter()
+        .find(|r| r.action == SA::OpenFormulaVersions)
+        .expect("find versions command");
+    assert_eq!(
+        row.why.as_deref(),
+        Some(t("formula_versions.need_recipe").as_str())
+    );
+}
+
+#[test]
+fn table_picker_filter_command_is_findable() {
+    let (app, _) = opened("");
+    let key = "table_picker.filter";
+    assert!(
+        app.command_rows(&t(key))
+            .iter()
+            .any(|row| row.action == SA::OpenFile && row.hint_of == key)
+    );
+}
+
+#[test]
+fn model_package_command_is_findable() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("model_package.title"));
+    assert!(rows.iter().any(|row| row.action == SA::OpenModelPackage));
+}
+
+#[test]
+fn named_parameter_templates_are_findable_in_the_model_export() {
+    let (app, _) = opened("");
+    let key = "model_names.enable";
+    assert!(
+        app.command_rows(&t(key))
+            .iter()
+            .any(|r| r.action == SA::OpenModelPackage && r.hint_of == key)
+    );
+}
+
+#[test]
+fn model_import_command_is_findable() {
+    let (app, _) = opened("");
+    let rows = app.command_rows(&t("model_import.title"));
+    assert!(rows.iter().any(|row| row.action == SA::OpenModelImport));
+}
+
+#[test]
+fn native_folder_command_is_available_without_the_directory_sidebar() {
+    let (mut app, _) = opened("");
+    let name = t("start.open_folder_external");
+    let why = |app: &OctaApp| {
+        app.command_rows(&name)
+            .into_iter()
+            .find(|row| row.action == SA::OpenDirectoryInManager)
+            .expect("the native folder command must be discoverable")
+            .why
+    };
+    assert_eq!(why(&app), None);
+    let dir = tempfile::tempdir().unwrap();
+    app.directory_tree = Some(octa::ui::directory_tree::DirectoryTreeState::new(
+        dir.path().to_path_buf(),
+    ));
+    assert_eq!(why(&app), None);
+}
+
+#[test]
+#[cfg(unix)]
+fn delimited_original_rows_are_findable_in_the_lead_batch_panel() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 3);
+    app.readonly_mode = true;
+    let hint = t("lead_delimited.title");
+    assert!(
+        app.command_rows(&hint)
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch && row.why.is_none())
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn xlsx_original_rows_are_findable_in_the_lead_batch_panel() {
+    let (mut app, _) = opened("");
+    app.open_new_table_tab(2, 3);
+    app.readonly_mode = true;
+    let hint = t("lead_xlsx_original.title");
+    assert!(
+        app.command_rows(&hint)
+            .iter()
+            .any(|row| row.action == SA::OpenLeadBatch && row.why.is_none())
+    );
 }

@@ -166,3 +166,31 @@ fn invalidate_and_clear_drop_entries() {
         .unwrap();
     assert_eq!(connects.load(Ordering::SeqCst), 3);
 }
+
+#[test]
+fn relationship_source_tag_binds_to_the_actual_connector_not_the_settings_id() {
+    let (cache, connects) = fake_cache(0);
+    let first = test_conn();
+    let access = |conn| {
+        cache
+            .with_tagged(conn, None, None, |c| c.query("x"))
+            .unwrap()
+            .1
+    };
+    let a = access(&first);
+    assert_eq!(cache.current_tag(&first), Some(a));
+    assert_eq!(access(&first), a);
+    let mut second = first.clone();
+    second.host = "new-endpoint".into();
+    second.database = "other-database".into();
+    assert_eq!(second.id, first.id);
+    assert_eq!(cache.current_tag(&second), None);
+    let b = access(&second);
+    assert_ne!(a, b);
+    assert_eq!(cache.current_tag(&first), None);
+    assert_eq!(cache.current_tag(&second), Some(b));
+    cache.clear();
+    assert_eq!(cache.current_tag(&second), None);
+    assert_ne!(access(&second), b);
+    assert_eq!(connects.load(Ordering::SeqCst), 3);
+}

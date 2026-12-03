@@ -79,7 +79,10 @@ included. Nothing reaches the server until you save.
 **Ctrl+S** (Save) diffs your edits against the loaded baseline and
 shows a confirmation dialog listing exactly what would change on the
 server: how many updates, inserts, and deletes, plus any added columns,
-and the target `schema.table @ connection`. Confirm and Octa applies
+and the target `schema.table @ connection`. Below the counts it names the
+columns rows are matched by and lists the first eight changes, for example
+`~ id=2: name: b -> B` for an edit, `+ id=4, name=d` for a new row and
+`- id=3` for a deleted one, then how many more there are. Confirm and Octa applies
 the whole diff in **one transaction**, keyed by the primary key
 (`ALTER TABLE ADD` for new columns, `DELETE` / full-row `UPDATE` /
 `INSERT` per row). If anything fails the transaction rolls back and
@@ -144,7 +147,7 @@ same transaction, and compares three versions of each: the row as it was when
 you opened the table, as it is on the server now, and as it is in your tab.
 For a multi-column key, each value is matched separately, even when a text
 value contains a control character. If a reread returns an incomplete,
-unexpected or repeated key, DBviewy stops instead of guessing which row
+unexpected or repeated key, DBMaster stops instead of guessing which row
 to write. Reload the table before retrying.
 
 - Their change and yours in **different cells** of one row are both kept.
@@ -267,7 +270,7 @@ table's schema.
 
 The [SQL panel](sql.md) has a **Run on** picker, on every tab. A
 database tab starts on its own connection; any other tab can pick any
-saved connection to query that server directly, no attach needed:
+saved connection to query that server directly, no library needed:
 
 - **A connection name** (default on a database tab): the query runs on the server, in
   the engine's native SQL dialect, on a background thread. A Cancel
@@ -287,32 +290,30 @@ reached. The CLI lifts it with `--rows N|all`, agents with
 
 ## Joining server tables with local files
 
-The SQL workspace's **Attach connection** menu attaches a saved
-database read-only, so its tables join against local files:
+Make the connection, or the part of it you need, a
+[library](libraries.md): **Add as library...** on a connection, catalog,
+schema or table in the Databases sidebar, or **Settings > Libraries**.
+With the SQL panel's **Libraries** button on, every editor knows it by the
+name you gave it, read-only, and a query joins it with local files, other
+libraries and your tabs:
 
-- PostgreSQL, MySQL/MariaDB and Redshift attach natively through
-  DuckDB's `postgres` / `mysql` extensions (installed over the network
-  on first use); address tables as `alias.schema.table`. The alias is
-  the connection name lowercased with spaces and punctuation as `_`
-  ("Post-Test" becomes `post_test`); you never have to guess it - the
-  **Attached connections** box next to the Inspector lists each alias
-  with a one-click example query, and clicking any attached table in
-  the workspace tree offers Copy / Insert / Run for its qualified name.
+- PostgreSQL, MySQL/MariaDB and Redshift are read **live** through
+  DuckDB's `postgres` / `mysql` add-ons (installed over the network on
+  first use); nothing is copied.
 - The other engines (SQL Server, Oracle, Snowflake, Databricks,
-  BigQuery, ClickHouse, Exasol) have no native DuckDB extension, so their tables
-  are **imported** as plain workspace tables named after themselves
-  (`orders`), which you can rename by double-clicking the name.
-  Their menu entry therefore opens into the server's tree: pick a
-  single table, a schema, or **Attach everything here** for the level
-  you are on. The import is **row-capped** at the initial-load limit
-  and a level with very many tables is refused - drill in one further,
-  or query it with **Run on** instead.
+  BigQuery, ClickHouse, Exasol, Trino, Athena) have no DuckDB add-on, so
+  a table is **fetched** the first time a query names it, with only the
+  columns the query uses and the conditions it puts on that table, and
+  reused while the server says it has not changed. A fetch holds at most
+  the initial-load row limit unless the library fetches all rows.
 
-You do not even need a table open: the SQL panel opens on an empty tab
-too (Analyse > SQL), attach your connections and query the servers
-directly - cross-server JOINs and UNIONs included. Without a table
-there is simply no `data` in the workspace. Every result shows a row
-counter directly above the grid.
+A library connects when a query that uses it runs, or when you open it
+in the workspace list to see its tables, never before; library names work
+while the SQL panel's **Libraries** button is on (it sets **Run on** to
+**Local DuckDB**). You do not even need a table open: the SQL panel opens on an empty tab too
+(Analyse > SQL), and a query can join several servers' libraries
+directly. Without a table there is simply no `data` in the workspace.
+Every result shows a row counter directly above the grid.
 
 The **Write result to DB...** dialog also lists your connections as
 targets, writing the current result rows into a server table. A result

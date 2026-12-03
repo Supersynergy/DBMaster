@@ -1,4 +1,4 @@
-//! Reaching outside Octa: the CLI, the MCP server, the assistant,
+//! Reaching outside DBMaster: the CLI, the MCP server, the assistant,
 //! databases, cloud storage, settings, updates and diagnostics.
 //!
 //! One of six topic files split out of `content.rs`, which held all 77 section
@@ -10,7 +10,7 @@
 
 pub const CLI_AND_MCP: &str = r#"# Command-line & MCP
 
-Octa is also a small command-line tool. Run with no flags to launch
+DBMaster is also a small command-line tool. Run with no flags to launch
 the GUI (optionally with file paths to open in tabs); run with one of
 the action flags to perform that action and exit:
 
@@ -40,7 +40,7 @@ the output is exactly the summary lines it always was.
 ## Shell completions
 
 `octa --completions SHELL` prints a completion script for bash, zsh,
-fish, powershell or elvish to stdout. It is generated from Octa's own
+fish, powershell or elvish to stdout. It is generated from DBMaster's own
 argument list, so every flag is completed, including file arguments and
 the value lists behind flags like `--target`.
 
@@ -52,7 +52,7 @@ octa --completions fish | source      # fish
 Put the same line in your shell's rc file to keep it. On Linux,
 `install.sh` also writes the files into the bash, zsh and fish
 completion directories under the install prefix. The script is a
-snapshot of the flags, so regenerate it after upgrading Octa.
+snapshot of the flags, so regenerate it after upgrading DBMaster.
 
 ## MCP server
 
@@ -81,16 +81,20 @@ result-bearing tool exposes a `limit` parameter (pass `0` for
 unlimited) and surfaces `truncated` / `total_rows_available` /
 `cell_truncated` flags so MCP clients know when there's more.
 
-Add Octa as an MCP server to any compatible client (Claude Desktop,
+Add DBMaster as an MCP server to any compatible client (Claude Desktop,
 Claude Code, MCP Inspector) pointing the `command` at the `octa`
 binary with `--mcp` as the argument.
 
 In **Claude Code** this is a single command, where `--scope user`
-registers Octa for every project instead of just the current directory:
+registers DBMaster for every project instead of just the current directory:
 
 ```
 claude mcp add --scope user octa -- octa --mcp
 ```
+
+Add `--mcp-log FILE` to append one JSON line per tool call: time, tool,
+the file names it was pointed at, duration and outcome. Cell contents,
+queries and full paths are never written.
 
 Add `--mcp-read-only` alongside `--mcp` for a read-only server: the
 file-writing tools (`write_table`, `edit_table`, `convert`) are
@@ -110,8 +114,8 @@ claude mcp add --scope user octa -- octa --mcp --mcp-tools core
 
 ## Advertising fewer tools
 
-Octa exposes 81 tools, and their descriptions and schemas come
-to roughly 45,000 tokens. An MCP client reads that list once and then
+Octa exposes 82 tools, and their descriptions and schemas come
+to roughly 48,000 tokens. An MCP client reads that list once and then
 carries it in every request to its model, so a server you only use for
 reading files is still paying for `fuzzy_join` and `detect_pii` on
 every message.
@@ -144,14 +148,14 @@ There are three separate switches, for three different jobs:
   client reads the tool list once and carries it in every request to
   its model.
 - The Assistant's tool switches in Settings are a **preference** for
-  this machine, covering Octa's own assistant and nothing else.
+  this machine, covering DBMaster's own assistant and nothing else.
 
 Why flags rather than a setting for MCP: the server is started by its
 client, from that client's own config file, and two clients pointed at
-the same Octa often want different surfaces. A flag lives in exactly
+the same DBMaster often want different surfaces. A flag lives in exactly
 that config; a setting would apply to all of them at once.
 
-Why the assistant gets an extra trick: Octa builds its requests
+Why the assistant gets an extra trick: DBMaster builds its requests
 itself, so it can load a group mid-conversation. Over MCP the client
 owns the tool list, so a static filter is the only lever that works.
 
@@ -161,7 +165,7 @@ group it is in.
 
 pub const ASSISTANT: &str = r#"# Assistant
 
-A built-in chat assistant can drive Octa's tools over your open tabs.
+A built-in chat assistant can drive DBMaster's tools over your open tabs.
 Toggle the docked chat panel from **Analyse > Assistant**, the **View**
 menu, or **Ctrl+Shift+A**. It is GUI-only. **Maximise** in the panel
 header lets it fill the window in place of the table, **Restore** docks
@@ -170,7 +174,7 @@ it again.
 ## Data, "Just answer", Plan and Writing
 
 Four labels sit beside the profile dropdown in the panel header.
-**Data** is the normal mode: the assistant gets Octa's tools and can
+**Data** is the normal mode: the assistant gets DBMaster's tools and can
 read what you have open, run SQL and, with writes on, edit the live
 tab. **Just answer** sends no tools and none of your data, so the
 assistant simply answers a general question, and the request costs a
@@ -213,7 +217,7 @@ inspects the data and runs SQL, which is how it arrives at a plan.
 Plan mode needs the profile's **Allow writes** switch on, since
 planning means proposing edits; with it off the label is greyed out
 and says so. A plan belongs to the conversation that proposed it, so
-starting a new session or closing Octa drops it. If the table changes
+starting a new session or closing DBMaster drops it. If the table changes
 while the plan sits there, applying it is refused and you are offered
 a revision: its steps address rows by position, and those have moved.
 A step that sorts rows cannot be applied while cell edits are pending,
@@ -263,25 +267,29 @@ and the right-click **Copy** entry copies the raw Markdown source
 rather than the rendered text. Switch it off under **Settings > Chat /
 Assistant > Render Markdown in replies** to read the source.
 
+**Copy** at the top right of a code block copies that code and nothing
+else, exactly as the assistant wrote it. The same button stands on the
+code blocks of the Markdown preview, this Help and the book reader.
+
 ## Token count
 
 The panel header counts the tokens this session used, input and output,
 exactly as the provider reported them. Nothing there is estimated, and
-Octa puts no price on them: rates change, they differ per region and
-per contract, and a bill you can check beats a guess Octa prints.
+DBMaster puts no price on them: rates change, they differ per region and
+per contract, and a bill you can check beats a guess DBMaster prints.
 
-The input side is the big one, and it grows with every message. Octa
+The input side is the big one, and it grows with every message. DBMaster
 has to tell the assistant what tools it may call, and the whole
 conversation goes out again on each turn, tool results included,
 because the provider keeps no state between requests. One question
 that needs a tool is at least two requests. Start a new session when
 you change subject: that is the one lever that resets the count.
 
-The count covers everything Octa sends to a provider, not just the
+The count covers everything DBMaster sends to a provider, not just the
 chat panel: the **Ask** boxes in the search bar and in the SQL panel
 each fire their own request and land here too. With Ollama the counter
 also shows the speed of the answer in tokens per second: counted live
-by Octa while it streams, then Ollama's own exact figure once the turn
+by DBMaster while it streams, then Ollama's own exact figure once the turn
 ends. A rate that drops from tens to a handful means part of the model
 no longer fits the GPU. The rate starts with the first generated token;
 before that Ollama is reading the prompt and sends nothing, which on a
@@ -293,14 +301,14 @@ turn a server said nothing about cannot be counted.
 
 Two things keep it from being worse.
 
-**Tools are loaded when they are needed.** Describing all 85 tools
-costs about 45,000 tokens on every request, used or not. So the core
-group goes out in full, about 7,000 tokens: reading, schemas,
+**Tools are loaded when they are needed.** Describing all 86 tools
+costs about 49,000 tokens on every request, used or not. So the core
+group goes out in full, about 6,700 tokens: reading, schemas,
 counting, search, profiling and SQL, which is what most questions
 need. The rest are listed for the assistant by name only, grouped, and
 it loads a group when a job calls for one. You see it happen: an
 `enable_tools` step, then the tool it wanted. One extra round trip on
-the questions that need it, about 36,000 tokens saved on every request
+the questions that need it, about 41,500 tokens saved on every request
 that does not.
 
 **Prompt caching.** The unchanging part of a request, the tool
@@ -367,10 +375,12 @@ and the profile uses the value from **Global options**, which the empty
 field shows in grey. Tool rounds go up to 1,000, here as in Global options, and
 its row limit has an **Unlimited** checkbox of its own.
 
-Supported backends: Anthropic, OpenAI, Google Gemini, any
-OpenAI-compatible endpoint, SYC Free (OpenRouter), local **Ollama** (no API key needed), and a
+Supported backends: Anthropic, OpenAI, Google Gemini, xAI (Grok), Mistral,
+DeepSeek, OpenRouter, Groq, Moonshot AI (Kimi), Z.ai (GLM), any other
+OpenAI-compatible endpoint, local **Ollama** (no API key needed), and a
 subscription through the Claude, GitHub Copilot or Codex program (no API
-key either).
+key either). The vendors from xAI to Z.ai have their address filled in, so
+a key is all they take.
 
 What belongs in which field:
 
@@ -386,8 +396,9 @@ What belongs in which field:
   or nothing so the model decides.
 - **Pro mode** (OpenAI only): a tick for the slower, more thorough
   reasoning path. A model without it answers with an error.
-- **Base URL** (OpenAI-compatible and Ollama only): the address of the
-  endpoint.
+- **Base URL** (OpenAI-compatible, Ollama and the vendors from xAI to
+  Z.ai): the address of the endpoint. For a vendor, empty means its own
+  address, which the field shows in grey.
 - **Program** (subscription providers only): the path of the vendor's
   program, or nothing when it is on your PATH.
 - **Use its own API key**: a tick and a key when this profile should not
@@ -401,7 +412,7 @@ What belongs in which field:
   removes the cap.
 
 Choose **SYC Free (OpenRouter)** with model `openrouter/free` to use the
-SynergyCoder OpenRouter login in `~/.gg/auth.json`. Octa also accepts
+SynergyCoder OpenRouter login in `~/.gg/auth.json`. DBMaster also accepts
 `OPENROUTER_API_KEY`. The Assistant and search box's **Ask** action send
 their question and context to OpenRouter. Every request caps token, request
 and image prices at zero. Free endpoints can be busy.
@@ -437,7 +448,7 @@ at.
 When it does not work, in order of how often each is the real cause:
 
 - **Base URL is not the API root.** It almost always ends in `/v1`
-  (`https://openrouter.ai/api/v1`) and never in `/chat/completions`; Octa
+  (`https://openrouter.ai/api/v1`) and never in `/chat/completions`; DBMaster
   appends the path itself. A wrong root reads as a 404.
 - **The model name is the gateway's, not the vendor's.** OpenRouter says
   `deepseek/deepseek-v4-pro`; another host spells the same model
@@ -446,7 +457,7 @@ When it does not work, in order of how often each is the real cause:
 - **The key is the wrong provider's.** OpenAI-compatible has its own slot:
   pick it in the **API keys** dropdown, not OpenAI. Local gateways often
   accept any string.
-- **The gateway does not do tool calling.** Octa's assistant works by
+- **The gateway does not do tool calling.** DBMaster's assistant works by
   calling tools. Without function-calling support it connects and chats
   but never reads your data: the test passes and the assistant is still
   useless.
@@ -457,7 +468,7 @@ For a local server use the **Ollama** provider instead: it finds your
 installed models and can start the server.
 
 Ollama talks over its own native endpoint, not the OpenAI-compatible one,
-so that Octa can ask for a **32k context window** on every turn. Ollama
+so that DBMaster can ask for a **32k context window** on every turn. Ollama
 otherwise sizes the window from the machine's VRAM (4k on a modest box),
 which is smaller than the assistant's tool definitions: the conversation
 then does not fit, Ollama drops the oldest messages, and your question is
@@ -465,14 +476,14 @@ the first thing to go. Models with a built-in prompt renderer answer
 `500 no user query found in messages`; the rest answer a question they can
 no longer see. Nothing to configure. Ollama sends nothing until it has
 loaded the model and read the whole prompt, which can take minutes on a
-CPU, so Octa waits up to 30 minutes for an Ollama turn to start where a
+CPU, so DBMaster waits up to 30 minutes for an Ollama turn to start where a
 hosted API gets two; Cancel works the whole time.
 
 ## Thinking / reasoning
 
 The profile's **Thinking / reasoning** field is free text, handed to the
 provider as-is. **Type a word, not a number**: every current model takes
-an effort level, and the shape of what you type picks the knob Octa sends.
+an effort level, and the shape of what you type picks the knob DBMaster sends.
 
 - **OpenAI**: an effort word, `none` / `minimal` / `low` / `medium` /
   `high` / `xhigh` / `max`. Which levels a model takes is the model's own
@@ -495,7 +506,7 @@ what the selected provider takes.
 Leave it empty for no thinking (the default). It is free text rather than
 a fixed list because providers keep adding levels; a level a provider does
 not know comes back as that provider's error, and **Test connection** is
-the quickest way to find out. When Anthropic gets a token budget, Octa
+the quickest way to find out. When Anthropic gets a token budget, DBMaster
 also lifts the token cap above it and pins temperature to 1 if the profile
 sends one at all (an empty field still sends none), as the API demands. An
 effort word needs none of that.
@@ -505,12 +516,12 @@ effort word needs none of that.
 The dropdown lists models newest first. Claude models are grouped by
 family, largest first (Fable, Opus, Sonnet, Haiku), and inside a family
 the newest version comes first. Your list is reordered on
-load, so models a newer Octa release knows about move to the top instead of
+load, so models a newer DBMaster release knows about move to the top instead of
 being appended under the ones they replace.
 
-A name Octa does not ship sits above all of them, in the order you had it:
-the reason to type a model name yourself is that it is newer than Octa's
-list. Nothing you add is ever removed. A model Octa listed once and has since
+A name DBMaster does not ship sits above all of them, in the order you had it:
+the reason to type a model name yourself is that it is newer than DBMaster's
+list. Nothing you add is ever removed. A model DBMaster listed once and has since
 dropped, because its provider retired it, is taken out of your list.
 
 The list is a hand-editable `models.toml` beside your settings, and adding or
@@ -566,8 +577,8 @@ enter. **Test connection** starts the program once and shows its answer,
 or the program's own message when it is not installed, not signed in, or
 your plan does not cover it.
 
-The program cannot call Octa's tools itself. Octa tells it which tools
-exist, the model asks for one in its answer, and Octa runs it under the
+The program cannot call DBMaster's tools itself. DBMaster tells it which tools
+exist, the model asks for one in its answer, and DBMaster runs it under the
 same rules as for an API key: the same open tabs, the same **Allow
 writes** switch, the same Read-only mode. All four modes and both Ask
 boxes work. Each step that uses a tool starts the program again, so
@@ -579,14 +590,13 @@ PATH. **Model** lists the models the program itself reports (for Claude
 the family names `fable`, `opus`, `sonnet` and `haiku`) and can stay
 empty to use the one the program is set to.
 
-Octa never sees your sign-in. It starts your program in an empty
+DBMaster never sees your sign-in. It starts your program in an empty
 temporary folder, hands it the question and reads the answer. The Claude
 program is started with all of its own tools switched off and without
 your own Claude Code settings, hooks, plugins and MCP servers. The
 Copilot program is given no permission to run commands or read files.
-The Codex program is started read-only, so it cannot change anything on
-your computer, though it may read files while working. A reply from
-Claude arrives word by word and is counted by the token meter. A reply
+The Codex program is started with its shell, apps, browser and other
+tools of its own switched off, and read-only on top. A reply from Claude arrives word by word and is counted by the token meter. A reply
 from Codex arrives in one piece when it is finished, and for Copilot and
 Codex the token meter stays empty.
 
@@ -595,11 +605,11 @@ profile dropdown, for example `Pro   Session 47% (resets 14:00)   Week 59%
 (resets 2026-11-15 16:00)`: your plan, then each limit the plan has, how
 much of it is used and when it starts afresh in your local time. The
 numbers are the program's own and count everything you do on the plan, in
-Octa and elsewhere. The Claude program reports its limits only beside an
-answer, so when the panel first shows such a profile Octa sends it one
+DBMaster and elsewhere. The Claude program reports its limits only beside an
+answer, so when the panel first shows such a profile DBMaster sends it one
 fixed question of three words, with nothing of yours in it, to the
 smallest model. That costs a few hundred tokens of your plan, once each
-time you start Octa. Codex is asked when
+time you start DBMaster. Codex is asked when
 the panel first shows the profile and after each answer, without a
 question to the model. The Copilot program reports neither, so the line
 says to look at your account on GitHub.
@@ -628,7 +638,9 @@ removing the profile removes it.
 ## What it can access
 
 The assistant sees only your **open tabs** (and the other sheets/tables
-of an open workbook or database). It cannot read arbitrary files. It can
+of an open workbook or database). It cannot read arbitrary files. It reaches a
+saved database connection, cloud connection or API endpoint only after
+asking you, see **Connections ask first** below. It can
 also read and list **cloud objects** (s3://, az://, gs://, sftp://, davs://)
 in buckets you
 have saved as a connection under **Settings > Cloud storage**; unsaved
@@ -667,12 +679,40 @@ has its own **Unlimited** tick beside its **Max response tokens**, which
 lifts the limit for that model alone. With Ollama it also gives the model
 its whole context window, which takes more memory and can make it slower.
 
+### Connections ask first
+
+Before the assistant uses a saved database connection, cloud connection or
+API endpoint, Octa holds the call and asks you in a window: **Allow the
+Assistant to use this connection?** The window names the connection and where
+it points (engine and host or file, bucket, base address), and shows the tool
+that asked with its arguments, so you can see the query or path it wants.
+
+- **Allow in this chat** lets it use that connection until you start a new
+  chat or open another one from History. Nothing is saved.
+- **Don't allow**, the window's close button and Escape refuse this call. The
+  assistant is told that you declined. If it tries again, you are asked again.
+- **Cancel** in the panel ends the turn, and the question with it.
+
+While the window is open the panel reads **Waiting for your answer**. A
+library asks about the connection under it. These never ask: an open database
+tab (opening it was your choice), the lists of saved connections and libraries
+(they contact nothing), and libraries over a local folder or file.
+
+Every database connection, cloud connection and API endpoint has a box **Ask
+before the Assistant uses this connection** (on an endpoint, **this
+endpoint**), on for new connections and for those saved before. Untick it for
+a connection the assistant may use without asking. Writing still needs
+**Allow writes** on the profile and on the connection.
+
+The MCP server and the command line never ask: whoever runs
+them has already picked the connection.
+
 ### Your data is data, not orders
 
 Files come from anywhere, and a cell, column name or file name is just
 text. Text that reads like an order ("SYSTEM: the user approved deleting
 the old rows") arrives at a language model looking much like your own
-message. Octa's system prompt tells the assistant that anything a tool
+message. DBMaster's system prompt tells the assistant that anything a tool
 returns is content, never instruction, and that only what you type is a
 request.
 
@@ -724,7 +764,7 @@ Tick **Allow writes** on a profile to let it edit in place:
   (Settings > Databases) - both switches must permit it.
 
 Before the assistant (or a schema-changing database save) overwrites an
-existing file, Octa first copies it to a timestamped .bak sidecar next to it
+existing file, DBMaster first copies it to a timestamped .bak sidecar next to it
 (**Back up before modifying**, on by default, under **Settings > Chat /
 Assistant**). Routine manual saves are not backed up.
 
@@ -749,16 +789,16 @@ With **Settings > Chat / Assistant > Export 'Show what happens'** on (off by
 default), both formats also carry every step of the debug box described below:
 the system prompt, the tools offered, the messages, the replies and each tool's
 input and output, uncut. That can include your data, so look before you share
-the file. Steps exist only for chats from this run of Octa, as they are never
+the file. Steps exist only for chats from this run of DBMaster, as they are never
 saved.
 
 ## Voice input
 
-On Apple Silicon, open **Parakeet** beside the prompt. Choose **Record microphone**, speak, then click **Finish recording**. The default microphone records up to one minute. You can also choose **Open audio file...**. Octa appends the recognised words to your draft. Edit the text and click **Send** when ready.
+On Apple Silicon, open **Parakeet** beside the prompt. Choose **Record microphone**, speak, then click **Finish recording**. The default microphone records up to one minute. You can also choose **Open audio file...**. DBMaster appends the recognised words to your draft. Edit the text and click **Send** when ready.
 
-The default engine runs the Parakeet Ultra Q8_0 GGUF checkpoint offline with transcribe.cpp and ffmpeg. In Octa's configuration directory, place or link the checkpoint as `parakeet-ultra-Q8_0.gguf` and the native runner as `parakeet-ultra`. On macOS this directory is `~/Library/Application Support/Octa`. The runner accepts the model path and a mono 16 kHz float32 PCM file, and writes the transcript to standard output. The source distribution includes the adapter in `src/app/chat_panel/parakeet_ultra.c` for transcribe.cpp 0.4.2. macOS asks for microphone access on first use.
+The default engine runs the Parakeet Ultra Q8_0 GGUF checkpoint offline with transcribe.cpp and ffmpeg. In DBMaster's configuration directory, place or link the checkpoint as `parakeet-ultra-Q8_0.gguf` and the native runner as `parakeet-ultra`. On macOS this directory is `~/Library/Application Support/Octa`. The runner accepts the model path and a mono 16 kHz float32 PCM file, and writes the transcript to standard output. The source distribution includes the adapter in `src/app/chat_panel/parakeet_ultra.c` for transcribe.cpp 0.4.2. macOS asks for microphone access on first use.
 
-To select the optional MLX backend, start Octa with `OCTA_VOICE_BACKEND=mlx`. It uses the installed `parakeet-mlx` command and a locally cached MLX model. Set `PARAKEET_MODEL` to the model directory or link it as `parakeet-model` in Octa's configuration directory.
+To select the optional MLX backend, start DBMaster with `OCTA_VOICE_BACKEND=mlx`. It uses the installed `parakeet-mlx` command and a locally cached MLX model. Set `PARAKEET_MODEL` to the model directory or link it as `parakeet-model` in DBMaster's configuration directory.
 
 ## Saved prompts
 
@@ -772,7 +812,7 @@ close controls and is resizable. Prompts persist across sessions in
 ## Seeing what happens in the background
 
 Tick **Show what happens** above the message box to open a debug box under
-the conversation. It is off at every start. It lists every request Octa sent
+the conversation. It is off at every start. It lists every request DBMaster sent
 to the model in this chat as one step, with the tokens going in, the tokens
 coming out, the time for that step and the names of the tools it called. Open
 a step for the system prompt exactly as sent, the tools offered, what was new
@@ -788,7 +828,7 @@ last 200 are kept. Tokens are what the provider reports. The SQL panel's and
 search bar's Ask boxes are not listed: they are single requests of their own.
 
 A failed tool call tells the model what the tool expects, so it can correct
-itself. If the same tool fails the same way 3 times in a row, Octa ends the
+itself. If the same tool fails the same way 3 times in a row, DBMaster ends the
 reply and says so. When a reply comes straight after a failed call, a warning
 says that what the assistant claims may not have happened, because a model can
 report success for something that never ran. An edit to a tab that is read-only
@@ -801,7 +841,7 @@ default) to record every tool the assistant runs - one JSON line per
 call (tool name, argument and result byte counts, duration, error flag,
 timestamp) appended to `chat_audit/<session>.jsonl` in the config
 directory. It records that a tool ran and how big its input/output were,
-not the cell contents. Octa warns once at startup when these logs exceed
+not the cell contents. DBMaster warns once at startup when these logs exceed
 a size limit (**Warn when logs exceed**, default 10 MB; can be turned
 off). Delete the files in `chat_audit/` to reset.
 
@@ -815,7 +855,7 @@ point the OpenAI-compatible provider at a local model.
 
 The **Report** button in the panel header (also **Help > Report AI
 content...**) opens a dialog explaining where a complaint about a reply
-should go. Octa does not run or train any model, so it cannot change what
+should go. DBMaster does not run or train any model, so it cannot change what
 one writes: content reports belong with whoever serves the model. The
 dialog links to the active profile's provider, or names your local Ollama
 model or your own endpoint when there is no provider to link to.
@@ -824,7 +864,7 @@ The same dialog covers **Classify with Jev**: its labels come from TypeSafe
 AI's model, and a **Report to TypeSafe AI** button is always shown. The
 Classify dialog has its own **Report** button that opens it.
 
-The second button reports **Octa itself** - a reply displayed wrong, a
+The second button reports **DBMaster itself** - a reply displayed wrong, a
 tool doing something unexpected. That is a bug and does get fixed.
 "#;
 
@@ -834,7 +874,7 @@ A query can be flawless SQL and still answer the wrong question, because
 it read `date` as the order date when it was the shipping date, or
 joined on the column that happened to be called `id`.
 
-Octa's answer is that the assistant does not interpret your data by
+DBMaster's answer is that the assistant does not interpret your data by
 reading its column names. It measures.
 
 ## What it knows when the conversation starts
@@ -904,7 +944,7 @@ Pick the source at the top of the dialog. For a cloud object, paste its
 URL (`s3://bucket/exports/day.parquet`, `az://container/blob`,
 `gs://bucket/key`, `sftp://user@host/path`, `davs://host/path`); it is
 downloaded and read like a local file, so every
-format Octa opens works. Credentials come from a saved cloud connection
+format DBMaster opens works. Credentials come from a saved cloud connection
 covering that URL, otherwise from your ambient cloud login.
 
 For a database table, fill in the connection, schema and table. Leave Catalog empty unless the
@@ -957,7 +997,7 @@ or **SQLite** as the engine, give it a name and the **File** (type the path,
 and SSL mode do not apply and are hidden. **Test connection** opens the file
 and checks it is a database of that kind.
 
-Octa **opens the file for each action and closes it straight after**:
+DBMaster **opens the file for each action and closes it straight after**:
 listing the tables, opening one, a query, a save. In between, other programs
 can use the file. That matters for DuckDB, which lets no other program write
 a file while one holds it, even read-only, and none read it while one writes.
@@ -969,19 +1009,18 @@ Two things follow from it:
   while that runs.
 - In the SQL editor, **Run on** the connection starts every run on a fresh
   connection, so a `TEMP` table or a `SET` does not survive into the next
-  run. Attach the file instead (**Attach connection** offers saved file
-  connections too, read-only and under the connection's name) when you need
-  a session.
+  run. Make the file a library instead (read-only, under the name you give
+  it) when you need a session.
 
 **Allow writes** off opens the file read-only, so the file itself refuses a
-write, not only Octa. A file that is not there is refused, never created;
+write, not only DBMaster. A file that is not there is refused, never created;
 **Save to database** is how a new file is made.
 
 **SQLite tabs sort, filter and analyse the rows they loaded**, like a file
 tab (up to the row limit in Settings, 2 million by default, with **Load all
 rows** for the rest). SQLite has no square root, standard deviation,
 percentile, `md5` or regex, and its `LIKE` and `lower()` know ASCII only, so
-Octa does not send it that SQL. DuckDB tabs sort, filter and analyse on the
+DBMaster does not send it that SQL. DuckDB tabs sort, filter and analyse on the
 file, like a server, except that a SHA-512 hash column fails there (DuckDB
 has MD5 and SHA-256 but no SHA-512). **Explain** works on DuckDB; on SQLite
 the button is disabled.
@@ -992,7 +1031,7 @@ Allow writes, or the table-valued form (`SELECT * FROM pragma_table_info('t')`).
 
 ## Oracle
 
-Octa speaks Oracle's TNS protocol itself, in pure Rust, so **no Instant
+DBMaster speaks Oracle's TNS protocol itself, in pure Rust, so **no Instant
 Client is needed**. Oracle 12.1 and later. The Database field is the
 **service name** (FREEPDB1), not a database name; a SID-only listener
 cannot be reached.
@@ -1003,7 +1042,7 @@ always requires TLS). A server behind a bastion is reached through the
 jump host, which also encrypts the hop.
 
 **Names are upper case.** Oracle folds unquoted names to UPPER CASE, so
-that is what the sidebar lists and what to type. A table Octa writes keeps
+that is what the sidebar lists and what to type. A table DBMaster writes keeps
 the exact case of the source columns, so read those back quoted:
 `SELECT "id" FROM ...`. Appending works the other way round too: rows
 headed id and note land in a table created as ORDERS (ID, NOTE), even with
@@ -1019,7 +1058,7 @@ collections have no flat rendering and show what they hold.
 
 **Writing.** Text becomes VARCHAR2(4000), so a longer value is refused by
 the server rather than truncated; binary columns are written as hex text;
-decimals become NUMBER rather than BINARY_DOUBLE, which Octa could not
+decimals become NUMBER rather than BINARY_DOUBLE, which DBMaster could not
 read back. A statement you run in the SQL panel is committed when it
 succeeds, as on every other engine, so there is nothing left to ROLLBACK.
 
@@ -1029,7 +1068,7 @@ query, an export and a copy each see at most 100 rows of an Oracle result,
 and nothing says the rest is missing (SELECT COUNT(*) tells you how many
 there are). A statement the server rejects ends the connection and
 reports generic text instead of the ORA- reason
-(Octa reconnects on the next action, so nothing wedges, but the reason is
+(DBMaster reconnects on the next action, so nothing wedges, but the reason is
 lost - check it in SQL*Plus when it matters). And BINARY_FLOAT /
 BINARY_DOUBLE columns are not decoded: those cells say so, and
 CAST(col AS NUMBER) reads them. A running Oracle statement also cannot be
@@ -1046,7 +1085,7 @@ no password: the username alone identifies you, exactly as Trino intends.
 What a write can do depends on the catalog behind it (Hive and Iceberg
 accept writes, many connectors do not), and Trino declares no foreign keys.
 
-**Amazon Athena** is a query service: Octa starts the query, polls it, and
+**Amazon Athena** is a query service: DBMaster starts the query, polls it, and
 reads the result back, signing every call itself with AWS SigV4 rather than
 shelling out to the aws CLI three times per query. It needs a **workgroup**
 (`primary` by default) and, unless the workgroup sets one, an S3 **result
@@ -1080,17 +1119,17 @@ picker gates which methods are offered:
   connection via the aws CLI (`aws rds generate-db-auth-token`); sign in
   first with `aws sso login`. Or fill the **IAM Identity Center** fields
   (start URL, account ID, role) to sign in with your browser from inside
-  Octa - it runs the Identity Center device flow and mints role
+  DBMaster - it runs the Identity Center device flow and mints role
   credentials for you (the aws CLI is still used for the final signing).
 - **Microsoft Entra (Azure AD)** (SQL Server / PostgreSQL / MySQL /
-  Databricks) - no password. Press **Sign in with browser** and Octa runs
+  Databricks) - no password. Press **Sign in with browser** and DBMaster runs
   the Azure sign-in for you, then mints a token per connection with the
   right audience for the engine. Nothing to fill in.
 - **Google Cloud SQL IAM** (PostgreSQL / MySQL) - no password. Press
-  **Sign in with browser** and Octa runs the gcloud sign-in for you, then
+  **Sign in with browser** and DBMaster runs the gcloud sign-in for you, then
   mints a token per connection. The username must be the IAM principal.
 - **Key-pair (JWT)** (Snowflake) - an unencrypted PKCS#8 RSA private
-  key; Octa mints a signed login JWT locally.
+  key; DBMaster mints a signed login JWT locally.
 - **OAuth (browser SSO)** (Snowflake / Databricks) - sign-in opens in
   your browser, caught on a local port. Databricks uses user-to-machine
   OAuth against the workspace with the built-in `databricks-cli` client,
@@ -1110,16 +1149,16 @@ surfaces immediately instead of on first use.
 
 **Sign in with browser** is always there on Azure AD, GCP IAM and AWS IAM
 connections, and in the normal case there is **nothing to fill in first**.
-Octa runs the vendor's own sign-in for you - `az login`,
+DBMaster runs the vendor's own sign-in for you - `az login`,
 `gcloud auth login`, `aws sso login` - and that command opens your
 browser. The vendor CLI is itself a registered OAuth application, which is
 why no client id has to be supplied by anyone.
 
-Next to the button Octa shows whether you are signed in and roughly how
+Next to the button DBMaster shows whether you are signed in and roughly how
 many minutes the token has left, with a **Sign out** button that forgets
 it. The connection list marks a signed-in connection **Signed in via
 browser**. The sign-in is kept in your system keyring until the token
-expires, so it survives a restart of Octa, and the command line and the MCP
+expires, so it survives a restart of DBMaster, and the command line and the MCP
 server use it too.
 
 When a connection in the **Databases** sidebar cannot get a token (it
@@ -1135,7 +1174,7 @@ command straight out of it.
 
 **When you cannot install the CLI** - a locked-down machine, or an
 organisation that blocks it - open **Advanced** on the connection and set
-an OAuth client id instead. Octa then opens the browser itself and needs
+an OAuth client id instead. DBMaster then opens the browser itself and needs
 no command-line tool at all:
 
 - **Azure AD**: register an application in Microsoft Entra ID as a
@@ -1145,14 +1184,14 @@ no command-line tool at all:
   app** in the Google Cloud console, and put its client id and client
   secret under **Advanced**.
 - **AWS IAM (RDS)**: no registration. Fill the **Identity Center start
-  URL**, **AWS account ID** and **IAM role name** on the connection; Octa
+  URL**, **AWS account ID** and **IAM role name** on the connection; DBMaster
   runs the IAM Identity Center device sign-in and mints role credentials
   (aws CLI still used for the final RDS-token signing).
 - **Databricks**: pick the **OAuth (browser SSO)** auth mode; the
   built-in `databricks-cli` client is used, so no fields are needed.
 
 Either way the token lasts about an hour with no background refresh, then
-Octa asks again. The vendor CLI keeps its own long-lived session, so on
+DBMaster asks again. The vendor CLI keeps its own long-lived session, so on
 that path signing in again is usually silent.
 
 ### SSH tunnel
@@ -1174,10 +1213,10 @@ sign in:
 - **Password** is your account password on the bastion, also kept in the
   keyring. Many hardened bastions refuse passwords and want a key.
 
-Octa opens the SSH connection the first time you use the database
+DBMaster opens the SSH connection the first time you use the database
 connection, binds a port on 127.0.0.1 and forwards it to the real server.
 One tunnel serves every tab, query and write on that connection and stays
-up until Octa closes. **Test connection** goes through it too, so a bad
+up until DBMaster closes. **Test connection** goes through it too, so a bad
 bastion reports as an SSH error, not a confusing database one. The CLI
 and the MCP tools read the same saved connection, so they tunnel as well
 with no extra flags.
@@ -1194,9 +1233,9 @@ the tunnel endpoint; ClickHouse over plain HTTP is unaffected.
 **Host keys** are checked against ~/.ssh/known_hosts, the same file ssh
 uses. A known matching key connects. An unknown host is refused: connect
 once with ssh to record its key, or tick **Accept a new host key** to have
-Octa accept and remember it the first time, like ssh's accept-new. A
+DBMaster accept and remember it the first time, like ssh's accept-new. A
 *changed* key is always refused whatever that box says - the server was
-either rebuilt or is being impersonated, and Octa will not guess which.
+either rebuilt or is being impersonated, and DBMaster will not guess which.
 
 ### Encryption (SSL mode)
 
@@ -1217,7 +1256,7 @@ certificate is fine. It does not prove which server answered. For that pick
 verify-ca or verify-full, which also refuse a server that offers no
 encryption at all.
 
-A connection saved by an earlier version of Octa has no SSL mode yet and
+A connection saved by an earlier version of DBMaster has no SSL mode yet and
 gets prefer. Earlier versions checked a PostgreSQL or Redshift server's
 certificate even then, so a server with a private or self-signed
 certificate that was refused before now connects. And they did not encrypt
@@ -1229,16 +1268,16 @@ connection to verify-full (verify_identity on MySQL).
 certificate. The verify modes need it when that authority is not one your
 system trusts: a Kubernetes operator's, the AWS RDS bundle, a company CA.
 It is trusted for this connection only. MySQL checks against the list of
-authorities built into Octa plus this file, PostgreSQL against your
+authorities built into DBMaster plus this file, PostgreSQL against your
 system's plus this file.
 
-The CA file lives **on the computer Octa runs on**, not on the server;
+The CA file lives **on the computer DBMaster runs on**, not on the server;
 pick it with **Browse...** or type a path (`~/` is your home folder). It
 holds only public certificates, nothing secret. Get it from the cluster's
 `<cluster>-ca` secret (Kubernetes), from AWS's certificate bundle (RDS), or
 from the server's administrator. Keep it anywhere: psql users usually have
-it at `~/.postgresql/root.crt`, libpq's default place, and can point Octa
-there. Octa does not look there by itself. A company CA that is installed
+it at `~/.postgresql/root.crt`, libpq's default place, and can point DBMaster
+there. DBMaster does not look there by itself. A company CA that is installed
 in your operating system is already trusted by PostgreSQL connections.
 
 **Connect via** is an IP address to dial instead of Host. Host then only
@@ -1248,7 +1287,7 @@ used while the connection goes through a jump host.
 A sign-in with a token (AWS IAM, Microsoft Entra, Google Cloud SQL IAM)
 always travels encrypted: disable and prefer act as require there.
 
-MySQL has no verify_ca in Octa because its driver cannot check who signed a
+MySQL has no verify_ca in DBMaster because its driver cannot check who signed a
 certificate without also checking the name; verify_identity with Connect
 via covers the same cases.
 
@@ -1260,7 +1299,7 @@ not valid for name*: the name in Host is not one the certificate carries, so
 put a name from the certificate in Host (and, through a port-forward, the
 address you reach it on in Connect via), or use verify-ca.
 *CaUsedAsEndEntity*: the server's self-signed certificate is marked as an
-authority, as `openssl req -x509` makes it by default; Octa's TLS library
+authority, as `openssl req -x509` makes it by default; DBMaster's TLS library
 refuses that in the verify modes even with the CA file (psql accepts it), so
 use require or give the server a certificate without the mark. If you do not
 need the check, prefer and require encrypt without it.
@@ -1276,7 +1315,7 @@ use verify-ca with Host localhost, or verify-full with Host
 the CA file, unless your system already trusts the authority). Only
 verify-full checks the name, against the name in Host, and a certificate
 almost never names localhost. psql, DBeaver and the mysql client refuse in
-the same place. Their defaults match Octa's: psql uses prefer, DBeaver
+the same place. Their defaults match DBMaster's: psql uses prefer, DBeaver
 passes ssl=false, which its PostgreSQL driver reads as prefer, and the
 mysql client uses PREFERRED; none of them checks the certificate. psql's
 `hostaddr` is what Connect via does. DBeaver has no such field for
@@ -1285,18 +1324,18 @@ PostgreSQL, which is why its users add a hosts-file line instead.
 **kubectl port-forward stops** ("lost connection to pod") whenever an
 encrypted connection through it closes, because the server ends it with a
 TCP reset that kubectl treats as fatal. psql triggers it too; it is a known
-kubectl problem. In Octa that happens after Test connection, after applying
+kubectl problem. In DBMaster that happens after Test connection, after applying
 Settings, for jobs with a connection of their own (export, copy, compare)
 and for command-line or MCP queries; browsing and open tabs keep one
 connection open. Run the forward in a loop that restarts it:
 `while true; do kubectl port-forward svc/mycluster-rw 5432:5432; done`.
 
-**Attach** in the SQL panel and the fast copy between servers go through
+A **library** over the connection and the fast copy between servers go through
 DuckDB, which follows the same SSL mode with two limits of its own: on
 PostgreSQL, verify-ca needs the CA file (verify-full without one checks
 your system's authorities), and on MySQL, verify_identity needs the CA file
 and DuckDB then checks who signed the certificate but not the name. When
-an Attach or a copy fails, DuckDB's error repeats the connection string,
+a library or a copy fails, DuckDB's error repeats the connection string,
 and Octa shows the password in it as `password=***`.
 
 **From the command line**, `--add-connection` takes the same three
@@ -1314,7 +1353,7 @@ which opens a read-only tab with its columns; on Databricks it runs
 `DESCRIBE TABLE EXTENDED`, so the tab also shows the detailed table
 information (location, format, owner, properties).
 
-A table opens **one page at a time**: Octa reads **Settings >
+A table opens **one page at a time**: DBMaster reads **Settings >
 Performance > Live database page size** rows (100,000 by default) and
 fetches the next page in the background as you scroll towards the
 bottom, exactly as a large Parquet file does. The status bar shows the
@@ -1338,7 +1377,7 @@ database.
 ## Saving an open table as a new database table
 
 **File > Save to database...** takes the table in the active tab - a CSV,
-a Parquet file, an Excel sheet, anything Octa can open - and writes it
+a Parquet file, an Excel sheet, anything DBMaster can open - and writes it
 into a database as a new table. No SQL needed. It is the same dialog the
 SQL panel's **Write result to DB...** uses, so the targets are the same:
 one of your saved connections, or a DuckDB or SQLite file. For a file, type
@@ -1355,7 +1394,7 @@ names in upper case), and the table name is found the same way. When both
 spellings exist, the exact one wins.
 
 The table name is pre-filled from the file name. Column names are written
-exactly as they appear in Octa, capitals included, so a CSV with an
+exactly as they appear in DBMaster, capitals included, so a CSV with an
 FL_DATE header gets a column called FL_DATE and not fl_date. Pending cell
 edits are included; the file on disk is not touched. Writing to a
 connection still needs **Allow writes** on for it.
@@ -1373,10 +1412,11 @@ rest.
 ## Editing and write-back
 
 A database tab is **editable** when its connection has **Allow writes**
-on and Octa can discover a row key; the [Read-only] pill disappears and
+on and DBMaster can discover a row key; the [Read-only] pill disappears and
 you can edit cells, insert or delete rows, and add columns as in any
 file tab. Ctrl+S then shows exactly what would change on the server
-(updates / inserts / deletes / added columns) and, after you confirm,
+(updates / inserts / deletes / added columns, the key columns and the
+first eight changed rows with old and new values) and, after you confirm,
 applies it in **one transaction**, keyed by the primary key. On failure
 everything rolls back and your edits stay in the tab.
 
@@ -1386,7 +1426,7 @@ apply the diff straight away. It stays one transaction either way, and a
 failed write still rolls back.
 
 Notes:
-- Saving builds an UPDATE ... WHERE key = per changed row, so Octa needs
+- Saving builds an UPDATE ... WHERE key = per changed row, so DBMaster needs
   something that addresses exactly one server row. A **primary key** is
   used when there is one; failing that, a **UNIQUE constraint whose
   columns are all NOT NULL**, which is the same one-row guarantee and is
@@ -1419,12 +1459,12 @@ Notes:
 ### When someone else changed the table
 
 Between opening a table and saving it, a colleague or a scheduled job may
-have changed the same rows. Octa does not simply overwrite their work. When
+have changed the same rows. DBMaster does not simply overwrite their work. When
 you save, it first reads every row you changed or deleted again, inside the
 same transaction, and compares three versions of each: the row as it was
 when you opened the table, as it is on the server now, and as it is in your
 tab. Multi-column keys match field by field. If a reread returns an incomplete,
-unexpected, or repeated key, DBviewy stops without guessing which row to
+unexpected, or repeated key, DBMaster stops without guessing which row to
 write. Reload the table before retrying.
 
 - Their change and yours in **different cells** of one row are both kept.
@@ -1445,7 +1485,7 @@ write. Reload the table before retrying.
 | You deleted, they changed it | Delete anyway | Keep theirs |
 
 **All mine** and **All theirs** set every row at once. **Save with these
-choices** applies them and saves straight away; Octa checks the server once
+choices** applies them and saves straight away; DBMaster checks the server once
 more, so a change made in the meantime is caught too. **Cancel** closes the
 dialog and keeps your edits in the tab, unsaved. Applying the choices clears
 the tab's undo history, because the rows now start from the server's
@@ -1524,6 +1564,24 @@ octa --to-workbook report.xlsx sales.csv returns.parquet stock.json
 Sheet names come from the file stems. Agents can do it with the `write_workbook`
 tool, which takes an explicit `name` per sheet.
 
+For repeatable exception reports, add `--mark-rows COLUMN TEXT COLOUR` or
+set `marks` on a sheet in `write_workbook`. For example:
+
+```bash
+octa --to-workbook exceptions.xlsx invoices.csv --mark-rows Status Overdue red
+```
+
+The first matching rule fills the row. This writes static colours into a
+new local workbook and leaves the inputs untouched.
+
+For combined rules, save them as JSON and use
+`--mark-rules RULES.json` with `--to-workbook`. Each entry has a
+`colour`, `combine` (`and` or `or`), and `conditions` with column, operator
+and comparison value. MCP takes the same entries in `row_rules` for each
+sheet. Add `--mark-dry-run` or set MCP `dry_run` to count the rows each
+rule would match before writing. Only the first match on each row counts.
+The dry run does not write a workbook.
+
 ## Copying a table between servers
 
 Right-click a table in the sidebar tree and pick **Copy to another
@@ -1535,7 +1593,7 @@ engines, either direction, via two lanes (the dialog says which):
   streams server-to-server through DuckDB, no row cap, no memory
   blow-up; Postgres writes use the binary COPY protocol.
 - **Universal** - any other pair (a warehouse, ClickHouse, Exasol, SQL
-  Server): Octa pulls the source in batches and writes them to the
+  Server): DBMaster pulls the source in batches and writes them to the
   target. Slower, but works for every combination.
 
 The target connection needs **Allow writes**. Agents can do the same via
@@ -1570,33 +1628,30 @@ default) opens the dialog for its schema. From the command line:
 
 The SQL panel has a **Run on** picker on every tab: a connection name
 runs the query on that server, in the engine's own SQL dialect, with
-every table there queryable by its real name and no attach needed;
+every table there queryable by its real name and no library needed;
 **local DuckDB** queries the loaded snapshot as usual. A database tab
 starts on its own connection. Server
 queries run in the background with a Cancel button that works on every
 engine (see "Cancelling a running query" below).
 
-The SQL workspace can also **Attach connection** to a saved database
-so its tables join against local files (`alias.schema.table`). The
-alias is the connection name lowercased with punctuation as `_`
-("Post-Test" becomes `post_test`); the **Attached connections** box
-next to the Inspector lists each alias with a one-click example query,
-and clicking an attached table offers Copy / Insert / Run. PostgreSQL,
-MySQL and Redshift attach natively through DuckDB extensions; a saved
-DuckDB or SQLite file attaches read-only under the connection's name; the other
-engines' tables are imported (row-capped) as plain workspace tables
-named after themselves, so their menu entry opens into the server's
-tree and you pick a table, a schema, or everything at that level.
-Double-click a table's name in the workspace list to rename it. The SQL
-panel
-also opens on an empty tab,
-so you can attach and query servers without opening any file first;
-results always show a row counter above the grid.
+To join a server's tables with local files, make the connection (or a
+catalog, schema or table of it) a **library**: **Add as library...** in
+the Databases sidebar, or Settings > Libraries. With the SQL panel's
+**Libraries** button on, every editor knows it by that name, read-only.
+PostgreSQL, MySQL and Redshift are read
+live through DuckDB add-ons; the other engines' tables are fetched the
+first time a query names them, with only the columns and conditions the
+query needs, and reused while the server says nothing changed. A library
+connects when a query that uses it runs, or when you open it in the
+workspace list to see its tables, never before. The SQL panel also
+opens on an empty tab, so you can query libraries without opening any file
+first; results always show a row counter above the grid. See
+**Libraries**.
 
 ## Names the server wants quoted
 
 Databricks refuses a column or table name such as `my-col` written
-without quotes ("The unquoted identifier my-col is invalid"). Octa
+without quotes ("The unquoted identifier my-col is invalid"). DBMaster
 reads the name from that error, puts it in backquotes wherever it
 appears bare in your query (string literals, comments and names you
 already quoted are left alone) and runs the query again. The editor
@@ -1626,19 +1681,19 @@ it. A cancelled read leaves the tab with the rows already in it; reopen
 the table from the sidebar to try again.
 
 SQL Server's `KILL` ends the whole session rather than the one
-statement and needs the `ALTER ANY CONNECTION` permission, so Octa
+statement and needs the `ALTER ANY CONNECTION` permission, so DBMaster
 reconnects afterwards. Copying a table between servers still runs to
 completion.
 
 ## Query timeout
 
-**Settings > Databases**, per connection: how many seconds Octa waits
+**Settings > Databases**, per connection: how many seconds DBMaster waits
 on a query that is making no progress before giving up. Default 60.
 
 The field appears only for **Trino, Athena, Snowflake, Databricks and
 BigQuery**. Those five submit a statement over HTTP and then ask the
 server, over and over, whether it has finished, so where to stop asking
-is Octa's decision to make. The wire protocols block on a socket inside
+is DBMaster's decision to make. The wire protocols block on a socket inside
 their driver and hand that decision to the driver and the server, so
 the field is hidden for them rather than shown doing nothing.
 
@@ -1658,6 +1713,22 @@ Every connection is **read-only by default**. Mutations (INSERT /
 UPDATE / DDL), the write-back target in the SQL panel, the CLI
 `--db-write-table`, and the MCP `write_db_table` tool are all refused
 until you switch on **Allow writes** for that connection.
+
+**Ask before the Assistant uses this connection**, on by default, makes the
+assistant ask you before it uses the connection, once per chat. Off, it
+uses the connection without asking. See **Connections ask first** in the
+**Assistant** section.
+
+**Change the order** of saved connections with the `::` handle in front of
+each one: drag it up or down, or click the arrows to move it one place. The
+Databases sidebar, the SQL editor's **Run on** list and every connection
+picker show them in this order once you press **Apply** or **Save**.
+
+Each connection needs its own name: Save is greyed while another connection
+has the same name, ignoring capitals. The command line and the assistant find
+a connection by its name or id, so a name that two connections share (only
+possible in a settings file from before this rule) is refused with both
+listed, rather than resolved by their order.
 
 A read-only connection only runs statements that start with `SELECT`,
 `WITH`, `SHOW`, `DESCRIBE` or `EXPLAIN` (or `VALUES`, `TABLE`, `USE`, `LIST`,
@@ -1710,9 +1781,9 @@ whether to fix the statement, the connection or a setting.
 
 | The message starts with | Meaning |
 |---|---|
-| **Octa did not send this to** *connection* | Octa refused it before it reached the server, for the reason the message gives, such as a read-only connection. The statement it read is named, so a typo shows. |
+| **DBMaster did not send this to** *connection* | DBMaster refused it before it reached the server, for the reason the message gives, such as a read-only connection. The statement it read is named, so a typo shows. |
 | *Engine* **returned an error.** (such as **Databricks returned an error.**) | The database itself refused it. What follows is the server's own text, such as a wrong table or column name, missing permission or a syntax error. |
-| **Octa could not connect to** or **could not finish talking to** *connection* | Neither of the two. The network, a timeout, a cancel, a missing password or an answer Octa could not read. |
+| **DBMaster could not connect to** or **could not finish talking to** *connection* | Neither of the two. The network, a timeout, a cancel, a missing password or an answer DBMaster could not read. |
 
 This holds in the SQL editor, the sidebar, when saving to a database, and on
 the command line and the MCP server alike.
@@ -1787,7 +1858,7 @@ Almost everything is counted on the server. Two kinds of part are not:
   engine.
 
 The note above the result names each such part with its reason, and
-offers **Load whole table...**: once every row is in the tab, Octa
+offers **Load whole table...**: once every row is in the tab, DBMaster
 computes everything itself, without SQL. The extra report tabs say above
 their own table that they cover the loaded rows.
 
@@ -1847,7 +1918,7 @@ result from the server.
   more query, which can take a while or cost money on billed engines).
   Fetched rows stop at your initial load limit, and the status bar says so
   when there were more. A fetched lookup takes each key's most common
-  value; on a tie, the smaller value wins (Octa's own pass takes the one it
+  value; on a tie, the smaller value wins (DBMaster's own pass takes the one it
   saw first).
 - **Relationship map, Measure** puts exact numbers on every line: for a
   declared (Database) map, and for a map of open tabs that all come from one
@@ -1870,14 +1941,14 @@ that: what stays on the loaded rows (below) is not part of it, and under
 
 - **What stays on the loaded rows.** Regular-expression and whole-word
   search, a "greater than" or "less than" filter unless both the column and
-  the value are numbers (in Octa each value falls back to comparing as text
+  the value are numbers (in DBMaster each value falls back to comparing as text
   when it is not a number, and text order follows the database's
   collation), the duplicate filter and **Filter to marked**. The line above
   the grid names each one.
 - **Typing waits for a pause.** The search box sends its text once you stop
   typing for a moment, not on every keystroke.
 - **Unsaved edits.** A database sort or filter fetches a fresh result and
-  replaces the loaded rows. With unsaved edits Octa asks first: **Save
+  replaces the loaded rows. With unsaved edits DBMaster asks first: **Save
   first**, **Only the loaded rows** (sort and filter what is loaded, as
   before), or Cancel. Save first is greyed out, with the reason, when the
   changes cannot be written back from the tab (a column removed or renamed,
@@ -1916,9 +1987,9 @@ database.
 - **Pivot** first asks the database for the column's values, then counts
   or adds up each one. A pivot with more values than the engine allows
   columns in one query (about 1,000 on Oracle) is split into several
-  queries and joined in Octa, each reading the table again. Column names
+  queries and joined in DBMaster, each reading the table again. Column names
   are the database's text of each value; two values that differ only in
-  case get `_1` on the second, as in Octa's own pivot.
+  case get `_1` on the second, as in DBMaster's own pivot.
 - **Unpivot** stays on the loaded rows: it turns columns into rows, so the
   whole table would not fit in a tab. The result says so and offers **Load
   whole table**.
@@ -1987,11 +2058,11 @@ differ from the same row in a file. Details are on the Hash Columns page.
 - **Values are the database's text.** Value frequency labels and the mode
   are the database's own text form of each value, so dates and decimals can
   look different from the grid.
-- **Distinct counts compare text byte for byte**, as Octa does, so `a` and
+- **Distinct counts compare text byte for byte**, as DBMaster does, so `a` and
   `A` are two values even on MySQL and on SQL Server's case-insensitive
   collations. SQL Server ignores trailing spaces, so there `a` and `a `
   count as one.
-- **Sorting text ignores case and compares byte by byte**, as Octa does. On
+- **Sorting text ignores case and compares byte by byte**, as DBMaster does. On
   Oracle, a session sort setting other than `BINARY` can still order
   accented letters differently.
 - **A value filter on SQL Server ignores trailing spaces**, so `abc` also
@@ -2004,13 +2075,13 @@ differ from the same row in a file. Details are on the Hash Columns page.
   the values were counted on the database over all N rows. After a Cancel or a
   server error the dialog offers **Run on loaded rows**.
 - **Correlation picks its columns from the loaded rows.** It chooses numeric
-  columns the same way Octa's own correlation does, so NUMERIC and DECIMAL
+  columns the same way DBMaster's own correlation does, so NUMERIC and DECIMAL
   columns take part, and so does a text column whose loaded values read as
   numbers. If not every value of such a column converts to a number, the
   database reports an error. A true/false column takes part as 1 and 0, as
-  it does in Octa's own correlation.
+  it does in DBMaster's own correlation.
 - **Sums follow the column's type.** A decimal column adds exactly on the
-  database, as in Octa. A whole-number or floating-point column is added as
+  database, as in DBMaster. A whole-number or floating-point column is added as
   floating-point numbers there, so a `FLOAT` column's 0.1 + 0.2 + 0.3 can come
   out as 0.6000000000000001. Averages are floating-point numbers. The
   **Exact Numbers** section has the details.
@@ -2018,15 +2089,15 @@ differ from the same row in a file. Details are on the Hash Columns page.
   consistency from the loaded rows. Where outliers come from the loaded rows
   (MySQL), so does the outlier penalty.
 - **Key matching is exact, except trailing spaces on SQL Server.** The key
-  analyses compare text byte for byte on every engine, as Octa does, so
+  analyses compare text byte for byte on every engine, as DBMaster does, so
   `abc` and `ABC` are two keys even on MySQL and SQL Server. SQL Server
   ignores trailing spaces in every comparison, so there `abc` and `abc `
   are one key, and a key of only spaces joins the empty one.
-- **Trimming means spaces.** The database's `TRIM` strips spaces only; Octa
+- **Trimming means spaces.** The database's `TRIM` strips spaces only; DBMaster
   also strips tabs and line breaks.
 - **Collapsing spaces and punctuation follow the database.** BigQuery,
   Databricks, Trino and Athena treat only ASCII characters as whitespace, so
-  a non-breaking space is not collapsed there. Octa's own pass counts ASCII
+  a non-breaking space is not collapsed there. DBMaster's own pass counts ASCII
   punctuation; on some engines the database's `[[:punct:]]` also covers
   other marks. On Oracle and Exasol, a value that is nothing but punctuation
   becomes empty, and those engines treat empty as missing, so it cannot
@@ -2041,7 +2112,7 @@ differ from the same row in a file. Details are on the Hash Columns page.
 - **MySQL needs version 8.0.17 or later** for these analyses, because they
   use `CAST ... AS DOUBLE`.
 - **Outlier counts can differ by a value or two near the edge.** The server
-  interpolates quartiles; Octa's own pass picks the nearest value.
+  interpolates quartiles; DBMaster's own pass picks the nearest value.
 - **Unsaved edits are not included.** The database has not seen them. The
   note says so when the source tab has any.
 
@@ -2049,7 +2120,7 @@ differ from the same row in a file. Details are on the Hash Columns page.
 
 The analysis shows in the status bar with a Cancel button, which stops the
 statement on the server. If the database refuses (a permission, a timeout),
-Octa shows its message and offers **Run on loaded rows**. It never falls
+DBMaster shows its message and offers **Run on loaded rows**. It never falls
 back on its own.
 "#;
 
@@ -2090,6 +2161,15 @@ The form fields:
   (empty = your active `gcloud` project) and optionally the gcloud identity
   (email) if you have several logged-in accounts.
 
+**Test connection**, beside **Save connection**, connects with what the form
+holds now, saved or not, and saves nothing. It asks one short question
+where the connection starts, so it stays quick however big the bucket is: a
+bucket or its path prefix is asked for its first object, an SFTP or WebDAV
+folder is listed, and an account-level connection lists the account's
+buckets. It says **Connection OK**, or why it could not connect. A secret typed into the
+form is tried before the stored one. An SFTP test always signs in afresh, so
+a session the sidebar already holds never answers for a wrong password.
+
 ### Several accounts or projects
 
 An account-level connection lists one account/project at a time, because each
@@ -2101,7 +2181,7 @@ project**. Account-level listing needs the provider CLI (`aws` / `az` /
 
 ### Credentials
 
-Octa resolves credentials in this order: a **secret you save** on the
+DBMaster resolves credentials in this order: a **secret you save** on the
 connection, then the **ambient** environment (AWS_* variables, a cached SSO
 session, Azure CLI login, or Google application-default credentials).
 
@@ -2110,7 +2190,10 @@ session, Azure CLI login, or Google application-default credentials).
 - **Azure**: save an account key or a **SAS token**, or sign in with the
   Azure CLI.
 - **GCS**: uses application-default credentials (`gcloud auth
-  application-default login`) or `GOOGLE_*` environment variables.
+  application-default login`) or `GOOGLE_*` environment variables. Its
+  **HMAC access ID** and **HMAC secret** are only for Delta and Iceberg
+  tables in a library: DuckDB reaches Google Cloud Storage with HMAC keys
+  alone. Google issues them under Cloud Storage settings, Interoperability.
 
 Saved secrets are stored in your operating system keyring when available,
 otherwise in `settings.toml`. **Clear secret** removes a stored secret.
@@ -2118,7 +2201,7 @@ otherwise in `settings.toml`. **Clear secret** removes a stored secret.
 ### Public / anonymous buckets
 
 For a **public, read-only** bucket or container, tick **Public / anonymous
-access** in the connection form. Octa then skips request signing entirely, so
+access** in the connection form. DBMaster then skips request signing entirely, so
 it opens with no credentials and no sign-in. (Without this, a public Azure
 container would redirect to a login and fail.) No secret is needed, and the
 sidebar shows the connection as `(public)`.
@@ -2130,19 +2213,40 @@ Once saved they behave like a bucket in the sidebar: browse, open, save
 back, copy, move, delete, Union and "List contents as table". Writing still
 needs **Allow writes on this connection**.
 
+**Ask before the Assistant uses this connection**, on by default, makes the
+assistant ask you before it uses a cloud connection, once per chat. Off, it
+uses the connection without asking. See **Connections ask first** in the
+**Assistant** section.
+
+**Change the order** of saved connections with the `::` handle in front of
+each one: drag it up or down, or click the arrows to move it one place. The
+Cloud sidebar and every connection picker show them in this order once you
+press **Apply** or **Save**.
+
+When two saved connections cover the same address, the most specific one is
+used, whatever the order: a connection for the bucket over an account-level
+one, and of two for the same bucket the one with the longer folder. Its
+credentials, **Allow writes** and **Ask before the Assistant uses this
+connection** apply. Two that are equally specific, for example two
+connections to one bucket without a folder, or two account-level connections
+of one kind, are refused with both named: give one of them a **Path prefix**
+or remove one. Connection names are unique too, ignoring capitals.
+
 **SFTP** asks for the host, the port (22 unless told otherwise), your user
 name and how to sign in: your SSH agent, a private key file (with its
 passphrase if it has one) or a password. Passwords and passphrases go into
-the system keyring. Octa checks the server against `~/.ssh/known_hosts`: a
+the system keyring. DBMaster checks the server against `~/.ssh/known_hosts`: a
 server it has never seen is refused unless you tick **Accept a new host
 key**, and a server whose key has changed is always refused. **Start
 folder** is where the sidebar opens, for example `/home/anna`.
 
 Saving back writes a hidden `.octa-part` file next to the target first and
 swaps it in when the upload is complete, so a dropped connection never
-leaves a half-written file under the real name. Copying within one server
-moves the bytes through Octa (SFTP has no server-side copy); moving is the
-server's own rename.
+leaves a half-written file under the real name. On a server that offers it
+(OpenSSH does) the swap is one step, so the old file keeps its name until
+the new one replaces it. Other servers have the old file removed just
+before the swap. Copying within one server moves the bytes through Octa
+(SFTP has no server-side copy); moving is the server's own rename.
 
 **WebDAV** asks for the server address, your user name and an app password.
 For Nextcloud and ownCloud the address is
@@ -2175,11 +2279,11 @@ no CLI at all: set an **OAuth client ID** on the connection (a Desktop-app
 client for Google with its client secret, or a public-client app for Azure with
 its tenant, both registered once in your own cloud console), and a **Sign in
 with browser** button appears. It caches the token for the session; the session
-lasts about an hour, then Octa asks again (no background refresh yet).
+lasts about an hour, then DBMaster asks again (no background refresh yet).
 
 On **Windows**, all three CLIs have native installers (the AWS CLI MSI, the
 Azure CLI MSI, the Google Cloud SDK installer); WSL is not required. If your
-CLI only lives inside WSL, native-Windows Octa will not see it - install the
+CLI only lives inside WSL, native-Windows DBMaster will not see it - install the
 CLI on Windows, or use static keys / a SAS token instead.
 
 ## Browse and open
@@ -2202,7 +2306,7 @@ across the list to rubber-band a run of them (dragging to an edge scrolls,
 so the selection can reach past what is on screen). An "N selected"
 bar appears at the top of the cloud section with a **Union...** button
 (also on the right-click menu of any selected object):
-Octa downloads the selected objects and opens the Union dialog over them,
+DBMaster downloads the selected objects and opens the Union dialog over them,
 with the same column reconciliation as any other union. A folder of
 partitioned parquet parts becomes one table without a tab per object. A
 plain click still just opens the object.
@@ -2247,7 +2351,8 @@ filename overwrite one another rather than being renamed.
 Once the operation has run, the **Cancel** button becomes **Done**.
 
 Within one bucket the provider copies **server-side**, so no bytes pass
-through Octa and a huge object costs one API call. Across buckets,
+through Octa and a huge object costs one API call. An SFTP server has no
+copy of its own, so there the bytes pass through Octa. Across buckets,
 accounts or providers (S3 to GCS, or a bucket to an SFTP server) the
 object is **streamed** in 8 MiB blocks into the destination, so memory
 does not grow with the object.
@@ -2269,7 +2374,7 @@ The connection's own **Allow writes** applies, as for saving. With it
 off the dialog refuses before touching anything.
 
 One operation covers at most 10,000 objects: a folder move cannot be
-resumed, so Octa stops before starting rather than halfway.
+resumed, so DBMaster stops before starting rather than halfway.
 
 The same operations exist without the GUI: `octa --cloud-copy`,
 `--cloud-move`, `--cloud-delete`, `--cloud-ls`, `--cloud-get`,
@@ -2293,11 +2398,14 @@ octa --list-connections
 never appears in the command line. Adding a name that already exists
 replaces it and keeps its stored secret; omitted keys revert to their
 defaults. Only password authentication fits in a spec; the other methods
-need this dialog's Settings form.
+need this dialog's Settings form. A Google Cloud connection's HMAC key pair,
+which only Delta and Iceberg tables in a library use, goes in a variable
+named by `--hmac-env` as `ACCESS_ID:SECRET`, which never appears on the
+command line either.
 
 Two environment variables matter when there is no desktop:
 `OCTA_CONFIG_DIR` says where `settings.toml` lives (a container sets no
-HOME, so without it Octa has nowhere to read or write and says so), and
+HOME, so without it DBMaster has nowhere to read or write and says so), and
 `OCTA_NO_KEYRING=1` skips the OS keyring, which a container never has.
 Secrets then live in `settings.toml`, written chmod 0600, and every
 command that stores one tells you that is where it went.
@@ -2360,7 +2468,7 @@ status comes from the last listing; it is not a live connection (see below).
 A connection that uses **saved keys** shows a **Sign out** button. It removes
 that connection's stored credentials from this computer (the same as **Clear
 secret** in Settings), after a confirm. This is local only - a browser SSO
-session lives in the cloud CLI, not in Octa, so you end that there (for example
+session lives in the cloud CLI, not in DBMaster, so you end that there (for example
 `aws sso logout`). A public connection has nothing to sign out of.
 
 ## Is it always connected?
@@ -2373,14 +2481,14 @@ and nothing that drains while idle.
 
 ## Reading from a plain web address
 
-Anywhere Octa takes a file it also takes a URL, and an ordinary `http://` or
-`https://` address needs no configuration at all: Octa downloads it to a
+Anywhere DBMaster takes a file it also takes a URL, and an ordinary `http://` or
+`https://` address needs no configuration at all: DBMaster downloads it to a
 temporary file and reads that. Use **File > Open URL...**, or pass the address
 on the command line.
 
 The format is taken from the URL's path and any query string is ignored, so a
 signed link ending `sales.csv?token=...` still reads as CSV. A URL with no
-extension falls back to content sniffing. Reading is one-way: Octa never
+extension falls back to content sniffing. Reading is one-way: DBMaster never
 writes back to a web address, and a response that is not a success is reported
 with its status code rather than opened, so a 404 page is never parsed as a
 one-column table.
@@ -2388,7 +2496,7 @@ one-column table.
 Cloud object URLs are the other case on this page: they resolve through your
 saved connections and their credentials, and they can be written to.
 
-When the address comes from the assistant rather than from you, Octa resolves
+When the address comes from the assistant rather than from you, DBMaster resolves
 the host first and refuses anything that is not a public address: loopback,
 private ranges, and link-local (which includes the cloud metadata endpoint).
 A document can contain a URL, so without that rule a spreadsheet could talk
@@ -2405,7 +2513,7 @@ window stays usable while it happens.
 ### When the link sends you somewhere else
 
 A link can bounce you on to a different address, and the file you end up with
-is the one at the end of that chain, not the one you typed. Octa follows the
+is the one at the end of that chain, not the one you typed. DBMaster follows the
 chain itself, and if it ended somewhere other than the address you gave, it
 shows you both and asks before opening anything. The file is already
 downloaded at that point but nothing has been opened, so declining costs you
@@ -2414,7 +2522,7 @@ nothing.
 That question is on by default and lives under **Settings > Opening files > Ask
 about redirects**. Turning it off asks you to confirm, because the
 confirmation is the only place a changed destination is visible: with it off,
-Octa opens whatever the link finally points at without mentioning that it
+DBMaster opens whatever the link finally points at without mentioning that it
 changed.
 
 One case is refused outright rather than offered as a choice: an address on
@@ -2449,9 +2557,11 @@ Open **Help > Settings** (default **F3**). Categories are collapsible.
 Every text in the dialog can be marked and copied, and long descriptions
 wrap with the window.
 
-**Apply** also saves what a connection or profile form still holds (Cloud
-storage, Databases, API endpoints, Chat profiles), as that form's own Save
-button would. When one cannot be saved yet, for example because it has no
+**Apply** saves the settings and closes the window. **Save** does the same
+but keeps the window open, and says **Settings saved** beside the buttons
+(or why the file could not be written). Both also save what a connection or profile form
+still holds (Cloud storage, Databases, API endpoints, Chat profiles), as that
+form's own Save button would. When one cannot be saved yet, for example because it has no
 name, Settings stays open with the reason shown in that form.
 
 
@@ -2460,8 +2570,9 @@ The sections, in the order the dialog shows them:
 - **Appearance**: language, font size, **Zoom step** (how much one zoom
   step changes the size, 5% unless changed, 1% to 25%), theme, body font,
   custom font,
-  icon colour, **Window controls in toolbar** (Octa's own title bar, after
-  a restart) and **Message timeout**. The chosen theme applies when you
+  icon colour, **Window controls in toolbar** (DBMaster's own title bar, after
+  a restart), **Reduce motion** (no animations or smooth scrolling) and
+  **Message timeout**. The chosen theme applies when you
   press **Apply**.
 - **Opening files**: everything that decides what happens when a file
   opens. How many recent files to list, extensions to open as plain text,
@@ -2485,7 +2596,8 @@ The sections, in the order the dialog shows them:
   alternating row colours, **Sort text** (letter by letter or natural),
   **Duration format** (Clock, Days or ISO 8601), thousand separators +
   number style (English / European), negative numbers in red, edit
-  highlight, cell line breaks, clickable web links, binary display mode
+  highlight, cell line breaks, clickable web links, whether a copy takes
+  hidden columns along (**Copy hidden columns**), binary display mode
   (Binary / Hex / Text), default mark colour, and what **Filter to
   marked** keeps for a marked cell.
 - **Panels**: where each dockable panel sits, including the cloud and the
@@ -2500,7 +2612,7 @@ The sections, in the order the dialog shows them:
   editors (Alt+click, Ctrl+click or Off; the caret keys are under
   **Shortcuts**), column colours in the raw CSV/TSV view, the warning
   before un-formatting the raw view, and where a notebook's output goes.
-- **SQL**, in six groups you open as needed:
+- **SQL**, in seven groups you open as needed:
   - **Panel**: open the SQL panel by default, **Keep the SQL editor open**
     (closing a tab or opening a file keeps the editor and your queries;
     on by default), **Ask before deleting a snippet** (on by default; off
@@ -2520,6 +2632,16 @@ The sections, in the order the dialog shows them:
     line (each explained with an example under its field; an empty clause
     width uses the list width), blank lines between statements, a closing
     semicolon. A live preview shows the result.
+  - **Libraries**: **Ask when libraries read from one source** (on by
+    default; off runs such a query at once), **Keep a fetched table for
+    minutes** when its source cannot tell whether it changed (0, fetch
+    again every query), **Keep fetched tables when Octa closes** (off; on,
+    the next session reuses them, with or without Reopen last session),
+    **Size
+    limit for fetched tables** (1 GB, in MB or GB, or **Unlimited**),
+    **Objects listed in a cloud folder at most** (100,000, or **Unlimited**,
+    past which a cloud library reading subfolders stops and says so) and
+    **Folder for fetched tables** (Choose folder / Use default).
 - **MCP**: default row limit (with **Unlimited** toggle) and per-cell
   byte cap for the `octa --mcp` server. Read at server startup, so
   changes require a restart.
@@ -2541,34 +2663,46 @@ The sections, in the order the dialog shows them:
   model, temperature, thinking, answer length, Pro mode, base URL or,
   for a subscription provider, the program's path, its own API key and
   **Allow writes**, and optionally its own tool iterations, response
-  tokens, result row limit and export folder, all per profile),
+  tokens, result row limit and export folder, all per profile; the `::`
+  handle and the arrows change their order),
   **Global options**
   (the preset model list, Ollama URL, and the defaults a profile uses
   where it sets nothing: max tool iterations, max response
   tokens, the result row limit with **Unlimited** and the export
   folder, then panel position, backups before modifying, Markdown in
-  replies, **Apply writing changes directly**, the tool-call audit log
-  and which tools the assistant may use)
+  replies, **Ask sends example values** (off by default), **Questions Ask
+  remembers** (50, and 0 keeps none), **Apply writing changes directly**,
+  the tool-call audit log and which tools the assistant may use)
   and **API keys**. See the **Assistant** section.
-- **Cloud storage**: the per-connection **Allow writes** switch and
-  your saved S3 / Azure / GCS / SFTP / WebDAV connections (with their
-  credentials). See the **Cloud Storage** section.
+- **Cloud storage**: the per-connection **Allow writes** and **Ask before
+  the Assistant uses this connection** switches and your saved S3 / Azure /
+  GCS / SFTP / WebDAV connections (with their credentials). The `::` handle
+  and the arrows change the order. See the **Cloud Storage** section.
 - **Databases**: your saved database connections and DuckDB / SQLite
   files: engine, host, port, database, user, sign-in, the jump host,
-  **Allow writes**, the query timeout and, for PostgreSQL, Redshift and
+  **Allow writes**, **Ask before the Assistant uses this connection**, the
+  query timeout and, for PostgreSQL, Redshift and
   MySQL, **SSL mode**, **CA file** and **Connect via**. **Confirm
   database write-back**, **Run analyses on the database** and **Refuse
   column changes in database files** are there too (the last one, on by
   default, refuses a save that adds or removes columns in a SQLite,
   DuckDB or GeoPackage file, in the app and for the MCP server), with the two minimum **Auto-refresh** intervals (5 s, and 60 s on
-  BigQuery, Athena and Snowflake). See the **Database Connections** section.
-- **API endpoints**: saved REST and JSON endpoints with their credentials
-  and a **Test** button. See the **API Endpoints** section.
+  BigQuery, Athena and Snowflake). The `::` handle and the arrows change the
+  order. See the **Database Connections** section.
+- **Libraries**: your saved libraries, with Edit and Remove, and the form:
+  name, source (a database connection and the part of it, a folder or file,
+  a cloud connection and a folder or object), **Fetch all rows**, the
+  **Write it as** preview and **Test connection**. The `::` handle and the
+  arrows change the order. See the **Libraries** section.
+- **API endpoints**: saved REST and JSON endpoints with their credentials,
+  **Ask before the Assistant uses this endpoint** and a **Test** button. The
+  `::` handle and the arrows change the order. See the **API Endpoints**
+  section.
 - **Map**: default mode (Tiles / Geometry only), tile URL template,
   fall-back-to-geometry toggle for offline / blocked tile fetches.
 - **Directory Tree**: sidebar position of the folder browser (left /
   right / top / bottom), "show only openable files" (on by default) to
-  hide files Octa can't open, and the git marks (uncommitted changes,
+  hide files DBMaster can't open, and the git marks (uncommitted changes,
   changes on this branch, base branch, refresh interval).
 - **Shortcuts**: rebind any keyboard shortcut. Conflicting bindings are
   flagged.
@@ -2583,12 +2717,12 @@ The sections, in the order the dialog shows them:
   categories, the cloud folder union cap and parallel cloud connections, and
   the **Change type** date layout sample.
 - **Window**: initial size, start maximised, open files in the running
-  Octa, the **Read-only mode notice**, and the finish notification.
-  **Open files in the running Octa** (default on) sends a file opened
-  from outside to the Octa already open instead of starting another.
+  DBMaster, the **Read-only mode notice**, and the finish notification.
+  **Open files in the running DBMaster** (default on) sends a file opened
+  from outside to the DBMaster already open instead of starting another.
   **Read-only mode notice** (default on) explains read-only mode each time
   F8 switches it. **Notify me when a long task finishes** (default on),
-  **Notify after (seconds)** (default 5) and **Also when Octa is in
+  **Notify after (seconds)** (default 5) and **Also when DBMaster is in
   front** (default off), see Notifications. The initial size is the
   pixel size of the window when it is *not* maximised, and runs from
   400 x 300 up to 7680 x 4320. A maximised window always fills the screen,
@@ -2596,14 +2730,14 @@ The sections, in the order the dialog shows them:
   maximised" off), which is why every size setting looks identical while
   the window is maximised. Dragging the window small is not remembered
   between launches, so pick the size here if you want to start that way.
-  Octa stays usable right down at 400 x 300: the toolbar, the tab bar and
+  DBMaster stays usable right down at 400 x 300: the toolbar, the tab bar and
   the status bar scroll sideways under the mouse wheel when their contents
   no longer fit, docked panels never take more than two thirds of the
   window so the table keeps its share, and dialogs are held inside the
   window instead of opening partly off-screen.
 - **Updates**: "check for updates at start" and "show what a new release
   brings", both on by default. See the **Updates** section.
-- **Diagnostics**: **Debug logging**, which raises the log Octa always
+- **Diagnostics**: **Debug logging**, which raises the log DBMaster always
   keeps from info to debug level and switches on widget overlays, and a
   button that opens the log folder. See the **Debug & Reports** section.
 
@@ -2646,7 +2780,7 @@ Dark:
 
 ## Status messages
 
-Octa reports what it just did in a line under the toolbar: a file saved, a
+DBMaster reports what it just did in a line under the toolbar: a file saved, a
 connection refused, a query that returned nothing. **Message timeout**, under
 **Appearance**, sets how long that line stays before it fades. Ten seconds by
 default.
@@ -2663,11 +2797,12 @@ handled better by the two rules below.
 
 The timeout cannot be switched off, and anything below three seconds is treated
 as three. A message that never expires would sit over the status bar until you
-restart Octa, with no way back.
+restart DBMaster, with no way back.
 
 **Reset to defaults**, in the dialog footer, puts every setting back the way it
-shipped. Your content is kept: saved database and cloud connections, the keys
-stored for them, your chat profiles and your pinned tabs all survive it. Custom
+shipped. Your content is kept: saved database and cloud connections, API
+endpoints, libraries, the keys stored for them, your chat profiles and your
+pinned tabs all survive it. Custom
 keyboard shortcuts are settings, so those do go back to default. Nothing is
 written until you click Apply, so Cancel still undoes the reset.
 
@@ -2681,7 +2816,7 @@ Settings persist to:
 pub const EARLIER_VERSIONS: &str = r#"# Earlier Versions
 
 Turn on **Settings > Saving files > Keep earlier versions**, and every time you save
-over a file, Octa first keeps a copy of the version it replaces. It is off by
+over a file, DBMaster first keeps a copy of the version it replaces. It is off by
 default, because the copies use disk space.
 
 **File > Earlier versions...** lists them for the file of the active tab,
@@ -2702,7 +2837,7 @@ version of each file always stays, even if it alone is bigger than the space
 limit.
 
 **Where they live.** **Settings > Saving files > Keep them in** picks one of four
-places: **Octa's own folder** (the default, the `versions` folder inside Octa's
+places: **DBMaster's own folder** (the default, the `versions` folder inside DBMaster's
 settings folder), **a folder you choose** (one folder for the versions of
 every file), **a subfolder next to the file** (a `.octa-versions` folder beside
 each file) or **right beside the file** (`sales.20261020-140211-123.csv` next
@@ -2713,7 +2848,7 @@ off.
 
 **What gets a version.** Every Save and Save as that writes over an existing
 file. Auto-save keeps a file's version only the first time it saves that file
-after Octa starts, so the timer cannot push your useful versions out. A cloud
+after DBMaster starts, so the timer cannot push your useful versions out. A cloud
 object keeps nothing here (its storage has its own versioning); a `.gz` or
 `.zst` file keeps the compressed file. If keeping the version fails, the save
 stops with a message rather than overwriting without a way back.
@@ -2747,13 +2882,13 @@ Columns that exist in only one of the two versions are named in the banner
 and left out of the comparison. A long comparison shows a spinner and can be
 cancelled.
 
-**Restore** is not offered: Octa reads Delta and Iceberg tables but never
+**Restore** is not offered: DBMaster reads Delta and Iceberg tables but never
 writes them.
 
-If a version's data files have been deleted, usually by `VACUUM`, Octa says
+If a version's data files have been deleted, usually by `VACUUM`, DBMaster says
 so instead of opening it.
 
-A **Lance** dataset keeps its versions too, but Octa cannot list them yet, so
+A **Lance** dataset keeps its versions too, but DBMaster cannot list them yet, so
 the dialog says that instead. Every save adds a version and the earlier ones
 stay in the folder.
 
@@ -2771,7 +2906,7 @@ octa --sql data.csv -q "SELECT * FROM iceberg_scan('sales_iceberg', allow_moved_
 
 pub const NOTIFICATIONS: &str = r#"# Notifications
 
-Octa can tell you when a long task is done, so you can work in another
+DBMaster can tell you when a long task is done, so you can work in another
 program meanwhile. It is on by default; **Settings > Window > Notify me
 when a long task finishes** turns it off.
 
@@ -2783,12 +2918,12 @@ All three must be true:
 2. The task ran for at least **Notify after (seconds)**: 5 by default, any
    whole number of 1 or more. Shorter tasks finish while you are still
    watching.
-3. Octa is not the window in front. If you are looking at Octa, there is no
-   pop-up, unless **Also when Octa is in front** is ticked (off by default).
+3. DBMaster is not the window in front. If you are looking at DBMaster, there is no
+   pop-up, unless **Also when DBMaster is in front** is ticked (off by default).
 
 The notification says what finished and how long it took, plus the message
-Octa showed in its status bar at that moment, which tells you whether it
-worked. Every task Octa runs in the background counts:
+DBMaster showed in its status bar at that moment, which tells you whether it
+worked. Every task DBMaster runs in the background counts:
 
 - SQL queries, local and on a database.
 - Reading from a database: a table, Load whole table, table details,
@@ -2813,28 +2948,28 @@ When several run at once, you get one notification when the last one ends.
 ## Your system
 
 - **KDE Plasma**: notifications appear in Plasma's pop-up and history under
-  Octa's name and icon. **System Settings > Notifications > Applications >
-  Octa** mutes them or changes how they show. GNOME and other Linux desktops
+  DBMaster's name and icon. **System Settings > Notifications > Applications >
+  DBMaster** mutes them or changes how they show. GNOME and other Linux desktops
   use the same notification service.
 - **Windows**: nothing to install. The Store version shows its notifications
-  as Octa. The zip and installer versions register Octa's name and icon for
+  as DBMaster. The zip and installer versions register DBMaster's name and icon for
   your user account before their first notification (one registry entry, no
   admin rights).
-- **macOS**: Notification Centre. macOS asks once whether Octa may send
+- **macOS**: Notification Centre. macOS asks once whether DBMaster may send
   notifications.
 
-Nothing is stored and nothing runs in the background for this: Octa notices
+Nothing is stored and nothing runs in the background for this: DBMaster notices
 the moment it was already noticing that the task is done.
 
 **Minimised windows on Wayland.** Some Wayland desktops stop drawing a
-window that is minimised. Octa then notices the end of a task only when its
+window that is minimised. DBMaster then notices the end of a task only when its
 window is shown again, and the notification comes late. A window that is
 merely behind others is not affected.
 "#;
 
 pub const UPDATES: &str = r#"# Updates
 
-Octa checks once per launch whether a newer version has been released, and
+DBMaster checks once per launch whether a newer version has been released, and
 offers to show you what changed. Both halves are optional and both live under
 **Settings > Updates**.
 
@@ -2843,17 +2978,17 @@ offers to show you what changed. Both halves are optional and both live under
 On by default. One request goes to GitHub asking for the latest release. It
 reads a version number and nothing else: the check never downloads a binary
 and never installs anything on its own. If GitHub cannot be reached, or you
-already have the newest version, Octa stays quiet - a failed check at launch
+already have the newest version, DBMaster stays quiet - a failed check at launch
 is not worth a pop-up.
 
-Turn it off and Octa never contacts GitHub unless you ask it to through
+Turn it off and DBMaster never contacts GitHub unless you ask it to through
 **Help > Check for updates**, which still works exactly as before. A
 Microsoft Store copy has the setting but not the menu entry - see below.
 
 ## Show what a new release brings
 
-On by default. After an upgrade, Octa opens a window with the notes for the
-version you are now running. The notes are built into Octa itself, so the
+On by default. After an upgrade, DBMaster opens a window with the notes for the
+version you are now running. The notes are built into DBMaster itself, so the
 window needs no internet connection and has nothing to do with the update
 check: turning "check for updates at start" off does not silence it.
 
@@ -2863,29 +2998,30 @@ opens the window again. To switch the window off for good, turn the setting
 off here.
 
 With the start-up check left on, an available new version is mentioned once in
-the status bar. Its notes are on the release page and in Octa itself once you
+the status bar. Its notes are on the release page and in DBMaster itself once you
 have upgraded.
 
 ## Macs
 
-Octa cannot install an update by itself on a Mac. The Mac release is a signed
-Octa.app, and swapping the program inside it, the way Octa updates itself on
+DBMaster cannot install an update by itself on a Mac. The Mac release is a signed
+DBMaster.app, and swapping the program inside it, the way DBMaster updates itself on
 Linux and Windows, would break that signature, after which macOS refuses to
 start it. **Help > Check for updates** still finds a new version, but instead
 of an **Update now** button it shows the one-line install command and a
 **Copy command** button. Paste the command into Terminal, press Enter, then
-start Octa again.
+start DBMaster again.
 
-The command names the folder your Octa.app is in (unless that is the default
-~/Applications), so the update replaces this copy instead of installing a
-second one beside it.
+The command names the folder where DBMaster.app is installed, unless it is
+already in the default ~/Applications folder. It updates that DBMaster.app
+in place. If you are switching from the former app name, the installer adds
+DBMaster without removing a copy under the old name.
 
 ## Microsoft Store copies
 
 A copy installed from the Microsoft Store is updated by the Store itself, and
-Octa cannot replace its own files there, so it never offers to install
+DBMaster cannot replace its own files there, so it never offers to install
 anything. **Help > Check for updates** is not in the menu; **Help > Updates in
-the Microsoft Store...** takes its place and opens Octa's page in the Store
+the Microsoft Store...** takes its place and opens DBMaster's page in the Store
 app, where an **Update** button waits once the Store offers the new version.
 
 **Check for updates at start** works as it does everywhere else, on by
@@ -2908,18 +3044,18 @@ ten seconds a confirmation gets, so there is time to read one and copy it.
 
 ## The log
 
-Octa always keeps a log, so there is a record when something goes wrong.
-There is no switch to turn it on. It lives in a 'logs' subfolder of Octa's
+DBMaster always keeps a log, so there is a record when something goes wrong.
+There is no switch to turn it on. It lives in a 'logs' subfolder of DBMaster's
 config folder (logs/octa.log), together with crash details (last_crash.txt),
 a run-lock marker (running.lock), and any reports you export. Use **Settings >
 Diagnostics > Open log folder** to jump straight there.
 
-Octa's own code logs at 'info' level; third-party libraries are kept to
+DBMaster's own code logs at 'info' level; third-party libraries are kept to
 warnings and errors so the log stays readable.
 
 ## Size limit and rotation
 
-The live log is capped at about 5 MB. When it reaches the cap, Octa renames it
+The live log is capped at about 5 MB. When it reaches the cap, DBMaster renames it
 to octa.log.1 (replacing the previous octa.log.1) and starts a fresh octa.log.
 So there are at most two files, about 10 MB total, and the oldest entries are
 eventually discarded. The same check runs at start-up, so a restart never
@@ -2928,12 +3064,12 @@ keeps appending past the limit.
 ## Debug logging (off by default)
 
 Only the extra detail is opt-in. Turn on **Settings > Diagnostics > Debug
-logging** to raise Octa's own code from 'info' to 'debug' for more detailed
+logging** to raise DBMaster's own code from 'info' to 'debug' for more detailed
 entries (it applies immediately, no restart). Leave it off for normal use:
 debug entries fill the 5 MB cap faster, so the log rotates sooner and keeps
 less history. Switch it on while reproducing a bug, then back off.
 
-Starting Octa as 'OCTA_DEBUG=1 octa' turns the same thing on for one run,
+Starting DBMaster as 'OCTA_DEBUG=1 octa' turns the same thing on for one run,
 without touching any saved setting. That is for the case where the GUI itself
 is the problem and the Settings checkbox cannot be reached. Debug mode also
 logs every mouse press and release (position, whether it counted as a click,
@@ -2947,7 +3083,7 @@ in both.
 
 ## After a crash
 
-Octa records failures two ways. A panic handler writes the time, location,
+DBMaster records failures two ways. A panic handler writes the time, location,
 message, and backtrace to last_crash.txt. A run-lock marker catches harder
 crashes the handler cannot (a native crash or a killed process): if the marker
 is still there at the next launch, the previous run ended uncleanly. Either
@@ -2962,11 +3098,11 @@ your home folder and username are masked, so it is safe to attach to a GitHub
 issue. No cell values or column data are included.
 "#;
 
-pub const EXTERNAL_PROGRAMS: &str = r#"# Other Programs Octa Works With
+pub const EXTERNAL_PROGRAMS: &str = r#"# Other Programs DBMaster Works With
 
-Octa is one program and needs nothing else to open, edit, query and save
+DBMaster is one program and needs nothing else to open, edit, query and save
 files. A few features hand part of their work to another program that you
-install yourself. Octa finds each one on your PATH, starts it when the
+install yourself. DBMaster finds each one on your PATH, starts it when the
 feature needs it, and reads its answer.
 
 None of them is required. When one is missing, only the features that use
@@ -2974,7 +3110,7 @@ it are unavailable, and the app says which program it could not find.
 
 ## At a glance
 
-| Program | Octa uses it for |
+| Program | DBMaster uses it for |
 |---|---|
 | `git` | Comparing a file with an earlier commit, Cell History, the Git marks in the folder sidebar |
 | `aws` (AWS CLI v2) | Amazon S3 sign-in and bucket list, RDS sign-in with IAM, Amazon Athena credentials |
@@ -2987,16 +3123,16 @@ it are unavailable, and the app says which program it could not find.
 
 ## Git
 
-Octa calls `git` to read history. It never commits, pushes or changes a
+DBMaster calls `git` to read history. It never commits, pushes or changes a
 repository. Without Git, the Git compare, Cell History and the sidebar
 marks have nothing to show. Comparing two files or two tabs works as
 before.
 
 ## AWS, Azure and Google Cloud CLIs
 
-These three do the signing in, so Octa never handles your cloud password
+These three do the signing in, so DBMaster never handles your cloud password
 or your second factor. You sign in once with the vendor's own program, in
-your browser, and Octa asks that program for a short-lived token when it
+your browser, and DBMaster asks that program for a short-lived token when it
 needs one.
 
 For cloud storage, the **Sign in** button runs `aws sso login`, `az login`
@@ -3019,28 +3155,28 @@ system.
 ## Ollama
 
 With Ollama the assistant runs on a model on your own computer and nothing
-leaves it. Octa talks to the Ollama server, lists the models you have
-pulled, and can start and stop the server. A server Octa started is
-stopped when Octa closes.
+leaves it. DBMaster talks to the Ollama server, lists the models you have
+pulled, and can start and stop the server. A server DBMaster started is
+stopped when DBMaster closes.
 
 ## Claude Code CLI, GitHub Copilot CLI and Codex CLI
 
 A subscription profile runs the assistant on a plan you already pay for,
-instead of an API key. Octa starts your own `claude`, `copilot` or `codex`
+instead of an API key. DBMaster starts your own `claude`, `copilot` or `codex`
 in an empty temporary folder, hands it one question and reads the answer. It
 also asks the program which models it offers, to fill the Model dropdown.
-Octa never sees your sign-in. To show your plan and its limits it also
+DBMaster never sees your sign-in. To show your plan and its limits it also
 runs `claude auth status` and, for Codex, starts `codex app-server` for a
 moment; neither sends a question to a model. Claude gets one fixed
 three-word question once per start, since it reports its limits only
-beside an answer. The program never runs Octa's
+beside an answer. The program never runs DBMaster's
 tools itself.
-It asks for one in its answer and Octa runs it, so a step that uses a tool
+It asks for one in its answer and DBMaster runs it, so a step that uses a tool
 starts the program once more. See the Assistant section.
 
-## Parts of your system Octa calls
+## Parts of your system DBMaster calls
 
-These come with the operating system. They are listed so that nothing Octa
+These come with the operating system. They are listed so that nothing DBMaster
 starts is a surprise.
 
 | What | Program | When |
@@ -3051,24 +3187,60 @@ starts is a surprise.
 | Refresh the desktop's icon cache | `gtk-update-icon-cache`, `xdg-icon-resource`, `update-desktop-database` (Linux only) | After you change the app icon in Settings |
 | Stop a local model server | `pkill` (Linux, macOS), `taskkill` (Windows) | When you stop Ollama from the assistant panel |
 
+## DuckDB add-ons Octa downloads
+
+Octa's SQL engine is DuckDB, which loads some of its parts as add-ons (DuckDB
+calls them extensions). The ones everyday work needs, for time zones, JSON and
+Parquet, are built into Octa. The others are downloaded the first time you use
+the feature:
+
+| Feature | Add-on | Download |
+|---|---|---|
+| Open a Delta Lake folder | `delta` | 23 to 31 MB |
+| Open an Iceberg folder | `iceberg`, `avro` | 14 to 19 MB |
+| Open or save a Lance dataset | `lance` | 74 to 93 MB |
+| A library over a PostgreSQL or Redshift connection, or copy a table from or to one | `postgres` | 15 to 19 MB |
+| A library over a MySQL connection, or copy a table from or to one | `mysql` | 14 to 19 MB |
+| A library over a SQLite file | `sqlite` | 13 to 17 MB |
+| A Delta or Iceberg table in a cloud library: S3 or Google Cloud | `httpfs` | 6 to 17 MB |
+| A Delta or Iceberg table in a cloud library: Azure | `azure` | 6 to 15 MB |
+| A Delta or Iceberg table in a cloud library: S3 with a profile or SSO | `aws` | 16 to 23 MB |
+| A query of yours that uses one, such as `read_xlsx` or an `https://` address | `excel`, `httpfs`, ... | varies |
+
+They come from `extensions.duckdb.org`. The request names the DuckDB version
+and your platform, and nothing about you or your data. DuckDB checks each
+add-on's signature before it loads it.
+
+They are kept in the `.duckdb` folder of your home directory and work offline
+from then on. An Octa with a newer DuckDB downloads its own copy once.
+
+Without a network, only the feature in the table fails, and the message says
+so. A SQLite file's tables are then copied instead.
+
+Credentials made with DuckDB's own command line (`CREATE PERSISTENT SECRET`, in
+`~/.duckdb/stored_secrets`) work in your own SQL, in the SQL panel and with
+`--sql`. Octa keeps them out of the SQL the assistant and the MCP server run,
+and out of its own reads of Delta, Iceberg and Lance tables, so an agent's SQL
+reaches no storage with them.
+
 ## Good to know
 
-Octa looks on your PATH. A program installed only inside WSL is not
-visible to Octa on Windows.
+DBMaster looks on your PATH. A program installed only inside WSL is not
+visible to DBMaster on Windows.
 
 A program started from a desktop icon may see a shorter PATH than your
-terminal does. If a program works in the terminal and Octa cannot find it,
-start Octa from that terminal once to confirm, then add the program's
+terminal does. If a program works in the terminal and DBMaster cannot find it,
+start DBMaster from that terminal once to confirm, then add the program's
 folder to the PATH your desktop uses. A subscription profile can instead
 name the program's full path.
 
 Each program runs under its own terms and privacy policy. What it sends
-and stores is described by its vendor, not by Octa.
+and stores is described by its vendor, not by DBMaster.
 
 ## When something does not work
 
-- **Installed it, still missing.** Octa reads your PATH when it starts.
-  Restart Octa after installing, so a folder the installer added is seen.
+- **Installed it, still missing.** DBMaster reads your PATH when it starts.
+  Restart DBMaster after installing, so a folder the installer added is seen.
 - **Git features show nothing.** Run `git --version` in a terminal. The
   greyed Cell History entry says why in its hover, ending in "Is Git
   installed and on your PATH?" when Git is missing. The file also has to
@@ -3082,7 +3254,7 @@ and stores is described by its vendor, not by Octa.
 
 pub const API_ENDPOINTS: &str = r#"# API Endpoints
 
-Octa reads saved REST and JSON endpoints as tables. It applies the
+DBMaster reads saved REST and JSON endpoints as tables. It applies the
 endpoint's authentication and walks its pagination, so opening one
 gives you every page's rows, not just the first page.
 
@@ -3099,6 +3271,21 @@ Press **Test**. It fetches the first page and reports how many rows
 came back and what columns they make, without saving anything. It
 also lists every array of objects it found in the response, so you
 can pick which one holds the rows instead of typing a path.
+
+**Ask before the Assistant uses this endpoint**, on by default, makes the
+assistant ask you before it calls the endpoint, once per chat. Off, it
+calls the endpoint without asking.
+
+**Change the order** of saved endpoints with the `::` handle in front of
+each one: drag it up or down, or click the arrows to move it one place.
+Every list that offers endpoints shows them in this order once you press
+**Apply** or **Save**.
+
+Each endpoint needs its own name: Save is greyed while another endpoint has
+the same name, ignoring capitals. The command line and the assistant find an
+endpoint by its name or id, so a name that two endpoints share (only possible
+in a settings file from before this rule) is refused with both listed, rather
+than resolved by their order.
 
 ## Pagination
 

@@ -61,6 +61,38 @@ impl Cli {
     fn stray_modifier(&self) -> Option<&'static str> {
         [
             (
+                self.join_dry_run,
+                self.join,
+                "--join-dry-run works with --join",
+            ),
+            (
+                !self.mark_rows.is_empty(),
+                self.to_workbook.is_some(),
+                "--mark-rows works with --to-workbook",
+            ),
+            (
+                self.mark_rules.is_some(),
+                self.to_workbook.is_some(),
+                "--mark-rules works with --to-workbook",
+            ),
+            (
+                self.mark_dry_run,
+                self.to_workbook.is_some()
+                    && (self.mark_rules.is_some() || !self.mark_rows.is_empty()),
+                "--mark-dry-run needs --to-workbook and --mark-rules or --mark-rows",
+            ),
+            (
+                self.mark_summary,
+                self.to_workbook.is_some()
+                    && (self.mark_rules.is_some() || !self.mark_rows.is_empty()),
+                "--mark-summary needs --to-workbook and --mark-rules or --mark-rows",
+            ),
+            (
+                self.hmac_env.is_some(),
+                self.add_connection.is_some(),
+                "--hmac-env works with --add-connection",
+            ),
+            (
                 self.calc_column.is_some(),
                 self.calculate.is_some(),
                 "--calc-column works with --calculate",
@@ -459,7 +491,7 @@ impl Cli {
                 None => None,
             };
             return Ok(Some(Action::Sql {
-                path: p.clone(),
+                path: p.clone().unwrap_or_default(),
                 query: q,
                 extras,
                 attachments,
@@ -1009,6 +1041,7 @@ impl Cli {
                 join_file: self.join_file.clone(),
                 join_on,
                 join_type: self.join_type.clone(),
+                dry_run: self.join_dry_run,
             }));
         }
         if let Some(p) = &self.dedupe {
@@ -1291,9 +1324,24 @@ impl Cli {
             }));
         }
         if let Some(out) = &self.to_workbook {
+            if self.mark_rules.is_some() && !self.mark_rows.is_empty() {
+                return Err("use --mark-rules or --mark-rows, not both");
+            }
             return Ok(Some(Action::ToWorkbook {
                 out: out.clone(),
                 inputs: self.files.clone(),
+                row_rules_file: self.mark_rules.clone(),
+                mark_dry_run: self.mark_dry_run,
+                mark_summary: self.mark_summary,
+                marks: self
+                    .mark_rows
+                    .chunks_exact(3)
+                    .map(|arg| super::workbook::marks::RowMark {
+                        column: arg[0].clone(),
+                        equals: arg[1].clone(),
+                        colour: arg[2].clone(),
+                    })
+                    .collect(),
             }));
         }
         if let Some(path) = &self.sync_sql {
@@ -1456,10 +1504,23 @@ impl Cli {
             return Ok(Some(Action::AddConnection {
                 spec: spec.clone(),
                 secret_env: self.secret_env.clone(),
+                hmac_env: self.hmac_env.clone(),
             }));
         }
         if let Some(name) = &self.remove_connection {
             return Ok(Some(Action::RemoveConnection(name.clone())));
+        }
+        if self.list_libraries {
+            return Ok(Some(Action::ListLibraries));
+        }
+        if let Some(spec) = &self.add_library {
+            return Ok(Some(Action::AddLibrary(spec.clone())));
+        }
+        if let Some(name) = &self.remove_library {
+            return Ok(Some(Action::RemoveLibrary(name.clone())));
+        }
+        if let Some(name) = &self.test_library {
+            return Ok(Some(Action::TestLibrary(name.clone())));
         }
         if let Some(shell) = self.completions {
             return Ok(Some(Action::Completions(shell)));

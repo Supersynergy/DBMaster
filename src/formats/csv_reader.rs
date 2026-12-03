@@ -2,7 +2,19 @@ use crate::data::num_parse::is_zero_padded_integer;
 use crate::data::{CellValue, ColumnInfo, DataTable};
 use crate::formats::FormatReader;
 use anyhow::Result;
-use std::path::Path;
+use std::{
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    path::Path,
+};
+
+#[path = "delimited_prefix.rs"]
+mod delimited_prefix;
+
+pub(super) fn declared_separator(path: &Path) -> Option<u8> {
+    let mut file = File::open(path).ok()?;
+    delimited_prefix::read_prefix(&mut file).ok()?.map(|(delimiter, _)| delimiter)
+}
 
 pub struct CsvReader;
 
@@ -76,6 +88,9 @@ impl FormatReader for TsvReader {
 pub fn detect_delimiter(path: &Path) -> Option<u8> {
     const SNIFF_BYTES: usize = 1 << 20;
     let raw = read_prefix(path, SNIFF_BYTES)?;
+    if let Some((delimiter, _)) = delimited_prefix::split_prefix(&raw) {
+        return Some(delimiter);
+    }
     let mut text = String::from_utf8_lossy(&raw).into_owned();
     // A full buffer most likely cut the last line short, and a short line
     // would break the consistency check below: leave it out.
@@ -270,13 +285,47 @@ pub struct RepairPlan {
     pub options: ReadOptions,
 }
 
+// The CSV parser uses logical offsets from the header. Chunk retries must
+// translate SEEK_SET back to the physical file even after skipping metadata.
+struct CsvBody {
+    file: File,
+    offset: u64,
+}
+
+impl Read for CsvBody {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buf)
+    }
+}
+
+impl Seek for CsvBody {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        let start = |n: u64| self.offset.checked_add(n)
+            .ok_or_else(|| io::Error::other("CSV seek offset overflow"));
+        let physical = match from {
+            SeekFrom::Start(n) => SeekFrom::Start(start(n)?),
+            from => from,
+        };
+        self.file.seek(physical)?.checked_sub(self.offset)
+            .ok_or_else(|| io::Error::other("CSV seek before the header"))
+    }
+}
+
+fn streaming_reader(path: &Path, delimiter: u8) -> Result<csv::Reader<CsvBody>> {
+    let mut file = File::open(path)?;
+    let offset = if let Some((declared, bytes)) = delimited_prefix::read_prefix(&mut file)? {
+        anyhow::ensure!(declared == delimiter, "Declared delimiter differs from the selected delimiter.");
+        bytes
+    } else {
+        0
+    };
+    file.seek(SeekFrom::Start(offset))?;
+    Ok(csv::ReaderBuilder::new().delimiter(delimiter).has_headers(true)
+        .flexible(true).from_reader(CsvBody { file, offset }))
+}
+
 fn read_delimited(path: &Path, delimiter: u8, format_name: &str) -> Result<DataTable> {
-    let rdr = csv::ReaderBuilder::new()
-        .delimiter(delimiter)
-        .has_headers(true)
-        .flexible(true)
-        .from_path(path)?;
-    build_table_from_reader(rdr, path, format_name, false)
+    build_table_from_reader(streaming_reader(path, delimiter)?, path, format_name, false)
 }
 
 /// Strip a leading UTF-8 BOM and any control characters other than the
@@ -298,7 +347,11 @@ pub fn read_delimited_opts(
     format_name: &str,
     opts: &ReadOptions,
 ) -> Result<DataTable> {
-    let raw = std::fs::read(path)?;
+    let mut raw = std::fs::read(path)?;
+    let declared = delimited_prefix::split_prefix(&raw);
+    if let Some((_, offset)) = declared {
+        raw.drain(..offset as usize);
+    }
     let mut content = if opts.lossy_utf8 {
         String::from_utf8_lossy(&raw).into_owned()
     } else {
@@ -307,7 +360,8 @@ pub fn read_delimited_opts(
     if opts.strip_bom_controls {
         content = strip_bom_and_controls(&content);
     }
-    let delimiter = opts.delimiter.unwrap_or(default_delimiter);
+    let delimiter = opts.delimiter.or(declared.map(|(delimiter, _)| delimiter))
+        .unwrap_or(default_delimiter);
     let rdr = csv::ReaderBuilder::new()
         .delimiter(delimiter)
         .has_headers(true)
@@ -580,20 +634,37 @@ pub fn analyze_delimited(path: &Path, default_delimiter: u8) -> Option<RepairPla
     // Ragged rows: record field counts disagree with the header under the
     // chosen delimiter.
     let delim = options.delimiter.unwrap_or(default_delimiter);
+    let offset = delimited_prefix::split_prefix(valid_prefix.as_bytes())
+        .map_or(0, |(_, offset)| offset as usize);
+    let body = &valid_prefix.as_bytes()[offset..];
     let mut rdr = csv::ReaderBuilder::new()
         .delimiter(delim)
         .has_headers(true)
         .flexible(true)
-        .from_reader(valid_prefix.as_bytes());
+        .from_reader(body);
     let header_len = rdr.headers().map(|h| h.len()).unwrap_or(0);
     if header_len > 0 {
-        let ragged = rdr
-            .records()
-            .take(200)
-            .filter_map(|r| r.ok())
-            .any(|r| r.len() != header_len);
-        if ragged {
-            issues.push("Rows have inconsistent column counts".to_string());
+        let mut line = 1 + u64::from(offset > 0);
+        let mut cursor = 0;
+        let mut previous_cr = false;
+        let ragged: Vec<u64> = rdr.records().take(200)
+            .filter_map(|record| record.ok())
+            .filter(|r| r.len() != header_len)
+            .filter_map(|r| {
+                let start = usize::try_from(r.position()?.byte()).ok()?;
+                // The parser can leave an LF of CRLF for the following
+                // record. Skip that and any blank physical lines before it.
+                let next = start + body.get(start..)?.iter()
+                    .take_while(|byte| matches!(byte, b'\r' | b'\n')).count();
+                for &byte in body.get(cursor..next)? {
+                    line += u64::from(byte == b'\r' || (byte == b'\n' && !previous_cr));
+                    previous_cr = byte == b'\r';
+                }
+                cursor = next;
+                Some(line)
+            }).collect();
+        if !ragged.is_empty() {
+            issues.push(ragged_issue(header_len, &ragged));
             // Repair by widening the table so extra fields keep their own
             // columns rather than being silently dropped.
             options.preserve_ragged = true;
@@ -605,6 +676,24 @@ pub fn analyze_delimited(path: &Path, default_delimiter: u8) -> Option<RepairPla
     } else {
         Some(RepairPlan { issues, options })
     }
+}
+
+/// The ragged-rows issue with the lines to look at, so the user can find
+/// them in the file: the expected field count, up to five line numbers
+/// (1-based, as an editor counts them) and how many more there are.
+fn ragged_issue(expected: usize, lines: &[u64]) -> String {
+    const SHOWN: usize = 5;
+    let listed: Vec<String> = lines.iter().take(SHOWN).map(u64::to_string).collect();
+    let more = lines.len().saturating_sub(SHOWN);
+    let tail = if more > 0 {
+        format!(" and {more} more")
+    } else {
+        String::new()
+    };
+    format!(
+        "Rows have inconsistent column counts (expected {expected} fields): line {}{tail}",
+        listed.join(", ")
+    )
 }
 
 /// Read up to `max` bytes from the start of a file (best effort).
@@ -681,11 +770,7 @@ pub fn load_csv_rows_chunk(
         exhausted,
         resume,
     } = sink;
-    let mut rdr = csv::ReaderBuilder::new()
-        .delimiter(delimiter)
-        .has_headers(true)
-        .flexible(true)
-        .from_path(path)?;
+    let mut rdr = streaming_reader(path, delimiter)?;
 
     let mut record = csv::StringRecord::new();
     let resume_at = resume

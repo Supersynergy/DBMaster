@@ -112,6 +112,7 @@ pub(super) fn append(prep: &mut ChartPrep, cfg: &ChartConfig, input: &str) -> Op
     series.push(ChartSeries {
         name: format!("{}: {}", t("chart.target_line"), input.trim()),
         points: vec![[low, target], [high, target]],
+        gaps: Vec::new(),
     });
     Some(slot)
 }

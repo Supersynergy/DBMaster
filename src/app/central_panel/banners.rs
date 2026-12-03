@@ -410,6 +410,9 @@ impl OctaApp {
         let Some(tab) = self.tabs.get_mut(warning.tab_idx) else {
             return;
         };
+        // Restoring source data bypasses the undo log and can leave
+        // both the row allocation and the declared types unchanged.
+        tab.fence_related_history(None);
         for entry in &warning.entries {
             if entry.col_idx >= tab.table.col_count() {
                 continue;
@@ -443,6 +446,9 @@ impl OctaApp {
         let Some(tab) = self.tabs.get_mut(warning.tab_idx) else {
             return;
         };
+        // Restoring source data bypasses the undo log and can leave
+        // both the row allocation and the declared types unchanged.
+        tab.fence_related_history(None);
         for entry in &warning.entries {
             if entry.col_idx >= tab.table.col_count() {
                 continue;
@@ -467,7 +473,7 @@ impl OctaApp {
     /// Undo the load-time whitespace trim, restoring the original column titles
     /// and cell whitespace recorded in the trim banner's undo log. Called from
     /// the "Dismiss" button on the whitespace-trim banner.
-    fn revert_trimmed_columns(&mut self) {
+    pub(crate) fn revert_trimmed_columns(&mut self) {
         use octa::data::CellValue;
         let Some(warning) = self.pending_trim_warning.take() else {
             return;
@@ -475,6 +481,9 @@ impl OctaApp {
         let Some(tab) = self.tabs.get_mut(warning.tab_idx) else {
             return;
         };
+        // Restoring source data bypasses the undo log and can leave
+        // both the row allocation and the declared types unchanged.
+        tab.fence_related_history(None);
         for (col_idx, title) in &warning.undo.titles {
             if let Some(col) = tab.table.columns.get_mut(*col_idx) {
                 col.name = title.clone();

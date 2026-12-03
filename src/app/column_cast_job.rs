@@ -134,6 +134,8 @@ impl OctaApp {
             ));
             return;
         }
+        // The worker can replace values without a grid undo entry.
+        tab.fence_related_history(None);
         for (row, value) in tab.table.rows.iter_mut().zip(values) {
             if let Some(slot) = row.get_mut(job.col_idx) {
                 *slot = value;

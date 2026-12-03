@@ -8,9 +8,11 @@ use super::state::OctaApp;
 
 pub(crate) mod about;
 pub(crate) mod add_column;
+pub(crate) mod full_table_formula;
 pub(crate) mod ai_report;
 pub(crate) mod anonymize;
 pub(crate) mod api_endpoint;
+pub(crate) mod assistant_consent;
 pub(crate) mod auto_refresh;
 pub(crate) mod bands;
 pub(crate) mod batch_convert;
@@ -22,7 +24,6 @@ pub(crate) mod chat_prompt;
 pub(crate) mod classify;
 pub(crate) mod cloud_transfer;
 pub(crate) mod cloud_upload;
-pub(crate) mod cloud_workspace_picker;
 pub(crate) mod cohort;
 pub(crate) mod column_filter;
 pub(crate) mod column_format;
@@ -59,8 +60,11 @@ pub(crate) mod join;
 pub(crate) mod join_diag;
 pub(crate) mod join_keys;
 pub(crate) mod large_file_notice;
+pub(crate) mod library_same_source;
 pub(crate) mod load_all;
 pub(crate) mod lookups;
+pub(crate) mod model_import;
+pub(crate) mod model_package;
 pub(crate) mod merge_versions;
 pub(crate) mod multi_sort;
 pub(crate) mod new_table;
@@ -126,6 +130,7 @@ impl OctaApp {
     /// false, so calling all of them every frame is cheap.
     pub(crate) fn render_dialogs(&mut self, ctx: &egui::Context) {
         add_column::render_add_column_dialog(self, ctx);
+        full_table_formula::render(self, ctx);
         column_filter::render_column_filter_dialog(self, ctx);
         column_format::render_column_format_dialog(self, ctx);
         delete_columns::render_delete_columns_dialog(self, ctx);
@@ -140,6 +145,7 @@ impl OctaApp {
         raw_perf_prompt::render_raw_perf_prompt_dialog(self, ctx);
         repair_file::render_repair_file_dialog(self, ctx);
         readonly_notice::render_readonly_notice_dialog(self, ctx);
+        assistant_consent::render_assistant_consent(self, ctx);
         date_ambiguity::render_date_ambiguity_dialog(self, ctx);
         number_ambiguity::render_number_ambiguity_dialog(self, ctx);
         settings::render_settings_dialog(self, ctx);
@@ -161,6 +167,7 @@ impl OctaApp {
         drift::render_drift_dialog(self, ctx);
         large_file_notice::render_large_file_notice(self, ctx);
         rel_map::render_rel_map_dialog(self, ctx);
+        rel_map::temporal::render(self, ctx);
         db_copy::render_db_copy_dialog(self, ctx);
         db_export::render_db_export_dialog(self, ctx);
         cloud_transfer::render_cloud_transfer_dialog(self, ctx);
@@ -168,9 +175,9 @@ impl OctaApp {
         unalign_confirm::render_unalign_confirm_dialog(self, ctx);
         refresh::render_refresh_dialog(self, ctx);
         snippet_delete::render_snippet_delete_confirm(self, ctx);
+        library_same_source::render_same_source_confirm(self, ctx);
         about::render_about_dialog(self, ctx);
         ai_report::render_ai_report_dialog(self, ctx);
-        cloud_workspace_picker::render_cloud_workspace_picker(self, ctx);
         update_dialog::render_update_dialog(self, ctx);
         release_notes::render_release_notes_dialog(self, ctx);
         parse_in_new_tab::render_parse_in_new_tab_dialog(self, ctx);
@@ -199,6 +206,7 @@ impl OctaApp {
         report::render_report_dialog(self, ctx);
         fuzzy_join::render_fuzzy_join_dialog(self, ctx);
         multi_sort::render_multi_sort_dialog(self, ctx);
+        self.render_named_views(ctx);
         git_compare::render_git_compare_dialog(self, ctx);
         correlation::render_correlation_dialog(self, ctx);
         lookups::render_lookups_dialog(self, ctx);
@@ -244,7 +252,11 @@ impl OctaApp {
         sql_write_back::render_sql_write_back_dialog(self, ctx);
         self.render_replace_review(ctx);
         self.render_value_fill(ctx);
+        self.render_row_links(ctx);
         // Last, so the command box draws over every dialog.
         self.render_command_search(ctx);
+        self.render_formula_versions(ctx);
+        self.render_model_package(ctx);
+        self.render_model_import(ctx);
     }
 }

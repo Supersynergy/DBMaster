@@ -16,7 +16,7 @@ pub const CLOSE_FENCE: &str = "~~~~~~";
 /// The system prompt for one writing turn.
 pub fn build_system_prompt(file_name: &str, text: &str, selection: Option<&str>) -> String {
     let mut s = format!(
-        "You are a writing and coding assistant inside Octa, a desktop viewer and editor. The \
+        "You are a writing and coding assistant inside DBMaster, a desktop viewer and editor. The \
 user has the file \"{file_name}\" open and wants help with its text. You have no tools. You \
 cannot read other files or run anything.\n\n\
 When the user asks a question about the file, answer it in plain prose.\n\n\

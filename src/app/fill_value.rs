@@ -82,7 +82,7 @@ fn visible_targets(tab: &TabState) -> Result<Vec<Address>, Failure> {
         }
     } else if !st.selected_cells.is_empty() {
         for &(row, col) in &st.selected_cells {
-            if good_row(&row) && good_col(&col) && rows.binary_search(&row).is_ok() {
+            if good_row(&row) && good_col(&col) && tab.visible_row_position(row).is_some() {
                 if out.len() == MAX_CELLS {
                     return Err(Failure::TooLarge);
                 }
@@ -93,7 +93,7 @@ fn visible_targets(tab: &TabState) -> Result<Vec<Address>, Failure> {
     } else if let Some((row, col)) = st.selected_cell
         && good_row(&row)
         && good_col(&col)
-        && rows.binary_search(&row).is_ok()
+        && tab.visible_row_position(row).is_some()
     {
         out.push((row, col));
     }

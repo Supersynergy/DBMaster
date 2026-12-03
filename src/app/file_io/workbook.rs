@@ -19,6 +19,9 @@ mod sparse;
 #[path = "workbook_times.rs"]
 mod times;
 
+#[path = "../../formats/xlsx_integer.rs"]
+mod integers;
+
 #[derive(Default)]
 struct PatchTypes {
     date_1904: bool,
@@ -127,7 +130,11 @@ fn cell_value(value: &CellValue) -> Result<(&'static str, String)> {
             )
         }
         CellValue::Bool(b) => ("b", format!("<v>{}</v>", u8::from(*b))),
-        CellValue::Int(n) if n.unsigned_abs() <= 999_999_999_999_999 => {
+        CellValue::Int(n) => {
+            ensure!(
+                integers::exact_number(*n).is_some(),
+                "This integer cannot be stored exactly as an Excel number. Use Export workbook to keep its digits as text"
+            );
             ("n", format!("<v>{n}</v>"))
         }
         CellValue::Float(n) if n.is_finite() => ("n", format!("<v>{n}</v>")),
@@ -394,7 +401,7 @@ fn copy_file_metadata(source: &File, destination: &File) -> Result<()> {
 fn same_value(a: &CellValue, b: &CellValue) -> bool {
     match (a, b) {
         (CellValue::Int(i), CellValue::Float(f)) | (CellValue::Float(f), CellValue::Int(i)) => {
-            i.unsigned_abs() <= 999_999_999_999_999 && *i as f64 == *f
+            integers::exact_number(*i) == Some(*f)
         }
         _ => {
             a == b

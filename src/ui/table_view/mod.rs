@@ -1,6 +1,6 @@
 mod cell_filter;
 mod focus_guides;
-pub use cell_filter::cell_filter_value;
+pub use cell_filter::{cell_filter_colour, cell_filter_value};
 mod header;
 mod input;
 mod layout;
@@ -20,6 +20,8 @@ use crate::data::{BinaryDisplayMode, DataTable, MarkColor, MarkKey};
 
 use layout::*;
 pub use rows::commit_cell_text;
+#[doc(hidden)]
+pub use rows::{RowLinkChoice, row_link_choices};
 pub use split::draw_table_split;
 
 /// Count only live column indices, since a structural edit can leave stale
@@ -72,12 +74,6 @@ pub struct TableViewState {
     resizing_col: Option<usize>,
     /// Vertical scroll offset in pixels (persisted across frames).
     scroll_y: f32,
-    /// Last drawn font and base row height, before any zoom invalidation.
-    row_scale: Option<(f32, f32)>,
-    /// Row position to restore when the changed scale has been laid out.
-    zoom_row_anchor: Option<RowAnchor>,
-    /// Same one-shot position for each additional split pane.
-    pane_zoom_anchors: [Option<RowAnchor>; MAX_SPLIT_PANES - 1],
     /// Whether the table is scrolled above its end. Written every frame
     /// where the offset is final (wheel, keys, scrollbar and programmatic
     /// scrolls all land before it). Follow file reads it to scroll new rows
@@ -197,6 +193,11 @@ pub struct TableViewState {
     /// The external values come from a large-file tab's file rather than a
     /// database, which only changes how the popup words where it counts.
     pub facet_from_file: bool,
+    /// Local colour filters must not present a loaded page as the whole table.
+    pub colour_filter_incomplete: bool,
+    /// Row-label columns of a pivot computed in DBMaster. `Some` enables
+    /// **Show source rows** on the other (value) columns.
+    pub pivot_row_labels: Option<Vec<String>>,
     /// Under the popup's title while `facet_external`: where the counts came
     /// from (`Ok`), or why there are none (`Err`, shown as a copyable error).
     pub facet_external_note: Option<Result<String, String>>,
@@ -316,7 +317,6 @@ impl TableViewState {
     /// Park every extra pane where the first one is.
     fn reset_pane_scroll(&mut self) {
         self.pane_scroll.fill((0.0, 0.0));
-        self.pane_zoom_anchors.fill(None);
     }
 
     /// Keep the per-pane vectors the length the pane count implies, and the
@@ -814,6 +814,37 @@ pub fn facet_request_key(state: &TableViewState, col_idx: usize) -> (usize, Stri
     (col_idx, search.to_string())
 }
 
+/// Why **Show source rows** cannot open for `col`, as an i18n key.
+pub fn pivot_source_unavailable(
+    state: &TableViewState,
+    table: &DataTable,
+    col: usize,
+) -> Option<&'static str> {
+    let Some(labels) = state.pivot_row_labels.as_ref() else {
+        return Some("greyed.pivot_only");
+    };
+    let name = &table.columns.get(col)?.name;
+    labels
+        .iter()
+        .any(|label| label == name)
+        .then_some("greyed.pivot_row_label")
+}
+
+/// What the cell menu's **File** entries ask for, done to the file the cell
+/// names (`data::links::cell_file_path`). The matching shortcuts act on the
+/// selected cell the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellFileAction {
+    /// Hand it to its default app (a folder to the file manager).
+    Open,
+    /// Show it in the file manager.
+    Reveal,
+    /// Read it into a new tab, as File > Open does.
+    OpenInTab,
+    /// Put the full path on the clipboard.
+    CopyPath,
+}
+
 /// Signals from the table back to the app.
 #[derive(Default)]
 pub struct TableInteraction {
@@ -871,6 +902,9 @@ pub struct TableInteraction {
     pub fit_rows_wants_wrap: bool,
     /// Signal that more rows should be loaded (scroll near bottom with truncated data).
     pub needs_more_rows: bool,
+    /// Signal that a virtual page should move backwards.
+    #[doc(hidden)]
+    pub needs_previous_rows: bool,
     /// Set a color mark on one or more keys. The list lets the right-click
     /// "Mark" submenu honour the current multi-selection (cells / rows /
     /// columns) instead of always colouring just the clicked target - the
@@ -898,9 +932,11 @@ pub struct TableInteraction {
     /// (absolute, `~/`, `file://` or relative to the table's source file):
     /// open with the OS default app, reveal in the file manager, or open as
     /// a new tab when a table reader claims it.
-    pub ctx_open_file: Option<std::path::PathBuf>,
-    pub ctx_reveal_file: Option<std::path::PathBuf>,
-    pub ctx_open_file_in_tab: Option<std::path::PathBuf>,
+    /// Explicitly selected contact URI; never set by plain cell selection.
+    pub open_contact: Option<String>,
+    /// A cell menu **File** entry on this (row, col); the row indexes the
+    /// table.
+    pub ctx_cell_file: Option<(CellFileAction, usize, usize)>,
     /// **Use as header row** from a row menu: table rows `(first, last)`,
     /// 0-based, the clicked row or the selected block around it.
     pub ctx_use_header_rows: Option<(usize, usize)>,
@@ -909,6 +945,10 @@ pub struct TableInteraction {
     /// modal writes it: this is a second door onto that state, never a second
     /// filter mechanism.
     pub facet_result: Option<FacetPopupResult>,
+    /// Filter the sampled column to the configured fill of the clicked cell.
+    pub colour_filter: Option<(usize, MarkColor)>,
+    /// **Show source rows** on a pivot value: table `(row, column)`.
+    pub pivot_source: Option<(usize, usize)>,
     /// The facet popup's Words / Exact switch was flipped; the app keeps the
     /// choice in Settings.
     pub shape_detail: Option<crate::data::shapes::ShapeDetail>,
@@ -1154,7 +1194,11 @@ pub fn draw_table(
                 interaction.welcome_logo_rect = Some(resp.rect);
             }
             ui.add_space(16.0);
-            ui.label(RichText::new("DBviewy").size(28.0).color(colors.text_muted));
+            ui.label(
+                RichText::new("DBMaster")
+                    .size(28.0)
+                    .color(colors.text_muted),
+            );
         });
         return interaction;
     }
@@ -1203,8 +1247,6 @@ pub fn draw_table(
     // Either one needs the prefix-sum path.
     let image_thumb_px = image_thumbs.map(|t| t.px).unwrap_or(0);
     let variable_heights = cell_line_breaks || !state.row_heights.is_empty() || image_thumb_px > 0;
-    anchor_zoomed_rows(state, font_size, row_height);
-    let restoring_zoom = state.zoom_row_anchor.is_some();
     let total_data_height = if variable_heights {
         ensure_row_y_offsets(
             ui,
@@ -1224,9 +1266,6 @@ pub fn draw_table(
     } else {
         state.row_y_offsets.clear();
         state.measured_heights = Vec::new();
-        if let Some(anchor) = state.zoom_row_anchor.take() {
-            state.scroll_y = anchor.offset(&[], row_height);
-        }
         row_count as f32 * row_height
     };
 
@@ -1248,13 +1287,6 @@ pub fn draw_table(
         0.0
     };
     let total_content_height = header_h + 1.0 + total_data_height + horizontal_scrollbar_height;
-    if restoring_zoom {
-        // A shorter table can show more rows at once. Let its bottom
-        // edge take precedence, even in a split pane without the wheel.
-        state.scroll_y = state
-            .scroll_y
-            .clamp(0.0, (total_content_height - view_height).max(0.0));
-    }
 
     // A row someone else asked us to scroll onto, honoured now that the real
     // row height and viewport are known. Deliberately outside the keyboard
@@ -1604,12 +1636,25 @@ pub fn draw_table(
         scrollbars::draw_horizontal_scrollbar(ui, &painter, state, &colors, &scroll_geometry);
     }
 
-    // Signal that more rows should be loaded when scrolled near the bottom
-    if table.total_rows.is_some()
-        && state.scroll_y + view_height >= total_content_height - row_height * 100.0
-    {
-        interaction.needs_more_rows = true;
-    }
+    // An ordinary growing table preloads the next chunk. A virtual page
+    // replaces the rows on screen, so only turn it at the actual bottom.
+    // In particular a 100-row page is already inside the preload margin
+    // on its first frame, even when the user has not scrolled.
+    let near_bottom = if let Some((offset, _)) = state.virtual_rows {
+        let wheel = if takes_wheel {
+            ui.input(|input| input.smooth_scroll_delta.y)
+        } else {
+            0.0
+        };
+        // At zero scroll range, an idle page is at both edges. Wait for
+        // direction from the user rather than bouncing between pages.
+        interaction.needs_previous_rows =
+            offset > 0 && state.scroll_y <= 0.0 && (vscroll_visible || wheel > 0.0);
+        (vscroll_visible && !state.scrolled_up) || (!vscroll_visible && wheel < 0.0)
+    } else {
+        state.scroll_y + view_height >= total_content_height - row_height * 100.0
+    };
+    interaction.needs_more_rows = table.total_rows.is_some() && near_bottom;
 
     interaction
 }

@@ -72,7 +72,7 @@ impl FormatReader for OdsReader {
                     Data::DateTimeIso(s) => CellValue::DateTime(s.clone()),
                     Data::DurationIso(s) => crate::data::times::parse_duration(s)
                         .map_or_else(|| CellValue::String(s.clone()), CellValue::Duration),
-                    Data::Error(e) => CellValue::String(format!("#ERR: {:?}", e)),
+                    Data::Error(e) => CellValue::String(e.to_string()),
                 })
                 .collect();
             cells.resize(col_count, CellValue::Null);

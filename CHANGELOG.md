@@ -2,6 +2,76 @@
 
 ## Unreleased
 
+- Name the ribbon toggle and compact search options for screen readers. The ribbon toggle works with Enter and remembers its state after restart.
+
+- Right-click a lead's row number to reach its email addresses, phone numbers and websites together, even in a wide table.
+
+- Name the signed macOS release bundle DBMaster.app. Older DBviewy archives still install; replacing an app keeps a rollback copy. The Mac update command uses this fork.
+
+- Show DBMaster in the macOS application menu and About panel. Settings and Open have their usual Mac shortcuts.
+
+- Open email addresses and phone numbers from lead cells in the associated app. Choose an individual contact in a list before opening it.
+
+- Find database names despite swapped or missing letters, accents and German umlaut spellings. Quote a word or phrase to search literally.
+
+- Search database tables with words from the same connection, catalog, schema and table path, in any order. Exact table names come first.
+
+- Add `--mark-summary` to `--to-workbook` and `summary` to MCP `write_workbook`: a first Summary sheet with rows, matched rows and hits per rule for every sheet, without file paths.
+
+- List the key columns and the first changed rows, with old and new values, in the database write-back confirmation.
+
+- Show what each replayed recipe step changed: rows and columns before and after, and changed values in the first 1,000 rows.
+
+- Name the lines with an uneven column count when a CSV or TSV is offered for repair, so they can be found in the file.
+
+- Undo a colour mark on a block of cells, rows or columns in one step instead of once per cell.
+
+- Add `--mcp-log FILE`: one JSON line per MCP tool call with tool, source file names, duration and outcome, never cell contents or full paths.
+
+- Break a line chart at missing values instead of joining across them, on screen and in exports; real zeros stay points.
+
+- Read Excel and ODS error cells as Excel shows them (#N/A, #DIV/0!) instead of an internal name, so they export unchanged.
+
+- Add Reduce motion in Settings > Appearance: animations and smooth scrolling stay off, also after a theme change.
+
+- Save a recipe without data to pass it on: typed cell values and their row IDs stay out, every other step is kept.
+
+- Right-click a pivot value and choose Show source rows to open the rows behind it, checked against the value first.
+
+- Show under each conditional formatting rule how many visible rows it colours and where an earlier rule hides it.
+
+- Save named table views locally and reopen their filters, sort order and visible columns after restarting.
+
+- Mark cells, rows or columns in one click with a ribbon swatch that
+  remembers the session's last chosen colour.
+
+- Export statically coloured exception reports with CLI `--mark-rows` or
+  MCP `write_workbook`, without writing to the sources.
+
+- Colour an entire row from a condition on one column, with a match
+  preview in the dialog and matching fills in formatted XLSX and PDF.
+
+- Combine several conditions in one row-colour rule with AND or OR.
+  Incomplete conditions pause the rule without changing cell values.
+
+- Save whole-row colour rules as reusable JSON. Preview and add them to
+  another table, or use the same file to run a CLI report.
+
+- Filter a column by the manual or conditional colour of a cell.
+  The removable chip shows which column and colour are active. The
+  column filter's colour overview counts visible rows by colour and lists
+  uncoloured rows separately.
+
+- Preview the row count, repeated keys and unmatched rows before an
+  equality join. Comparing two integer columns keeps large IDs exact.
+
+- Preview joins across two or more sources in the CLI and MCP without
+  producing joined rows. The JSON report counts each step separately.
+
+- Export repeatable AND/OR colour rules through the CLI and MCP, using
+  the same comparisons as the app. Run a dry run to see row counts before
+  creating a new workbook.
+
 - Share one vector logo between the README, desktop app and package icons.
 - Document DBviewy workflows and the limits of in-place workbook saves.
 - Fill blank cells in existing XLSX rows without exporting a new workbook.
@@ -12,9 +82,6 @@
 - Calculate invoice ages and weekday groups with spreadsheet date functions.
   Preserve imported XLSX dates as dates when exporting the report.
 - Keep tabs, line breaks and quotes inside cells when copying and pasting tables.
-- Apply zoom to the table without resizing menus, tabs or the ribbon.
-- Keep the visible row in each table pane when the zoom changes.
-- Name the table zoom actions in the View menu, ribbon and status bar for screen readers.
 - Paste and undo large row blocks without repeatedly rebuilding existing edits.
 - Look up a value by row and column with `INDEX` and `MATCH` (`VERGLEICH`).
 - Count workdays and calculate deadlines with holidays and custom weekends.
@@ -83,6 +150,19 @@
 - Measure paired differences with SUMXMY2, add squares with SUMSQ, and
   return to the original units with SQRT. Pick the bilingual examples
   in Insert Column.
+- Keep the full digits of large integers in Excel exports. The original-workbook
+  save refuses edits that Excel would round.
+- Map statuses and numbered choices with SWITCH and CHOOSE. The Logic topic
+  includes bilingual examples for both and for IF, IFS and IFERROR.
+- Preview formula results from the selected visible row instead of going
+  back to the top of the table.
+- Keep manual cell, row and column colours above conditional rules in styled
+  Excel exports.
+- Calculate fixed loan payments and savings balances with PMT, PV and FV.
+  Type a function name in Find a command to open its example.
+- Browse formula examples by topic without knowing the function name.
+- Round quantities to full packs or any other increment with CEILING.MATH,
+  FLOOR.MATH and MROUND. Find their bilingual drafts in Insert Column.
 - Add a target line to a line chart without a helper column. The line
   also appears in SVG, PNG and PDF exports.
 - Align category labels with exported line and scatter points, even
@@ -126,8 +206,6 @@
   other workbook parts. Refill a cleared final row from the same tab.
 - Build the macOS bundle without a Homebrew runtime dependency and check
   all three bundled executables before signing.
-- Keep formula-bar drafts attached to the selected cell across focus changes.
-  Use the displayed source rows in the ribbon's name box on loaded pages.
 
 - Fix the native macOS About, Hide and Quit labels without moving settings
   or session storage. Load the current DBviewy icon directly in native About.

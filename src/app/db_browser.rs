@@ -11,7 +11,13 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
-use octa::db::{self, DbConnection};
+use octa::db::{self, DbConnection, DbEngine};
+
+#[path = "../db/catalogue_inventory.rs"]
+mod catalogue_inventory;
+
+#[path = "db_catalog_search.rs"]
+mod catalog_search;
 use octa::ui::settings::db_secrets::{get_db_secret, get_ssh_secret};
 use octa::ui::tree_filter::{self, SearchSlot, TreeSearch};
 
@@ -103,6 +109,7 @@ impl Drop for ListingGuard {
 /// must not touch tabs/egui), or a load that failed.
 pub(crate) enum DbOpenResult {
     Ready {
+        connector_tag: super::db_conn_cache::ConnectorTag,
         /// Boxed: a `DataTable` inline would dwarf the `Failed` variant.
         table: Box<octa::data::DataTable>,
         label: String,
@@ -123,6 +130,9 @@ pub(crate) enum DbOpenResult {
     Failed(String),
 }
 
+#[path = "db_catalog_match.rs"]
+pub(super) mod catalog_match;
+
 /// One table a deep search found.
 #[derive(Debug, Clone)]
 pub(crate) struct DbHit {
@@ -131,6 +141,32 @@ pub(crate) struct DbHit {
     pub(crate) catalog: Option<String>,
     pub(crate) schema: String,
     pub(crate) table: String,
+}
+
+fn sort_catalogue_hits(hits: &mut [DbHit], query: &str, terms: &[catalog_match::Term]) {
+    hits.sort_by_cached_key(|hit| {
+        let table = hit.table.to_lowercase();
+        (
+            catalog_match::rank(
+                terms,
+                [
+                    &hit.conn_name,
+                    hit.catalog.as_deref().unwrap_or(""),
+                    &hit.schema,
+                    &hit.table,
+                ],
+                query,
+            ),
+            hit.conn_name.to_lowercase(),
+            hit.catalog.as_ref().map(|s| s.to_lowercase()),
+            hit.schema.to_lowercase(),
+            table,
+            hit.conn_id.clone(),
+            hit.catalog.clone(),
+            hit.schema.clone(),
+            hit.table.clone(),
+        )
+    });
 }
 
 /// How many schemas one deep search lists tables for before it stops. A
@@ -360,8 +396,7 @@ impl OctaApp {
         }
     }
 
-    /// Search every schema of the expanded connections for tables whose name
-    /// contains the search box's text, on a worker. Only expanded
+    /// Search catalogue paths under the expanded connections, on a worker. Only expanded
     /// connections: listing one means connecting to it, and a connection the
     /// user has not opened may well ask for a sign-in.
     pub(crate) fn start_db_search(&mut self, ctx: &egui::Context) {
@@ -402,80 +437,34 @@ impl OctaApp {
             let mut errors = Vec::new();
             let mut schemas_seen = 0usize;
             let mut stopped_at = None;
+            let terms = catalog_match::Term::parse(&needle);
             for conn in &conns {
                 if stopped_at.is_some() || stop.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
-                let secret = get_db_secret(&conn.id, &settings);
-                let ssh_secret = get_ssh_secret(&conn.id, &settings);
+                let (secret, ssh_secret) = if conn.engine.is_file() {
+                    (None, None)
+                } else {
+                    (
+                        get_db_secret(&conn.id, &settings),
+                        get_ssh_secret(&conn.id, &settings),
+                    )
+                };
                 let walked = cache.with_conn(conn, secret.as_deref(), ssh_secret.as_deref(), |c| {
-                    let catalogs: Vec<Option<String>> = if conn.engine.has_catalogs() {
-                        c.list_catalogs()?.into_iter().map(Some).collect()
-                    } else {
-                        vec![None]
-                    };
-                    let mut schemas: Vec<(Option<String>, String)> = Vec::new();
-                    for catalog in catalogs {
-                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                            break;
-                        }
-                        // One catalogue query per catalog; walking schema by
-                        // schema is one round trip each, minutes on a warehouse.
-                        let found =
-                            octa::db::table_search_sql(conn.engine, catalog.as_deref(), &needle)
-                                .and_then(|sql| c.query(&sql).ok());
-                        if let Some(t) = found {
-                            hits.extend(t.rows.iter().filter(|r| r.len() >= 2).map(|r| DbHit {
-                                conn_id: conn.id.clone(),
-                                conn_name: conn.name.clone(),
-                                catalog: catalog.clone(),
-                                schema: r[0].to_string(),
-                                table: r[1].to_string(),
-                            }));
-                            continue;
-                        }
-                        // A catalog the account cannot read is skipped, not
-                        // the end of the search.
-                        match c.list_schemas(catalog.as_deref()) {
-                            Ok(names) => {
-                                schemas.extend(names.into_iter().map(|s| (catalog.clone(), s)))
-                            }
-                            Err(e) if catalog.is_none() => return Err(e),
-                            Err(_) => {}
-                        }
-                    }
-                    for (catalog, schema) in schemas {
-                        // Cancel: one schema's listing is the longest wait.
-                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                            break;
-                        }
-                        if schemas_seen >= SEARCH_MAX_SCHEMAS {
-                            stopped_at = Some(schemas_seen);
-                            break;
-                        }
-                        schemas_seen += 1;
-                        let Ok(tables) = c.list_tables(catalog.as_deref(), &schema) else {
-                            continue;
-                        };
-                        hits.extend(
-                            tables
-                                .into_iter()
-                                .filter(|t| tree_filter::matches(t, &needle))
-                                .map(|table| DbHit {
-                                    conn_id: conn.id.clone(),
-                                    conn_name: conn.name.clone(),
-                                    catalog: catalog.clone(),
-                                    schema: schema.clone(),
-                                    table,
-                                }),
-                        );
-                    }
-                    Ok(())
+                    catalog_search::scan(c, conn, &terms, &stop, SEARCH_MAX_SCHEMAS - schemas_seen)
                 });
-                if let Err(e) = walked {
-                    errors.push(format!("{}: {e:#}", conn.name));
+                match walked {
+                    Ok(scan) => {
+                        hits.extend(scan.hits);
+                        schemas_seen += scan.schemas;
+                        if scan.capped {
+                            stopped_at = Some(schemas_seen);
+                        }
+                    }
+                    Err(e) => errors.push(format!("{}: {e:#}", conn.name)),
                 }
             }
+            sort_catalogue_hits(&mut hits, &needle, &terms);
             // A connection that failed does not hide what the others found.
             let state = if hits.is_empty() && !errors.is_empty() {
                 TreeSearch::Failed(
@@ -602,6 +591,7 @@ impl OctaApp {
             let result = (|| -> anyhow::Result<(
                 octa::data::DataTable,
                 Option<octa::db::write_back::RowIdentity>,
+                super::db_conn_cache::ConnectorTag,
             )> {
                 let secret = get_db_secret(&conn.id, &settings);
                 let ssh_secret = get_ssh_secret(&conn.id, &settings);
@@ -613,7 +603,7 @@ impl OctaApp {
                     &table_name,
                     page_rows,
                 );
-                let (mut table, identity) = cache.with_conn(&conn, secret.as_deref(), ssh_secret.as_deref(), |c| {
+                let ((mut table, identity), connector_tag) = cache.with_tagged(&conn, secret.as_deref(), ssh_secret.as_deref(), |c| {
                     // `with_conn` retries a cached connector once to heal a
                     // dead socket. After a Cancel that retry would silently
                     // re-run the statement the user just stopped, so refuse
@@ -685,10 +675,11 @@ impl OctaApp {
                 if conn.allow_writes && identity.is_some() {
                     baseline_db_meta(&mut table, &table_name, &schema);
                 }
-                Ok((table, identity))
+                Ok((table, identity, connector_tag))
             })();
             let item = match result {
-                Ok((table, identity)) => DbOpenResult::Ready {
+                Ok((table, identity, connector_tag)) => DbOpenResult::Ready {
+                    connector_tag,
                     table: Box::new(table),
                     label,
                     conn_id,
@@ -779,6 +770,7 @@ impl OctaApp {
         for item in drained {
             match item {
                 DbOpenResult::Ready {
+                    connector_tag,
                     table,
                     label,
                     conn_id,
@@ -790,6 +782,13 @@ impl OctaApp {
                     let mut new_tab =
                         super::state::TabState::new(self.settings.default_search_mode);
                     new_tab.table = *table;
+                    new_tab.variant_columns = new_tab
+                        .table
+                        .columns
+                        .iter()
+                        .filter(|c| octa::data::is_variant_type(&c.data_type))
+                        .map(|c| c.name.clone())
+                        .collect();
                     new_tab.custom_tab_label = Some(label);
                     // SQL on this tab targets the server by default.
                     new_tab.sql_target = Some(conn_id.clone());
@@ -859,6 +858,7 @@ impl OctaApp {
                         table: origin.table.clone(),
                     });
                     new_tab.db_origin = Some(origin);
+                    new_tab.db_connector_tag = Some(connector_tag);
                     // Arm the scroll-to-load-more path, the same four fields
                     // the file open sets (`file_io::mod`). `total_rows` is
                     // what the worker set above, so a table that fitted in one

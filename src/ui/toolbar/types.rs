@@ -41,6 +41,7 @@ pub struct ToolbarCtx<'a> {
     /// This tab has a file on disk: gates Reopen as and git compare, which
     /// genuinely need a file to re-read.
     pub has_source_path: bool,
+    pub named_views_block: Option<&'static str>,
     /// Save can write this tab without asking for a path. Also true for a
     /// live-database tab, whose Save is the write-back dialog. Distinct from
     /// `has_source_path`, and conflating the two hid Save on every db tab.
@@ -106,6 +107,8 @@ pub struct ToolbarCtx<'a> {
     /// Whether "Filter to marked" is active for this tab, so the Edit menu can
     /// show the clear variant.
     pub mark_filter_active: bool,
+    /// The initial colour for the ribbon swatch, before the first palette pick.
+    pub default_mark_color: MarkColor,
     pub zoom_percent: u32,
     pub recent_files: &'a [String],
     /// Recently opened database objects (File -> Recent databases).
@@ -255,6 +258,7 @@ pub enum ParseScope {
 pub struct ToolbarAction {
     /// Ribbon: show or hide the second, collapsible bar.
     pub toggle_ribbon: bool,
+    pub open_named_views: bool,
     /// Ribbon name box: select this cell and scroll it into view.
     pub goto_cell: Option<(usize, usize)>,
     /// Ribbon formula bar: write this text into the cell (`row`, `col`), the
@@ -328,6 +332,10 @@ pub struct ToolbarAction {
     /// Ask mode is on and the user pressed Enter in the search box: turn the
     /// typed sentence into filters via the chosen assistant profile.
     pub ask_submitted: bool,
+    /// The button beside the question: clear it and what is said about it.
+    pub ask_cleared: bool,
+    /// **Clear questions** in the question history.
+    pub ask_history_clear: bool,
     /// The Filter/Highlight search-behaviour toggle was flipped this frame.
     pub search_result_mode_changed: bool,
     /// Jump to the next highlight-search match (`>` button or Enter).
@@ -649,4 +657,10 @@ pub struct AskControls<'a> {
     pub mode: &'a mut bool,
     /// Id of the profile that will answer. Edited in place.
     pub profile_id: &'a mut String,
+    /// The question, apart from the search text. It stays after the answer.
+    pub input: &'a mut String,
+    /// Questions asked before, most recent first.
+    pub history: &'a [String],
+    /// Whether Settings lets Ask send example values, for the tooltip.
+    pub sends_values: bool,
 }

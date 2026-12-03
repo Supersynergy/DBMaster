@@ -52,7 +52,7 @@ Right-click any column header and pick **Copy column name(s)** to
 copy the header text to the clipboard. If you have multiple columns
 selected (Ctrl-click their headers) and right-click one of them, all
 selected names are joined with newlines. Useful for building SQL
-SELECT lists or scripts from Octa's view of the file.
+SELECT lists or scripts from DBMaster's view of the file.
 
 ## Freeze columns
 
@@ -66,7 +66,7 @@ same menu reverts.
 
 The freeze is per tab and session-only, like column widths. If the
 window gets too narrow to keep the whole frozen band and still scroll,
-Octa temporarily pins fewer columns and restores the full band when
+DBMaster temporarily pins fewer columns and restores the full band when
 there is room again.
 "#;
 
@@ -232,7 +232,7 @@ save, and respects read-only mode.
   using Plain, Wildcard, or Regex matching (same modes as the search bar).
 - **Repair garbled characters** - fix text that was read with the wrong
   character set and saved that way, so a column shows MÃ¼ller instead of
-  Müller. Octa only changes a cell when it can prove the repair by reversing
+  Müller. DBMaster only changes a cell when it can prove the repair by reversing
   the byte round-trip; anything it cannot prove is left exactly as it is,
   because a wrong "repair" is worse than the corruption. The same check drives
   the Clean-up suggestions panel, which finds these columns for you.
@@ -315,7 +315,7 @@ widely known standard; BLAKE3 is a modern hash that is much faster on large
 files. For masking either is fine and the result is equally join-able - pick
 SHA-256 for familiarity, BLAKE3 for speed.
 
-By default Octa writes the full 64-character hash. Turn off "Output full hash"
+By default DBMaster writes the full 64-character hash. Turn off "Output full hash"
 to keep only the first N characters as a shorter ID; the fewer characters, the
 higher the (still small) chance two different values share a code.
 
@@ -349,6 +349,12 @@ assistant tool.
 
 pub const MARKING: &str = r#"# Colour Marking
 
+Click the **colour swatch** in the ribbon to mark the current selection.
+Use the **arrow next to it** to pick a different colour or clear the
+selection's marks. The swatch starts with your default mark colour and
+remembers the last colour picked in the ribbon until you quit. **Ctrl+M**
+continues to use the colour from Settings.
+
 Right-click a **cell**, **row number**, or **column header** to open the
 context menu, then use the **Mark** submenu. Available colours: Red, Orange,
 Yellow, Green, Blue, Purple, Pink, Teal, Lime, Indigo, Brown, Grey.
@@ -356,15 +362,22 @@ Yellow, Green, Blue, Purple, Pink, Teal, Lime, Indigo, Brown, Grey.
 The **Edit > Mark** menu, and the **Mark** keyboard shortcut (default
 **Ctrl+M**), apply a single colour to the **whole current selection**: a row
 block, column block, multi-cell selection, or single cell. The shortcut uses
-the colour set under **Settings > Table > Default mark colour** (Yellow by
+the colour set under **Settings > Table > Default mark colour** (Green by
 default).
 
 Mark precedence: cell > row > column. To clear a mark, right-click and choose
-**Clear Mark**.
+**Clear Mark**. Marking or clearing a whole selection is one undo step:
+**Ctrl+Z** takes the entire block back at once.
 
 Marking works in **read-only mode** and on a read-only database tab. A
 colour mark is a way of reading a table, not an edit of it: nothing is
 written to the file or the server.
+
+To show rows of a particular colour, right-click a coloured cell and pick
+**Filter by colour**. This keeps rows with the same manually applied or
+conditional colour in that column. Click the filter chip above the grid
+to remove it. Search highlights and validation colours do not count.
+Load the whole table before filtering by colour.
 "#;
 
 pub const CONDITIONAL_FORMAT: &str = r#"# Conditional Formatting
@@ -375,7 +388,7 @@ same name in a spreadsheet. Open it via **Columns > Conditional formatting...**.
 
 ## Rules
 
-The dialog holds a list of rules. Each rule has four parts:
+The dialog holds a list of rules.
 
 - **Column** - a specific column, or `(any column)` to test every cell.
 - **Operator** - `equals`, `does not equal`, `contains`, `does not contain`,
@@ -383,11 +396,43 @@ The dialog holds a list of rules. Each rule has four parts:
   `is empty`, `is not empty`.
 - **Value** - the text or number to compare against (ignored by the two
   `empty` operators).
-- **Colour** - which of the twelve mark colours to paint matching cells.
+- **Colour** - which of the twelve mark colours to paint matches.
+- **Colour entire row** - colour the whole row when the chosen column
+  matches. For example, test whether Status equals Overdue and colour
+  those rows red. Pick a specific column before ticking this option.
+
+With **Colour entire row** on, choose **Add condition** to check another
+column. **and** requires every condition; **or** requires any one. To flag
+late invoices, combine Status equals Open, Due date is not empty, and
+Due date less than a date such as 2026-11-27. A new condition pauses the
+rule until it has a column and any required value. Switching back to
+cell colours keeps the extra conditions, but they are inactive.
+
+The preview checks the first 100 visible rows for this rule on its own.
+It does not count the whole file or account for other rules and manual
+marks. The actual rule applies beyond the preview.
+
+Below each rule, **Rule priority** counts the same rows with all rules
+together: in how many rows the rule decides at least one colour, and in
+how many it matches but an earlier rule wins. A rule that is only hidden
+is shown in the warning colour; move it up or remove it. Manual marks
+are not counted.
 
 Tick **Aa** on a rule to make its text comparison case-sensitive. The
 comparison is numeric when both the cell and the value look like numbers
 (so `greater than 100` works as you'd expect), otherwise it compares text.
+
+## Reuse rules
+
+**Save row rules** writes whole-row rules to a new JSON file. Cell-only
+rules and manual marks stay in this tab. In another tab, choose **Load row
+rules**, check the colour names and sample counts, then choose **Add
+rules** or **Cancel**. Adding appends the new rules, so earlier ones keep
+their priority. Columns can be in another order but need the same names.
+Missing or ambiguous names reject the whole file without applying anything.
+
+Use the same file with CLI `--to-workbook` and `--mark-rules`, or give its
+JSON array to a sheet's `row_rules` in MCP `write_workbook`.
 
 ## How rules combine
 
@@ -398,9 +443,11 @@ and build that order. A manual colour mark on a cell always takes priority
 over a conditional rule.
 
 Rules apply live as you edit them and update instantly when you change cell
-values. They are **per tab and session-only** - they are not saved with the
-file and do not change the data, only how it is shown. **Add rule** appends a
-new row; the **x** button removes one; **Clear all** removes them all.
+values. They are **per tab and session-only** and do not change cell values.
+PDF includes the visible colours. Formatted XLSX saves whole-row colours
+as static fills, not live rules. Plain XLSX leaves them out.
+**Add rule** appends a rule; the **x** button removes one; **Clear all**
+removes them all.
 
 To set a cell **value** (rather than a colour) from conditions, use
 **Conditional column** instead - see the Transform Column help.
@@ -603,7 +650,7 @@ Choose at least one of these; they combine.
 - **Max rows per file** - no file holds more rows than this. Type a whole
   number; `10,000` works.
 - **Max size per file (MB)** - no file is bigger than this (1 MB = 1,000,000
-  bytes; decimals such as `2.5` work). Octa writes a file, measures it and
+  bytes; decimals such as `2.5` work). DBMaster writes a file, measures it and
   rewrites it with fewer rows if it came out too big, so every format works,
   compressed Parquet included. Files land a little under the limit rather than
   packed to the byte.
@@ -759,7 +806,7 @@ you can find sensitive fields before sharing a file. Open it via
 
 ## How it works
 
-Octa weighs two clues for every column:
+DBMaster weighs two clues for every column:
 
 - the **column header** (does it look like `email`, `first_name`, `gender`,
   `country`, `birthdate`, `ip`, ...?), and
@@ -793,7 +840,7 @@ pub const HASH_COLUMNS: &str = r#"# Hash Columns
 you pick, row by row. It is the usual way to build a hash key in a data
 warehouse, for example `MD5(UPPER(TRIM(first_name)) || '|' || birth_date)`.
 
-Any column type works. Each value is turned into text first, the way Octa
+Any column type works. Each value is turned into text first, the way DBMaster
 shows it in the grid, then the values are joined and hashed.
 
 ## Options
@@ -830,6 +877,9 @@ the hash, for every row:
   and replace, are never saved, and the next read from the database puts the
   database's hash back. Delete the column to remove it; **Refresh** reads the
   table fresh, without it.
+- After you save an edit, the rows already loaded keep the hash they had until
+  the table is read again, for example when you change the sort order or a
+  filter.
 - Each value is the database's own text of the cell. Dates and decimals can
   look different from the grid, so a hash can differ from the same row in a
   file. **Trim whitespace** strips spaces only on the database. SQL Server
@@ -846,8 +896,8 @@ the hash, for every row:
   be hashed yet: the result would cover the loaded rows only. Use **Data >
   Load whole table...** first.
 - A database renders dates and decimals as text its own way, so the same
-  values can hash differently in Octa and in a database query. When the two
-  must match, cast to text yourself in SQL in the same format Octa shows.
+  values can hash differently in DBMaster and in a database query. When the two
+  must match, cast to text yourself in SQL in the same format DBMaster shows.
 - The same function is available from the command line as
   `octa --hash-columns` and to AI agents as the MCP tool
   `hash_columns`.
@@ -858,7 +908,7 @@ pub const HEADER_ROW: &str = r#"# Header row
 Some files do not start with their column names. Bank and government exports
 often put a title block above the real header, Excel reports spread the
 header over two rows with merged cells, and some files have no header at
-all. Octa opens them as they are and lets you fix the header afterwards.
+all. DBMaster opens them as they are and lets you fix the header afterwards.
 
 ## Use a row as the header
 
@@ -876,7 +926,7 @@ so on.
 Blank names become `column_1`, `column_2`, ...; a name that repeats gets
 `_2`, `_3`.
 
-Afterwards Octa looks at every column again, the way it does when a file
+Afterwards DBMaster looks at every column again, the way it does when a file
 opens: a column that was text only because of the title rows becomes numbers
 or dates again, European numbers like `1.234,56` included. A column that
 could be read two ways, such as dates that work day first and month first,
@@ -885,10 +935,10 @@ stays text; **Change column type** lets you pick.
 **Ctrl+Z** puts everything back in one step: the rows, the names and the
 types.
 
-## Octa suggests the row
+## DBMaster suggests the row
 
 When most column names are placeholders such as `column_3` or `Column3`, the
-file almost certainly has a title block. Octa then looks through the first
+file almost certainly has a title block. DBMaster then looks through the first
 20 rows for one that is filled across and made of words, and shows a banner:
 
 > The column names look like they are in row 4. **Use row 4 as header**
@@ -899,7 +949,7 @@ offers both rows.
 
 ## A file without a header
 
-If the first row of the file is data, Octa has used it as the column names.
+If the first row of the file is data, DBMaster has used it as the column names.
 Untick **Edit > First row is header**: the names go back into the table as
 the first row, and the columns are called `column_1`, `column_2`, and so on.
 Tick it again, or press Ctrl+Z, to undo that.
@@ -916,14 +966,14 @@ Tick it again, or press Ctrl+Z, to undo that.
 
 Both actions are recorded as Recipe steps (`use_header_rows`,
 `header_is_data`), so replaying the recipe on next month's export fixes its
-header the same way: in Octa, with `octa --recipe`, and over MCP. The step
+header the same way: in DBMaster, with `octa --recipe`, and over MCP. The step
 remembers the row number, so it fits files whose title block has the same
 height.
 
 ## Title lines in CSV files
 
 A CSV whose first line is a title (`Report generated 03.10.2026`) used to open
-one column wide, because every row was sized to that line. Octa now sizes the
+one column wide, because every row was sized to that line. DBMaster now sizes the
 table to the rows below it and finds the separator from the lines that agree
 with each other, so a `;` file with a title line opens with every field in
 place. Columns that are empty in every row, because each line ends in a
@@ -1160,6 +1210,9 @@ column over every row, with window SQL, and the table is read again with it.
 Because the server changed the data, **Undo** cannot take that back. Save or
 undo your changes in the tab first.
 
+- After you save an edit, the rows already loaded keep the values they had, so
+  a rank or a running total can be out of date until the table is read again,
+  for example when you change the sort order or a filter.
 - Only NULL counts as empty on a server, so blank text ranks as a value there.
 - Text ranks follow the database's collation, which is case-blind on MySQL and
   SQL Server. A file compares text exactly.
@@ -1236,9 +1289,9 @@ many rows were found.
 
 ## Before you start
 
-**Everything here is off until you switch it on.** Octa ships none of this
+**Everything here is off until you switch it on.** DBMaster ships none of this
 data. Open **Settings > Online data** and switch on the downloads you want;
-Octa then fetches the files, keeps them on your computer and refreshes them at
+DBMaster then fetches the files, keeps them on your computer and refreshes them at
 the interval you set. Nothing about your data is sent.
 
 | Mode                   | Needs                                                                           |
@@ -1322,7 +1375,7 @@ before the target month uses its newest month, and the index month column says
 so. A date before the first month, or a country that is not covered, leaves
 the cell empty with the reason.
 
-The lists show currencies and countries by name, in the language Octa is set
+The lists show currencies and countries by name, in the language DBMaster is set
 to, with the code after it: `Euro (EUR)`, `Germany (DE)`.
 
 Countries are recognised by name in many languages and by ISO code. The index
@@ -1377,7 +1430,7 @@ with **All, joined** the municipality cell for that postcode holds both codes.
 For a municipality code, Kreisschlüssel or NUTS code, **Place** lists the
 places of the postcodes inside it and the coordinates are their centre.
 
-**Octa tidies the keys before matching.** A postcode column that was read as
+**DBMaster tidies the keys before matching.** A postcode column that was read as
 numbers gets its leading zeros back (`1945` becomes `01945`) wherever the
 country's postcodes all have one length. Spaces and upper or lower case do not
 matter, so `sw1a1aa` matches `SW1A 1AA`. Municipality codes and Kreisschlüssel
@@ -1407,7 +1460,7 @@ Coordinates mark the area of a postcode, not a street or a house.
 
 ## Where the data lives
 
-In the `reference` folder next to Octa's settings file, as Parquet files:
+In the `reference` folder next to DBMaster's settings file, as Parquet files:
 
 | File                               | Holds                                              | About           |
 |------------------------------------|----------------------------------------------------|-----------------|
@@ -1420,7 +1473,7 @@ In the `reference` folder next to Octa's settings file, as Parquet files:
 | `nuts.parquet`                     | NUTS code and name                                 | 40 KB           |
 | `de_postcode_municipality.parquet` | German postcode and municipality pairs             | 30 KB           |
 
-They are ordinary Parquet files, so Octa can open them like any other table.
+They are ordinary Parquet files, so DBMaster can open them like any other table.
 Rates and indices are stored as exact decimals.
 
 Switching a download off keeps its data, and the dialog keeps working with
@@ -1429,11 +1482,11 @@ it. **Delete downloaded data** in **Settings > Online data** removes it.
 ## How refresh works
 
 Each download has its own **Refresh every** interval, in days or months, one
-month by default. When the interval has passed, Octa looks again at start-up
+month by default. When the interval has passed, DBMaster looks again at start-up
 and before the dialog applies. Postcodes are fetched per country, the first
 time a country is used.
 
-- **Unchanged files are skipped.** Octa asks the server whether the file has
+- **Unchanged files are skipped.** DBMaster asks the server whether the file has
   changed and downloads it only if it has.
 - **A new download never loses what you have.** A new value replaces a stored
   one only where the new download has a value; anything it lacks stays as it
@@ -1441,7 +1494,7 @@ time a country is used.
   what it says replaces the old rows for that postcode.
 - **A series on a new base is replaced whole.** If a price index moves from
   2010 = 100 to 2020 = 100, or a currency is redenominated, old and new values
-  are on different scales and must not be mixed. Octa notices that every
+  are on different scales and must not be mixed. DBMaster notices that every
   overlapping value differs by the same factor and takes that series entirely
   from the new download.
 - **A failed download changes nothing.** A window names the source and the
@@ -1590,7 +1643,7 @@ nothing, and the file holds neither your data nor your key.
 
 ## Reporting a label
 
-The labels are written by TypeSafe AI's Jev model, not by Octa. **Report** at
+The labels are written by TypeSafe AI's Jev model, not by DBMaster. **Report** at
 the bottom of the dialog (also **Help > Report AI content...**) opens a
 window with a **Report to TypeSafe AI** button for a wrong or inappropriate
 label. See **Chatbot**, Reporting AI content.

@@ -64,8 +64,8 @@ mod sql_builders;
 pub use engine::DbEngine;
 pub use sql_builders::{
     RowKeyCandidate, choose_row_key, column_names_from_metadata, count_sql, create_table_sql,
-    paged_sql, reject_catalog, row_key_sql, select_all_sql, select_sample_sql, table_metadata_sql,
-    table_search_sql,
+    paged_sql, reject_catalog, row_key_sql, select_all_sql, select_sample_sql, stamp_sql,
+    table_metadata_sql, table_search_sql,
 };
 pub(crate) use sql_builders::{
     drop_if_exists_sql, for_each_insert, kill_sql, live_dialect_for, qualified_name, sql_literal,
@@ -80,7 +80,7 @@ pub enum DbAuth {
     /// AWS RDS IAM token, minted per connect via
     /// `aws rds generate-db-auth-token` (Postgres / MySQL). Without the
     /// `sso_*` fields the browser part is the user running `aws sso login`;
-    /// with them Octa drives the IAM Identity Center device-authorization flow
+    /// with them DBMaster drives the IAM Identity Center device-authorization flow
     /// in-app and mints role credentials itself (see `db::auth::aws_sso_*`).
     AwsIam {
         #[serde(default)]
@@ -122,7 +122,7 @@ pub enum DbAuth {
         #[serde(default)]
         token_url: Option<String>,
     },
-    /// OAuth external-browser SSO: Octa opens the browser and catches the
+    /// OAuth external-browser SSO: DBMaster opens the browser and catches the
     /// redirect on an ephemeral localhost port (Snowflake).
     OAuthBrowser,
     /// Google Application Default Credentials (`gcloud auth application-default
@@ -239,7 +239,7 @@ pub struct DbConnection {
     ///
     /// Only the HTTP engines read it ([`DbEngine::polls_for_results`]): they
     /// submit a statement and then ask the server, over and over, whether it
-    /// has finished, so the give-up point is Octa's to choose. The wire
+    /// has finished, so the give-up point is DBMaster's to choose. The wire
     /// protocols hand that decision to their driver and their server.
     #[serde(default = "default_query_timeout_secs")]
     pub query_timeout_secs: u32,
@@ -415,6 +415,24 @@ pub trait DbConnector: Send {
         }
         Ok(())
     }
+    /// A short text that changes whenever `table`'s rows change, read from the
+    /// server's catalog without touching the rows, so a library's copy of it
+    /// is reused only while it is current. `None` when the server cannot tell
+    /// cheaply (the reuse minutes in Settings decide then).
+    fn table_stamp(&mut self, catalog: Option<&str>, schema: &str, table: &str) -> Option<String> {
+        let sql = stamp_sql(self.engine(), catalog, schema, table)?;
+        // No row, NULLs or any error (a missing permission, a table that is
+        // no Delta table): the server cannot tell.
+        let t = self.query(&sql).ok()?;
+        let cells: Vec<String> = t
+            .rows
+            .first()?
+            .iter()
+            .filter(|c| !matches!(c, crate::data::CellValue::Null))
+            .map(|c| c.to_string())
+            .collect();
+        (!cells.is_empty()).then(|| cells.join("|"))
+    }
     /// Run a statement that returns no rows; the result is rows affected.
     fn execute(&mut self, sql: &str) -> anyhow::Result<u64>;
     /// `catalog` is `Some` only for three-level engines
@@ -468,7 +486,7 @@ pub fn connect(
         .map_err(|e| error::label_connect(conn.engine, &conn.name, e))
 }
 
-/// [`connect`] for SQL Octa did not write, under the assistant's sandbox or on a
+/// [`connect`] for SQL DBMaster did not write, under the assistant's sandbox or on a
 /// read-only MCP server. A file database runs on this computer, so its SQL reaches
 /// this computer's disk (DuckDB's `read_csv` and `COPY`, SQLite's `ATTACH`): such a
 /// connection is opened unable to. Every other engine's SQL stays on its server.
@@ -486,6 +504,24 @@ pub fn connect_sandboxed(
     };
     sealed
         .map(|c| error::labelled(c, &conn.name))
+        .map_err(|e| error::label_connect(conn.engine, &conn.name, e))
+}
+
+/// [`connect`] for SQL an agent writes outside the sandbox (the plain MCP
+/// server, an assistant whose files are not restricted): a DuckDB file is
+/// opened without this computer's stored DuckDB secrets, see
+/// [`crate::sql::forbid_stored_secrets`]. Every other engine's SQL stays on
+/// its server.
+pub fn connect_for_agent(
+    conn: &DbConnection,
+    secret: Option<&str>,
+    ssh_secret: Option<&str>,
+) -> anyhow::Result<Box<dyn DbConnector>> {
+    if conn.engine != DbEngine::DuckDb {
+        return connect(conn, secret, ssh_secret);
+    }
+    file_db::FileConnector::<duckdb_file::DuckDbFile>::connect_for_agent(conn)
+        .map(|c| error::labelled(Box::new(c), &conn.name))
         .map_err(|e| error::label_connect(conn.engine, &conn.name, e))
 }
 
@@ -683,7 +719,7 @@ pub(crate) fn fraction_text(nanos: u32) -> String {
 }
 
 /// Statements a read-only connection runs, by their first word. A list of
-/// what may run rather than of what may not, so a verb Octa does not know (a
+/// what may run rather than of what may not, so a verb DBMaster does not know (a
 /// procedure call, a code block, a grant, a vacuum) is refused, not let
 /// through: a procedure can commit and then write in a transaction of its
 /// own, past even the server's read-only session.
@@ -699,7 +735,7 @@ const MSSQL_READ_WORDS: &[&str] = &["DECLARE", "IF", "BEGIN", "WHILE", "PRINT"];
 
 /// Why `sql` could change data on a read-only `engine` connection although
 /// its first word names no write, or `None`. The reason is a sentence of its
-/// own, read after "Octa did not send this ...". The text checks are blunt on
+/// own, read after "DBMaster did not send this ...". The text checks are blunt on
 /// purpose and count words in strings and comments too: each engine lexes
 /// those its own way, and only the blunt reading cannot be fooled. The
 /// exceptions read the text the way the engine lexes it ([`sql_lex`]): the
@@ -767,7 +803,7 @@ pub fn write_risk(engine: DbEngine, sql: &str) -> Option<String> {
             ) =>
         {
             "On SQL Server COMMIT, ROLLBACK, EXEC and EXECUTE are refused in a batch (in text \
-             or a comment they are fine), since they could end the transaction Octa rolls \
+             or a comment they are fine), since they could end the transaction DBMaster rolls \
              every batch back in."
         }
         DbEngine::Redshift
@@ -813,7 +849,7 @@ pub fn ensure_write_allowed(conn: &DbConnection, sql: Option<&str>) -> anyhow::R
     if conn.allow_writes {
         return Ok(());
     }
-    // Led by "Octa did not send this", so a refusal never reads like an
+    // Led by "DBMaster did not send this", so a refusal never reads like an
     // error the database returned (those name the engine, see `error`).
     let why = match sql {
         None => Some("It would change data.".to_string()),
@@ -822,7 +858,7 @@ pub fn ensure_write_allowed(conn: &DbConnection, sql: Option<&str>) -> anyhow::R
     };
     if let Some(why) = why {
         anyhow::bail!(
-            "Octa did not send this to '{}', because the connection is read-only. {why} Turn on \
+            "DBMaster did not send this to '{}', because the connection is read-only. {why} Turn on \
              \"Allow writes\" for it in Settings -> Databases to allow it.",
             conn.name
         );

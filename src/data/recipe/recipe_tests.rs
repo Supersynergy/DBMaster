@@ -516,3 +516,209 @@ fn a_calculated_step_replays_by_name_and_round_trips_toml() {
     assert_eq!(t.get(0, c), Some(&CellValue::Float(8.0)));
     assert_eq!(t.get(1, c), Some(&CellValue::Float(3.0)));
 }
+
+#[test]
+fn a_recipe_without_data_keeps_the_steps_and_drops_typed_values() {
+    let recipe = Recipe::from_toml(
+        r#"
+version = 1
+
+[[steps]]
+step = "rename"
+
+[[steps.renames]]
+from = "Kunde"
+to = "customer"
+
+[[steps]]
+step = "set_cells"
+key = ["id"]
+
+[[steps.cells]]
+row = ["K-4711"]
+column = "iban"
+value = "DE02120300000000202051"
+
+[[steps.cells]]
+row = ["K-4712"]
+column = "iban"
+
+[[steps]]
+step = "delete_columns"
+columns = ["note"]
+"#,
+    )
+    .unwrap();
+    let (shared, dropped) = recipe.without_data();
+    assert_eq!(dropped, 2);
+    assert_eq!(shared.steps.len(), 2);
+    assert_eq!(shared.version, recipe.version);
+    let text = shared.to_toml().unwrap();
+    for secret in [
+        "K-4711",
+        "K-4712",
+        "DE02120300000000202051",
+        "set_cells",
+        "iban",
+    ] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+    // What is left still runs on next month's file.
+    let mut t = table(&["Kunde", "note"], &[&["Ada", "x"]]);
+    for step in &shared.steps {
+        step.apply(&mut t).unwrap();
+    }
+    assert_eq!(
+        t.columns
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["customer"]
+    );
+    assert_eq!(cells(&t), [["Ada"]]);
+    // A recipe without typed values comes back unchanged.
+    let (same, none) = shared.without_data();
+    assert_eq!((same.steps.len(), none), (2, 0));
+}
+
+#[test]
+fn every_step_reports_rows_columns_and_changed_values_on_one_sample() {
+    let recipe = Recipe::from_toml(
+        r#"
+version = 1
+
+[[steps]]
+step = "fill_missing"
+column = "city"
+strategy = "value"
+value = "unknown"
+
+[[steps]]
+step = "drop_duplicates"
+columns = ["id"]
+
+[[steps]]
+step = "delete_columns"
+columns = ["note"]
+
+[[steps]]
+step = "delete_columns"
+columns = ["gone"]
+"#,
+    )
+    .unwrap();
+    let mut t = table(
+        &["id", "city", "note"],
+        &[
+            &["1", "", "a"],
+            &["2", "Oslo", "b"],
+            &["2", "Oslo", "c"],
+            &["3", "", "d"],
+        ],
+    );
+    // The blanks the fill step should see.
+    t.rows[0][1] = CellValue::Null;
+    t.rows[3][1] = CellValue::Null;
+    let out = apply_recipe(&mut t, &recipe);
+    let c: Vec<StepChange> = out.iter().map(|o| o.change).collect();
+    // Two blanks filled; shape unchanged.
+    assert_eq!(
+        (c[0].rows_before, c[0].rows_after, c[0].values_changed),
+        (4, 4, 2)
+    );
+    // One duplicate row gone: by position the later rows shift up.
+    assert_eq!((c[1].rows_before, c[1].rows_after), (4, 3));
+    assert_eq!(c[1].sampled_rows, 3);
+    // A dropped column changes the shape, not the values that remain.
+    assert_eq!(
+        (c[2].cols_before, c[2].cols_after, c[2].values_changed),
+        (3, 2, 0)
+    );
+    // A skipped step changes nothing and says so.
+    assert!(out[3].error.is_some());
+    assert_eq!(
+        (c[3].rows_before, c[3].rows_after, c[3].values_changed),
+        (3, 3, 0)
+    );
+    assert_eq!(
+        cells(&t),
+        [["1", "unknown"], ["2", "Oslo"], ["3", "unknown"]]
+    );
+}
+
+#[test]
+fn one_recipe_runs_on_two_months_and_names_a_missing_column_before_the_run() {
+    let recipe = Recipe::from_toml(
+        r#"
+version = 1
+
+[[steps]]
+step = "rename"
+
+[[steps.renames]]
+from = "Kunde"
+to = "customer"
+
+[[steps]]
+step = "fill_missing"
+column = "region"
+strategy = "value"
+value = "unknown"
+
+[[steps]]
+step = "drop_duplicates"
+columns = ["invoice"]
+"#,
+    )
+    .unwrap();
+    let month = |region: &str| {
+        let mut t = table(
+            &["invoice", "Kunde", region],
+            &[
+                &["R-1", "Ada", "North"],
+                &["R-2", "Bob", ""],
+                &["R-2", "Bob", ""],
+            ],
+        );
+        t.rows[1][2] = CellValue::Null;
+        t.rows[2][2] = CellValue::Null;
+        t
+    };
+    // January has every column the recipe names: nothing is reported up front.
+    let mut january = month("region");
+    assert!(
+        recipe
+            .steps
+            .iter()
+            .all(|s| s.missing_columns(&january).is_empty())
+    );
+    let out = apply_recipe(&mut january, &recipe);
+    assert!(out.iter().all(|o| o.error.is_none()), "{out:?}");
+    assert_eq!(
+        cells(&january),
+        [["R-1", "Ada", "North"], ["R-2", "Bob", "unknown"]]
+    );
+    assert_eq!(january.columns[1].name, "customer");
+
+    // February renamed the column: the check before the run names it and the
+    // step it belongs to, and the replay skips only that step.
+    let mut february = month("area");
+    let missing: Vec<(usize, Vec<String>)> = recipe
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (i, s.missing_columns(&february)))
+        .filter(|(_, m)| !m.is_empty())
+        .collect();
+    assert_eq!(missing, [(1, vec!["region".to_string()])]);
+    let out = apply_recipe(&mut february, &recipe);
+    assert!(out[0].error.is_none() && out[2].error.is_none());
+    assert!(
+        out[1]
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("region")),
+        "{out:?}"
+    );
+    assert_eq!(february.row_count(), 2);
+}

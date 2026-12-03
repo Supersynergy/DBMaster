@@ -120,6 +120,12 @@ SQLite connection runs nothing on the database, so its tab adds like a file.
 Converting a CSV file to Parquet used to store such columns as `DOUBLE`. Since
 version 0.22.0 it stores `DECIMAL`, so the digits survive the conversion.
 
+Long identifiers keep their digits. When exporting values to a new XLSX
+workbook, DBMaster keeps integers numeric where they fit Excel's precision.
+Otherwise it writes the original digits as text. Large exact values such
+as 1,000,000,000,000,000 remain available for calculations. Digits lost to
+rounding in the source cannot be recovered.
+
 ## Known limits
 
 - YAML and TOML numbers are floating point by those formats' own rules

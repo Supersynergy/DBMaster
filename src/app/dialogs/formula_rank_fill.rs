@@ -23,9 +23,18 @@ fn reference(input: &str, fixed_row: bool) -> Option<(usize, usize)> {
     Some((row, formula_lex::column_index(col.as_bytes())?))
 }
 
+#[cfg(test)]
 pub(super) fn fill(
     formula: &str,
     table: &DataTable,
+) -> Option<(FormulaResults, Option<FormulaBadCell>)> {
+    fill_rows(formula, table, 0..table.row_count())
+}
+
+pub(super) fn fill_rows(
+    formula: &str,
+    table: &DataTable,
+    rows: impl Iterator<Item = usize>,
 ) -> Option<(FormulaResults, Option<FormulaBadCell>)> {
     let (name, text) = formula.trim().split_once('(')?;
     let kind = rank_math::Kind::named(name.trim_ascii_end())?;
@@ -67,7 +76,7 @@ pub(super) fn fill(
     let mut buffer = String::with_capacity(needle.len());
     let mut results = Vec::new();
     let mut first_bad = None;
-    for row in 0..table.row_count() {
+    for row in rows {
         let address = addresses.at(row, &mut buffer);
         let Some(address) = address else {
             continue;

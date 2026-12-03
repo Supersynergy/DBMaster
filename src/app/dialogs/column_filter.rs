@@ -18,12 +18,20 @@ use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_d
 
 use super::super::state::OctaApp;
 
+#[path = "column_colour_overview.rs"]
+pub(crate) mod column_colour_overview;
+
 /// Cap on rendered checkbox rows per frame. Columns with more unique values
 /// truncate the visible list; the user has to narrow with the search box.
 const MAX_VISIBLE_VALUES: usize = 5000;
 
 pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     if !app.tabs[app.active_tab].show_column_filter {
+        return;
+    }
+
+    if let Some(column) = app.tabs[app.active_tab].column_colour_overview.column {
+        column_colour_overview::render(app, ctx, column);
         return;
     }
 
@@ -175,6 +183,11 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
     let mut apply_requested = false;
     let mut clear_requested = false;
     let mut switch_col: Option<usize> = None;
+    let mut open_colours = false;
+    let mut restore_colour_focus = app.tabs[app.active_tab]
+        .column_colour_overview
+        .restore_open_focus;
+    let colour_ready = !app.tabs[app.active_tab].colour_filter_needs_full_table();
 
     let dialog_id = egui::Id::new("octa_column_filter_dialog");
     let build_size = size;
@@ -255,8 +268,8 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                         });
                 });
 
-                // Values / Shapes, the same switch as the header funnel.
-                octa::ui::control_row::control_line(ui, |ui| {
+                // Keep the colour overview next to the existing filter modes.
+                octa::ui::control_row::control_row(ui, |ui| {
                     if ui
                         .selectable_label(!shapes_mode, octa::i18n::t("facet.mode_values"))
                         .on_hover_text(octa::i18n::t("facet.mode_values_hint"))
@@ -273,6 +286,18 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                     {
                         switch_mode = Some(true);
                     }
+                    let colours = ui
+                        .add_enabled(
+                            colour_ready,
+                            egui::Button::new(octa::i18n::t("facet.colour_overview")),
+                        )
+                        .on_hover_text(octa::i18n::t("facet.colour_overview_hint"))
+                        .on_disabled_hover_text(octa::i18n::t("facet.colour_full_table"));
+                    if restore_colour_focus && colours.enabled() {
+                        colours.request_focus();
+                        restore_colour_focus = false;
+                    }
+                    open_colours = colours.clicked();
                 });
                 // Words / Exact, the same switch as the header funnel's.
                 if shapes_mode {
@@ -509,6 +534,12 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
     };
     let tab = &mut app.tabs[app.active_tab];
     tab.column_filter_size = size;
+    tab.column_colour_overview.restore_open_focus = restore_colour_focus;
+
+    if open_colours && !close_requested {
+        tab.column_colour_overview.open(col_idx);
+        ctx.request_repaint();
+    }
 
     if apply_requested {
         match effective(&draft, &tab.table) {

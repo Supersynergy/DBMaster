@@ -27,7 +27,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::DataTable;
+use crate::data::{CellValue, DataTable};
 
 pub mod steps;
 
@@ -132,6 +132,33 @@ impl Recipe {
         }
     }
 
+    /// The recipe to pass on: every step except typed cell values, which name
+    /// rows by their IDs and hold the values themselves. Returns the number
+    /// of cell edits left out. The other steps hold only column names and
+    /// the parameters chosen in their dialogs.
+    pub fn without_data(&self) -> (Self, usize) {
+        let mut dropped = 0;
+        let steps = self
+            .steps
+            .iter()
+            .filter(|step| match step {
+                RecipeStep::SetCells(edits) => {
+                    dropped += edits.cells.len();
+                    false
+                }
+                _ => true,
+            })
+            .cloned()
+            .collect();
+        (
+            Self {
+                version: self.version,
+                steps,
+            },
+            dropped,
+        )
+    }
+
     pub fn to_toml(&self) -> anyhow::Result<String> {
         Ok(toml::to_string_pretty(self)?)
     }
@@ -165,6 +192,51 @@ pub struct StepOutcome {
     pub description: String,
     /// `None` when the step ran; the reason when it was skipped.
     pub error: Option<String>,
+    /// What the step changed, measured on the same sample before and after.
+    pub change: StepChange,
+}
+
+/// Rows compared per step: the first ones by position, so every step of a
+/// replay is measured on the same sample and a long table stays quick.
+pub const CHANGE_SAMPLE_ROWS: usize = 1000;
+
+/// A step's effect: table shape before and after, and how many values in
+/// the first [`CHANGE_SAMPLE_ROWS`] rows differ, column by column name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StepChange {
+    pub rows_before: usize,
+    pub rows_after: usize,
+    pub cols_before: usize,
+    pub cols_after: usize,
+    pub values_changed: usize,
+    /// Rows the comparison covered (both before and after had them).
+    pub sampled_rows: usize,
+}
+
+impl StepChange {
+    fn measure(before: &DataTable, sample: &[Vec<CellValue>], after: &DataTable) -> Self {
+        let sampled_rows = sample.len().min(after.row_count());
+        let mut values_changed = 0;
+        for (old_col, column) in before.columns.iter().enumerate() {
+            let Some(new_col) = after.columns.iter().position(|c| c.name == column.name) else {
+                continue;
+            };
+            for (row, old) in sample.iter().take(sampled_rows).enumerate() {
+                let new = after.get(row, new_col).unwrap_or(&CellValue::Null);
+                if old.get(old_col).unwrap_or(&CellValue::Null) != new {
+                    values_changed += 1;
+                }
+            }
+        }
+        Self {
+            rows_before: before.row_count(),
+            rows_after: after.row_count(),
+            cols_before: before.col_count(),
+            cols_after: after.col_count(),
+            values_changed,
+            sampled_rows,
+        }
+    }
 }
 
 /// Replay `recipe` on `table`, step by step. A step that cannot run (its
@@ -174,9 +246,29 @@ pub fn apply_recipe(table: &mut DataTable, recipe: &Recipe) -> Vec<StepOutcome> 
     recipe
         .steps
         .iter()
-        .map(|step| StepOutcome {
-            description: step.describe(),
-            error: step.apply(table).err().map(|e| format!("{e:#}")),
+        .map(|step| {
+            table.apply_edits();
+            let shape = DataTable {
+                columns: table.columns.clone(),
+                rows: Vec::new(),
+                ..DataTable::empty()
+            };
+            let rows_before = table.row_count();
+            let sample: Vec<Vec<CellValue>> = table
+                .rows
+                .iter()
+                .take(CHANGE_SAMPLE_ROWS)
+                .cloned()
+                .collect();
+            let error = step.apply(table).err().map(|e| format!("{e:#}"));
+            table.apply_edits();
+            let mut change = StepChange::measure(&shape, &sample, table);
+            change.rows_before = rows_before;
+            StepOutcome {
+                description: step.describe(),
+                error,
+                change,
+            }
         })
         .collect()
 }

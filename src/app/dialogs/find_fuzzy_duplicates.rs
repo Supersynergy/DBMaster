@@ -399,6 +399,7 @@ fn apply_output(app: &mut OctaApp, st: &mut FuzzyDuplicatesState, col_names: &[S
             }
         }
         st.last_highlight_rows = marked;
+        app.tabs[active].configured_colours_changed();
     }
 
     // cluster_id (+ score) columns on the active table, one undo step.

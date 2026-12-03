@@ -227,6 +227,7 @@ fn dialogs_follow_their_tabs_and_lose_only_a_closed_one() {
             within_km_text: String::new(),
             layers: [1, 2].into_iter().collect(),
         }),
+        preview: Default::default(),
         error: None,
         size: Default::default(),
     });

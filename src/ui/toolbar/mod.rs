@@ -25,10 +25,9 @@ pub use types::{AskControls, FullScanKind, ParseScope, SearchControls, ToolbarAc
 
 /// Width reserved for the ribbon fold button at the right edge of row 1.
 const TOGGLE_W: f32 = 26.0;
-/// Narrowest the search group is allowed to get before the menus scroll.
+/// Minimum width of the inline search group before Smartchat moves down.
 const SEARCH_MIN_W: f32 = 150.0;
-/// Narrowest the command entry (Smartchat) is drawn at. It is never left out:
-/// the menus scroll before it or the search give way.
+/// Minimum inline Smartchat width.
 const COMMAND_MIN_W: f32 = 108.0;
 
 /// Formats offered by **File -> Open as...** and **View -> Reopen as...**:
@@ -76,8 +75,6 @@ pub fn draw_toolbar_with_command(
     // below reads as it always did; `cx` stays whole (it is `Copy`) and is
     // handed to each menu.
     let ToolbarCtx {
-        colors,
-        logo_texture,
         show_window_controls,
         // The bar itself is hidden without a table; the menus stay visible.
         ribbon_open,
@@ -108,132 +105,57 @@ pub fn draw_toolbar_with_command(
         }
     }
 
-    // Row 1, left to right: logo, menus, search (field + one options menu +
-    // match stepper), command entry, ribbon toggle, window buttons. Menus get
-    // their measured width first, the search takes what is left, and only a
-    // window too narrow for both scrolls the menus (wheel only, no bar).
-    ui.horizontal(|ui| {
-        // Pin a uniform row height for the whole toolbar so menus, field and
-        // buttons share one centre line.
-        ui.spacing_mut().interact_size.y = 24.0;
-        // A plain (vertical) mouse wheel only reaches a horizontal-only scroll
-        // area when this is set; only the narrow-window fallback needs it.
-        ui.style_mut().always_scroll_the_only_direction = true;
-
-        if let Some(tex) = logo_texture {
-            let img = egui::Image::new(egui::load::SizedTexture::new(tex.id(), [20.0, 20.0]))
-                .sense(egui::Sense::click());
-            let resp = ui.add(img);
-            if resp.clicked() {
-                action.logo_clicked = true;
-            }
-        }
-        ui.label(
-            RichText::new("DBviewy")
-                .strong()
-                .size(15.0)
-                .color(colors.accent),
+    let width = ui.available_width();
+    let spacing = ui.spacing().item_spacing.x;
+    let controls = caption_width(show_window_controls, spacing);
+    let (search_w, command_w) = primary_widths(width, controls, spacing, command_width);
+    let (row, _) = ui.allocate_exact_size(egui::vec2(width, 28.0), egui::Sense::hover());
+    let lane = |x: f32, w: f32, dir: egui::Direction| {
+        egui::UiBuilder::new()
+            .max_rect(egui::Rect::from_min_size(
+                egui::pos2(row.left() + x, row.top()),
+                egui::vec2(w, 28.0),
+            ))
+            .layout(egui::Layout::from_main_dir_and_cross_align(
+                dir,
+                egui::Align::Center,
+            ))
+    };
+    ui.scope_builder(lane(0.0, APP_W, egui::Direction::LeftToRight), |ui| {
+        draw_app_menu(ui, cx, &mut action);
+    });
+    ui.scope_builder(
+        lane(
+            (width - search_w) * 0.5,
+            search_w,
+            egui::Direction::LeftToRight,
+        )
+        .id_salt("center_search"),
+        |ui| {
+            draw_search(ui, cx, search, search_w, &mut action);
+        },
+    );
+    if command_w > 0.0 {
+        ui.scope_builder(
+            lane(
+                width - controls - command_w - spacing,
+                command_w,
+                egui::Direction::LeftToRight,
+            ),
+            command,
         );
-        ui.add_space(4.0);
-
-        let sp = ui.spacing().item_spacing.x;
-        // Window buttons plus the ribbon toggle stay pinned to the right edge.
-        let reserved = if show_window_controls {
-            3.0 * 28.0 + 3.0 * sp
-        } else {
-            0.0
-        } + TOGGLE_W
-            + sp;
-        let total = (ui.available_width() - reserved - sp).max(0.0);
-        let menus_id = ui.id().with("toolbar_menus_w");
-        let menus_w: f32 = ui.data(|d| d.get_temp(menus_id)).unwrap_or(380.0);
-        // Smartchat and the search keep their minimum; only the menus give way.
-        let command_min = if command_width > 0.0 { COMMAND_MIN_W } else { 0.0 };
-        let menus_fit = menus_w + SEARCH_MIN_W + command_min + 2.0 * sp <= total;
-        let lane_w = if menus_fit {
-            menus_w
-        } else {
-            (total - SEARCH_MIN_W - command_min - 2.0 * sp).max(60.0)
-        };
-        let room = (total - lane_w - sp).max(0.0);
-        let command_w = if command_width > 0.0 {
-            command_width
-                .min(room - SEARCH_MIN_W - sp)
-                .max(command_min)
-                .min(room)
-        } else {
-            0.0
-        };
-        let search_block_w = (room - command_w - if command_w > 0.0 { sp } else { 0.0 }).max(0.0);
-
-        // The eight top-level menus, in bar order. Each takes the same
-        // `ToolbarCtx` and writes into the same `ToolbarAction`. Every menu
-        // stays visible even before a table is open.
-        let draw_menus = |ui: &mut Ui, action: &mut ToolbarAction| {
-            let measured = ui
-                .horizontal(|ui| {
-                    file_menu::file_menu(ui, cx, action);
-                    edit_menu::edit_menu(ui, cx, action);
-                    columns_menu::columns_menu(ui, cx, action);
-                    data_menu::data_menu(ui, cx, action);
-                    view_menu::view_menu(ui, cx, action);
-                    search_menu::search_menu(ui, cx, action);
-                    analyse_menu::analyse_menu(ui, cx, action);
-                    help_menu::help_menu(ui, cx, action);
-                })
-                .response
-                .rect
-                .width();
-            ui.data_mut(|d| d.insert_temp(menus_id, measured));
-        };
-        if menus_fit {
-            draw_menus(ui, &mut action);
-        } else {
-            egui::ScrollArea::horizontal()
-                .id_salt("toolbar_scroll")
-                .max_width(lane_w)
-                .auto_shrink([false, false])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                // Wheel only: the empty toolbar background is the window's
-                // drag handle, and drag-to-scroll would swallow that gesture.
-                .scroll_source(egui::scroll_area::ScrollSource {
-                    drag: egui::scroll_area::DragScroll::Never,
-                    ..egui::scroll_area::ScrollSource::ALL
-                })
-                .show(ui, |ui| draw_menus(ui, &mut action));
-        }
-
-        if search_block_w > 0.0 {
-            ui.separator();
-            ui.allocate_ui_with_layout(
-                egui::vec2((search_block_w - sp).max(0.0), 24.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    draw_search(
-                        ui,
-                        cx,
-                        search,
-                        search_block_w,
-                        &mut action,
-                    );
-                },
-            );
-        }
-        ui.add_space(
-            (ui.max_rect().right() - reserved - command_w - ui.cursor().left() - sp).max(0.0),
+    } else if command_width > 0.0 {
+        // Keep the assistant accessible at minimum window width rather than
+        // squeezing the search field between it and the title-bar controls.
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, 24.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            command,
         );
-        if command_w > 0.0 {
-            ui.allocate_ui_with_layout(
-                egui::vec2(command_w, 24.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                command,
-            );
-        }
-
-        // Pinned to the far right: window buttons (custom title bar only, see
-        // Settings -> Appearance) and, left of them, the ribbon fold button.
-        // `right_to_left` lays them out in visual order `[_] [□] [x]`.
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    }
+    ui.scope_builder(
+        lane(width - controls, controls, egui::Direction::RightToLeft),
+        |ui| {
             if show_window_controls {
                 use crate::ui::dialog_chrome::{Caption, caption_button};
                 let btn_size = egui::vec2(28.0, 24.0);
@@ -267,17 +189,111 @@ pub fn draw_toolbar_with_command(
             } else {
                 (crate::ui::icons::Icon::ArrowDown, "ribbon.show")
             };
-            if crate::ui::icons::icon_button(ui, true, icon, crate::i18n::t(tip)) {
-                action.toggle_ribbon = true;
-            }
+            let label = crate::i18n::t(tip);
+            let toggle = ui.add(
+                egui::Button::image(crate::ui::icons::icon_image(ui, icon))
+                    .min_size(egui::vec2(TOGGLE_W - 2.0, 24.0)),
+            );
+            toggle.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::Button, true, ribbon_open, &label)
+            });
+            toggle.clone().on_hover_text(label);
+            action.toggle_ribbon = toggle.clicked();
+        },
+    );
+    if ribbon_open {
+        ui.horizontal(|ui| {
+            ui.style_mut().always_scroll_the_only_direction = true;
+            egui::ScrollArea::horizontal()
+                .id_salt("expanded_table_menus")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| draw_tool_menus(ui, cx, &mut action));
+                });
         });
-    });
+    }
 
     if ribbon_open {
         ribbon::draw(ui, cx, &mut action);
     }
 
     action
+}
+
+const APP_W: f32 = 101.0;
+
+fn caption_width(custom: bool, gap: f32) -> f32 {
+    TOGGLE_W + if custom { 3.0 * (28.0 + gap) } else { 0.0 }
+}
+
+/// Row height budget using the same break point as the toolbar itself.
+pub fn chrome_height(width: f32, gap: f32, custom: bool, expanded: bool) -> f32 {
+    let wanted = (width * 0.30).clamp(COMMAND_MIN_W, 285.0);
+    let (_, command) = primary_widths(width, caption_width(custom, gap), gap, wanted);
+    // The top panel is exactly sized by the app. Allow for the vertically
+    // separated secondary command row and for the expanded tools.
+    36.0 + if command == 0.0 { 26.0 + gap } else { 0.0 }
+        + if expanded {
+            RIBBON_HEIGHT + 30.0 + 2.0 * gap
+        } else {
+            0.0
+        }
+}
+
+fn primary_widths(width: f32, controls: f32, gap: f32, wanted_command: f32) -> (f32, f32) {
+    let command = wanted_command.min((width - SEARCH_MIN_W) * 0.5 - controls - 2.0 * gap);
+    let command = if command >= COMMAND_MIN_W {
+        command
+    } else {
+        0.0
+    };
+    let wing = APP_W.max(controls + if command > 0.0 { command + gap } else { 0.0 }) + gap;
+    ((width - 2.0 * wing).clamp(0.0, 560.0), command)
+}
+
+fn draw_tool_menus(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAction) {
+    file_menu::file_menu(ui, cx, action);
+    edit_menu::edit_menu(ui, cx, action);
+    columns_menu::columns_menu(ui, cx, action);
+    data_menu::data_menu(ui, cx, action);
+    view_menu::view_menu(ui, cx, action);
+    search_menu::search_menu(ui, cx, action);
+    analyse_menu::analyse_menu(ui, cx, action);
+    help_menu::help_menu(ui, cx, action);
+}
+
+fn draw_app_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAction) {
+    use crate::i18n::t;
+    use crate::ui::icons::{Icon, action_button};
+    menu_button::top_menu_button(ui, Icon::Database, "DBMaster", |ui| {
+        ui.set_min_width(170.0);
+        for (key, hint, target) in [
+            (
+                "help_menu.about",
+                "help_menu.about_hint",
+                &mut action.show_about,
+            ),
+            (
+                "help_menu.settings",
+                "help_menu.settings_hint",
+                &mut action.show_settings,
+            ),
+            ("common.open", "file_menu.open_hint", &mut action.open_file),
+            (
+                "help_menu.find_command",
+                "help_menu.find_command_hint",
+                &mut action.open_command_search,
+            ),
+        ] {
+            if ui.add(action_button(key)).on_hover_text(t(hint)).clicked() {
+                *target = true;
+                ui.close();
+            }
+        }
+        ui.separator();
+        draw_tool_menus(ui, cx, action);
+    })
+    .on_hover_text(t("menu.help"));
 }
 
 /// The search group of row 1: the instant-search field, one options menu that
@@ -315,7 +331,11 @@ fn draw_search(
 
     // Field + clear button take about half the block, the rest is for the
     // options button, the stepper and the partial-search note.
-    let field_w = (width * 0.55).clamp(150.0, 340.0).min(width);
+    let inline_steps = width >= 330.0 && search_highlight_active && !search_text.is_empty();
+    let show_note = width >= 420.0 && search_partial.is_some() && !search_text.is_empty();
+    let reserve =
+        32.0 + if inline_steps { 130.0 } else { 0.0 } + if show_note { 95.0 } else { 0.0 };
+    let field_w = (width - reserve).clamp(45.0, 490.0);
     let response = instant_search::draw(
         ui,
         search_text,
@@ -431,6 +451,44 @@ fn draw_search(
                 action.search_result_mode_changed = true;
             }
         });
+        if !search_text.is_empty() {
+            if search_highlight_active && !inline_steps {
+                let count = if search_match_count == 0 {
+                    crate::i18n::t("search.no_matches")
+                } else {
+                    format!("{search_match_current} / {search_match_count}")
+                };
+                ui.label(count);
+                ui.add_enabled_ui(search_match_count != 0, |ui| {
+                    if ui.button(crate::i18n::t("search.prev_match")).clicked() {
+                        action.find_prev = true;
+                        ui.close();
+                    }
+                    if ui.button(crate::i18n::t("search.next_match")).clicked() {
+                        action.find_next = true;
+                        ui.close();
+                    }
+                });
+            }
+            if let Some((loaded, total)) = search_partial {
+                ui.weak(crate::ui::message::partial_note_text(loaded, total));
+                if let Some(kind) = full_scan {
+                    let hint = crate::i18n::t(kind.hint_key());
+                    if ui
+                        .add_enabled(
+                            kind != FullScanKind::Unsupported,
+                            egui::Button::new(crate::i18n::t(kind.label_key())),
+                        )
+                        .on_hover_text(&hint)
+                        .on_disabled_hover_text(&hint)
+                        .clicked()
+                    {
+                        action.search_whole_source = true;
+                        ui.close();
+                    }
+                }
+            }
+        }
         ui.separator();
 
         // Ask: turn a plain-language sentence into filters via the chosen
@@ -555,9 +613,11 @@ fn draw_search(
             .on_hover_text(crate::i18n::t("bookmarks.title"));
         });
     });
+    let label = crate::i18n::t("menu.search");
     options
         .0
-        .on_hover_text(crate::i18n::t("menu.search"));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+    options.0.on_hover_text(label);
 
     // With Ask on, Enter sends the sentence to the assistant rather than
     // stepping through matches.
@@ -585,7 +645,7 @@ fn draw_search(
 
     // Match count + previous/next, shown only when matches are highlighted in
     // place (so the user can step through them).
-    if search_highlight_active && !search_text.is_empty() {
+    if inline_steps {
         let count_label = if search_match_count == 0 {
             crate::i18n::t("search.no_matches")
         } else {
@@ -609,38 +669,16 @@ fn draw_search(
         }
     }
 
-    // Say what the search actually covered. A table holding a window of its
-    // source searched that window and reported the hits as if they were all of
-    // them. Truncated to the room left, with the full text on hover.
-    if let Some((loaded, known_total)) = search_partial
-        && !search_text.is_empty()
-    {
-        if let Some(kind) = full_scan {
-            let usable = kind != FullScanKind::Unsupported;
-            let hint = crate::i18n::t(kind.hint_key());
-            if ui.available_width() > 120.0
-                && ui
-                    .add_enabled(usable, egui::Button::new(crate::i18n::t(kind.label_key())))
-                    .on_hover_text(&hint)
-                    .on_disabled_hover_text(&hint)
-                    .clicked()
-            {
-                action.search_whole_source = true;
-            }
-        } else {
-            ui.add(egui::Spinner::new().size(12.0));
-        }
-        let note = crate::ui::message::partial_note_text(loaded, known_total);
-        if ui.available_width() > 40.0 {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&note)
-                        .small()
-                        .color(crate::ui::message::PARTIAL_NOTE_COLOR),
-                )
-                .truncate(),
+    if show_note && let Some((loaded, total)) = search_partial {
+        let note = crate::ui::message::partial_note_text(loaded, total);
+        ui.add(
+            egui::Label::new(
+                RichText::new(&note)
+                    .small()
+                    .color(crate::ui::message::PARTIAL_NOTE_COLOR),
             )
-            .on_hover_text(note);
-        }
+            .truncate(),
+        )
+        .on_hover_text(note);
     }
 }

@@ -11,11 +11,29 @@
 //! connection serialise; upgrade to a small per-id pool if that ever hurts.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use octa::db::{DbConnection, DbConnector};
 
 pub(crate) type SharedConnector = Arc<Mutex<Box<dyn DbConnector>>>;
+
+/// Identity of the actual connector which delivered a query, not a settings id.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ConnectorTag(pub(crate) u64);
+
+#[derive(Clone)]
+struct CachedConnector {
+    config: DbConnection,
+    shared: SharedConnector,
+    tag: ConnectorTag,
+}
+
+#[derive(Default)]
+struct CacheState {
+    generation: u64,
+    entries: HashMap<String, CachedConnector>,
+}
 
 type ConnectFn = dyn Fn(&DbConnection, Option<&str>, Option<&str>) -> anyhow::Result<Box<dyn DbConnector>>
     + Send
@@ -23,7 +41,7 @@ type ConnectFn = dyn Fn(&DbConnection, Option<&str>, Option<&str>) -> anyhow::Re
 
 #[derive(Clone)]
 pub(crate) struct DbConnCache {
-    inner: Arc<Mutex<HashMap<String, SharedConnector>>>,
+    inner: Arc<Mutex<CacheState>>,
     /// Connection factory; `db::connect` in production, injectable in tests.
     connect_fn: Arc<ConnectFn>,
 }
@@ -47,20 +65,48 @@ impl DbConnCache {
         secret: Option<&str>,
         ssh_secret: Option<&str>,
     ) -> anyhow::Result<(SharedConnector, bool)> {
-        if let Some(c) = self
-            .inner
-            .lock()
-            .ok()
-            .and_then(|m| m.get(&conn.id).cloned())
+        let (entry, was_cached) = self.get_tagged(conn, secret, ssh_secret)?;
+        Ok((entry.shared, was_cached))
+    }
+
+    fn get_tagged(
+        &self,
+        conn: &DbConnection,
+        secret: Option<&str>,
+        ssh_secret: Option<&str>,
+    ) -> anyhow::Result<(CachedConnector, bool)> {
+        let generation = {
+            let state = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(entry) = state
+                .entries
+                .get(&conn.id)
+                .filter(|entry| entry.config == *conn)
+            {
+                return Ok((entry.clone(), true));
+            }
+            state.generation
+        };
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let fresh = CachedConnector {
+            config: conn.clone(),
+            shared: Arc::new(Mutex::new((self.connect_fn)(conn, secret, ssh_secret)?)),
+            tag: ConnectorTag(NEXT.fetch_add(1, Ordering::Relaxed)),
+        };
+        if let Ok(mut state) = self.inner.lock()
+            && state.generation == generation
         {
-            return Ok((c, true));
-        }
-        let fresh: SharedConnector =
-            Arc::new(Mutex::new((self.connect_fn)(conn, secret, ssh_secret)?));
-        if let Ok(mut m) = self.inner.lock() {
-            m.insert(conn.id.clone(), fresh.clone());
+            state.entries.insert(conn.id.clone(), fresh.clone());
         }
         Ok((fresh, false))
+    }
+
+    pub(crate) fn current_tag(&self, conn: &DbConnection) -> Option<ConnectorTag> {
+        let state = self.inner.lock().ok()?;
+        state
+            .entries
+            .get(&conn.id)
+            .filter(|entry| entry.config == *conn)
+            .map(|entry| entry.tag)
     }
 
     /// Run `f` on the (possibly cached) connector. When a CACHED connector
@@ -75,24 +121,42 @@ impl DbConnCache {
         conn: &DbConnection,
         secret: Option<&str>,
         ssh_secret: Option<&str>,
-        mut f: impl FnMut(&mut dyn DbConnector) -> anyhow::Result<T>,
+        f: impl FnMut(&mut dyn DbConnector) -> anyhow::Result<T>,
     ) -> anyhow::Result<T> {
-        let (shared, was_cached) = self.get_or_connect(conn, secret, ssh_secret)?;
-        let res = f(lock_connector(&shared).as_mut());
+        self.with_tagged(conn, secret, ssh_secret, f)
+            .map(|(value, _)| value)
+    }
+
+    pub(crate) fn with_tagged<T>(
+        &self,
+        conn: &DbConnection,
+        secret: Option<&str>,
+        ssh_secret: Option<&str>,
+        mut f: impl FnMut(&mut dyn DbConnector) -> anyhow::Result<T>,
+    ) -> anyhow::Result<(T, ConnectorTag)> {
+        let (entry, was_cached) = self.get_tagged(conn, secret, ssh_secret)?;
+        let res = f(lock_connector(&entry.shared).as_mut());
         match res {
             Err(_) if was_cached => {
-                self.invalidate(&conn.id);
-                let (shared, _) = self.get_or_connect(conn, secret, ssh_secret)?;
-                f(lock_connector(&shared).as_mut())
+                if let Ok(mut state) = self.inner.lock()
+                    && state
+                        .entries
+                        .get(&conn.id)
+                        .is_some_and(|cached| cached.tag == entry.tag)
+                {
+                    state.entries.remove(&conn.id);
+                }
+                let (entry, _) = self.get_tagged(conn, secret, ssh_secret)?;
+                f(lock_connector(&entry.shared).as_mut()).map(|value| (value, entry.tag))
             }
-            other => other,
+            other => other.map(|value| (value, entry.tag)),
         }
     }
 
     /// Drop one connection's cached connector (e.g. after an error).
     pub(crate) fn invalidate(&self, conn_id: &str) {
         if let Ok(mut m) = self.inner.lock() {
-            m.remove(conn_id);
+            m.entries.remove(conn_id);
         }
     }
 
@@ -100,7 +164,8 @@ impl DbConnCache {
     /// been edited, deleted, or had their secret changed).
     pub(crate) fn clear(&self) {
         if let Ok(mut m) = self.inner.lock() {
-            m.clear();
+            m.entries.clear();
+            m.generation = m.generation.wrapping_add(1);
         }
     }
 }

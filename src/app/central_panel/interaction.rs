@@ -122,6 +122,13 @@ impl OctaApp {
         interaction: ui::table_view::TableInteraction,
         ctx: &egui::Context,
     ) {
+        #[cfg(target_os = "linux")]
+        if ctx
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::new("contact_open_failed")))
+            .unwrap_or(false)
+        {
+            self.contact_open_failed();
+        }
         // Every right-click edit, header drag and header rename arrives here,
         // so this one filter is what keeps a read-only tab read-only.
         let interaction = if self.is_readonly() {
@@ -352,15 +359,13 @@ impl OctaApp {
             self.open_image_viewer(row, col);
         }
 
-        // --- Cell file actions (right-click Open / Show / Open in new tab) ---
-        if let Some(path) = interaction.ctx_open_file {
-            self.open_cell_file(&path);
+        if let Some(uri) = interaction.open_contact {
+            self.open_contact_uri(ctx, uri);
         }
-        if let Some(path) = interaction.ctx_reveal_file {
-            self.reveal_cell_file(&path);
-        }
-        if let Some(path) = interaction.ctx_open_file_in_tab {
-            self.enqueue_open_files(vec![path]);
+
+        // --- File named in the cell (cell right-click "File") ---
+        if let Some((action, row, col)) = interaction.ctx_cell_file {
+            self.cell_file_action(ctx, action, row, col);
         }
 
         // --- Use as header row (cell / row-number right-click) ---
@@ -379,6 +384,12 @@ impl OctaApp {
         // the filtered view keep working with no second code path.
         if let Some(result) = interaction.facet_result.clone() {
             self.apply_column_values(result);
+        }
+        if let Some((col, colour)) = interaction.colour_filter {
+            self.apply_colour_filter(col, colour);
+        }
+        if let Some((row, col)) = interaction.pivot_source {
+            self.open_pivot_source(row, col);
         }
 
         // --- Facet popup on a database tab: its values come from the server ---
@@ -421,15 +432,14 @@ impl OctaApp {
 
         // --- Color marks ---
         let tab = &mut self.tabs[self.active_tab];
+        if interaction.set_mark.is_some() || interaction.clear_mark.is_some() {
+            tab.configured_colours_changed();
+        }
         if let Some((keys, color)) = interaction.set_mark {
-            for key in keys {
-                tab.table.set_mark(key, color);
-            }
+            tab.table.set_marks(keys, color);
         }
         if let Some(keys) = interaction.clear_mark {
-            for key in keys {
-                tab.table.clear_mark(key);
-            }
+            tab.table.clear_marks(keys);
         }
 
         // --- Large-file mode: the loaded window follows the scroll ---
@@ -445,9 +455,7 @@ impl OctaApp {
             // again with an ORDER BY, not reordering the rows on screen.
             let step = if interaction.needs_more_rows {
                 Some(1)
-            } else if tab.table_state.scroll_y() <= 0.0
-                && tab.large_page_key.as_ref().is_some_and(|k| k.offset > 0)
-            {
+            } else if interaction.needs_previous_rows {
                 Some(-1)
             } else {
                 None
@@ -495,8 +503,13 @@ impl OctaApp {
                         std::time::Instant::now(),
                     ));
                 }
-                self.large_apply_view(order, want);
-                if let Some(step) = step {
+                let shown_order = self.tabs[self.active_tab]
+                    .large_page_key
+                    .as_ref()
+                    .and_then(|key| key.order);
+                if want != applied || order != shown_order {
+                    self.large_apply_view(order, want);
+                } else if let Some(step) = step {
                     self.large_page_step(step);
                 }
             }
@@ -705,32 +718,62 @@ impl OctaApp {
         }
     }
 
-    /// Right-click **Open** on a file-path cell: the OS handler (Preview,
-    /// QuickTime, the file manager for a folder) takes over from here.
-    fn open_cell_file(&mut self, path: &std::path::Path) {
-        if let Err(e) = octa::platform::open_with_default_app(path) {
-            self.status_message = Some((
-                format!(
-                    "{}: {e:#}",
-                    octa::i18n::t("context_menu.file_open_failed")
-                        .replace("{path}", &path.display().to_string())
-                ),
-                std::time::Instant::now(),
-            ));
+    pub(crate) fn open_contact_uri(&mut self, _ctx: &egui::Context, uri: String) {
+        if !(uri.starts_with("mailto:") || uri.starts_with("tel:")) {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        open_contact_on_linux(_ctx.clone(), uri);
+        #[cfg(not(target_os = "linux"))]
+        if !open_contact_in_default_app(&uri) {
+            self.contact_open_failed();
         }
     }
 
-    /// Right-click **Show in file manager**: Finder/Explorer select the file.
-    fn reveal_cell_file(&mut self, path: &std::path::Path) {
-        if let Err(e) = octa::platform::reveal_in_file_manager(path) {
-            self.status_message = Some((
-                format!(
-                    "{}: {e:#}",
-                    octa::i18n::t("context_menu.file_open_failed")
-                        .replace("{path}", &path.display().to_string())
-                ),
-                std::time::Instant::now(),
-            ));
+    fn contact_open_failed(&mut self) {
+        self.status_message = Some((
+            octa::i18n::t("cloud.open_failed"),
+            std::time::Instant::now(),
+        ));
+    }
+
+    /// A cell menu **File** entry, or its shortcut on the selected cell: act
+    /// on the local file the cell's text names. The path is worked out again
+    /// here, so a key press and a click take the same road.
+    pub(crate) fn cell_file_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: ui::table_view::CellFileAction,
+        row: usize,
+        col: usize,
+    ) {
+        use ui::table_view::CellFileAction as F;
+        let say = |text: String| Some((text, std::time::Instant::now()));
+        let table = &self.tabs[self.active_tab].table;
+        let Some(path) = data::links::cell_file_path(table, row, col) else {
+            self.status_message = say(octa::i18n::t("greyed.no_file_path"));
+            return;
+        };
+        if action != F::CopyPath && !path.exists() {
+            self.status_message = say(octa::i18n::t("greyed.file_missing"));
+            return;
+        }
+        let done = match action {
+            F::Open => octa::platform::open_with_system(&path.to_string_lossy()),
+            F::Reveal => octa::platform::reveal_in_file_manager(&path),
+            F::OpenInTab => {
+                self.enqueue_open_files(vec![path]);
+                return;
+            }
+            F::CopyPath => {
+                ctx.copy_text(path.display().to_string());
+                return;
+            }
+        };
+        if let Err(e) = done {
+            self.status_message = say(octa::i18n::t("msg.cell_file_failed")
+                .replace("{path}", &path.display().to_string())
+                .replace("{error}", &format!("{e:#}")));
         }
     }
 }
@@ -810,3 +853,68 @@ impl crate::app::state::TabState {
 #[cfg(test)]
 #[path = "row_move_tests.rs"]
 mod row_move_tests;
+
+#[cfg(target_os = "linux")]
+fn open_contact_on_linux(ctx: egui::Context, uri: String) {
+    if !(uri.starts_with("mailto:") || uri.starts_with("tel:")) {
+        return;
+    }
+    // xdg-open starts successfully even if no app handles the scheme.
+    // Only its exit status answers that; do not wait on the UI thread.
+    std::thread::spawn(move || {
+        use std::process::{Command, Stdio};
+        let opened = Command::new("xdg-open")
+            .arg(uri)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !opened {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("contact_open_failed"), true));
+            ctx.request_repaint();
+        }
+    });
+}
+
+// Use the OS association, not a browser opener and never a command shell.
+#[cfg(not(target_os = "linux"))]
+fn open_contact_in_default_app(uri: &str) -> bool {
+    if !(uri.starts_with("mailto:") || uri.starts_with("tel:")) {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos_documents::open_contact(uri)
+    }
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        #[link(name = "shell32")]
+        unsafe extern "system" {
+            fn ShellExecuteW(
+                window: *mut c_void,
+                operation: *const u16,
+                file: *const u16,
+                parameters: *const u16,
+                directory: *const u16,
+                show: i32,
+            ) -> isize;
+        }
+        let uri: Vec<_> = uri.encode_utf16().chain([0]).collect();
+        unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                uri.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            ) > 32
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    {
+        false
+    }
+}

@@ -48,7 +48,9 @@ fn sample_ctx() -> ToolContext {
         cloud_settings: None,
         db_connections: Vec::new(),
         read_only: false,
+        consent: None,
         api_connections: Vec::new(),
+        libraries: Vec::new(),
     }
 }
 
@@ -94,7 +96,9 @@ fn multi_ctx() -> ToolContext {
         cloud_settings: None,
         db_connections: Vec::new(),
         read_only: false,
+        consent: None,
         api_connections: Vec::new(),
+        libraries: Vec::new(),
     }
 }
 
@@ -234,7 +238,9 @@ fn text_ctx(lines: &[&str], source_path: Option<&str>) -> ToolContext {
         cloud_settings: None,
         db_connections: Vec::new(),
         read_only: false,
+        consent: None,
         api_connections: Vec::new(),
+        libraries: Vec::new(),
     }
 }
 

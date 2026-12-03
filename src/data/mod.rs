@@ -48,6 +48,7 @@ pub mod join_diag;
 pub mod join_keys;
 pub mod json_util;
 pub mod links;
+pub(crate) mod contact_links;
 pub mod lookups;
 pub mod mark_filter;
 pub mod merge_versions;
@@ -112,15 +113,16 @@ pub use table_edits::{EditColRef, EditOp, apply_edit_ops, compute_column_values}
 use std::collections::HashMap;
 
 mod cell_value;
-mod row_key_encoding;
 mod marks;
+mod row_key_encoding;
 mod undo;
 mod view_enums;
 
 pub use cell_value::{
     BinaryDisplayMode, CellValue, TextOrder, can_convert_value, canonical_datetime,
     cmp_cell_values, cmp_cell_values_in, column_type_from_cells, convert_value, hex_decode,
-    is_numeric_data_type, is_right_aligned_type, timestamp_timezone, wildcard_to_regex,
+    is_numeric_data_type, is_right_aligned_type, is_variant_type, timestamp_timezone,
+    wildcard_to_regex,
 };
 pub use marks::{MarkColor, MarkKey};
 pub use undo::UndoAction;
@@ -291,6 +293,69 @@ impl DataTable {
                  the command line.",
                 source.display()
             );
+        }
+        Ok(())
+    }
+
+    /// Whether column `col` belongs to the database table behind these rows and
+    /// holds [`VARIANT`](is_variant_type) values, which cannot be written back.
+    /// Giving it another type unlocks it: it then saves as that type.
+    pub fn column_is_locked(&self, col: usize) -> bool {
+        self.columns.get(col).is_some_and(|c| {
+            is_variant_type(&c.data_type)
+                && self
+                    .db_meta
+                    .as_ref()
+                    .is_some_and(|m| m.original_columns.contains(&c.name))
+        })
+    }
+
+    /// Refuses when a save of these rows (edits applied) would have to write a
+    /// `VARIANT` value: a changed cell, a filled cell of a new row, or a column
+    /// the table does not have under that name. Asked before anything is written.
+    /// `on_server` names columns that are one whatever type they have here: a
+    /// retype in a connection's tab changes nothing on the other side.
+    pub fn refuse_variant_changes(&self, on_server: &[String]) -> anyhow::Result<()> {
+        let Some(meta) = &self.db_meta else {
+            return Ok(());
+        };
+        for (c, column) in self.columns.iter().enumerate() {
+            let on_server = on_server.contains(&column.name);
+            if !on_server && !is_variant_type(&column.data_type) {
+                continue;
+            }
+            let Some(base) = meta.original_columns.iter().position(|n| *n == column.name) else {
+                anyhow::bail!(
+                    "Column \"{}\" is a VARIANT, which Octa can only read, so it cannot be added \
+                     or renamed. Nothing was saved. Change its type to Text to save it as text.",
+                    column.name
+                );
+            };
+            let changed = (0..self.row_count())
+                .filter(|&r| {
+                    let now = self.get(r, c).unwrap_or(&CellValue::Null);
+                    let before = meta
+                        .row_tags
+                        .get(r)
+                        .copied()
+                        .flatten()
+                        .and_then(|tag| meta.original.get(&tag)?.get(base))
+                        .unwrap_or(&CellValue::Null);
+                    now != before
+                })
+                .count();
+            if changed > 0 {
+                anyhow::bail!(
+                    "Column \"{}\" is a VARIANT, which Octa can only read, and {changed} of its \
+                     cells were changed. Nothing was saved. Undo those changes{}.",
+                    column.name,
+                    if on_server {
+                        ""
+                    } else {
+                        ", or change the column's type to Text to save it as text"
+                    }
+                );
+            }
         }
         Ok(())
     }
@@ -787,16 +852,45 @@ impl DataTable {
         self.apply_edits();
         self.structural_changes = true;
 
-        // A decimal's cells can be text, and text order puts 10.00 before 9.00.
-        let is_decimal: Vec<bool> = valid
-            .iter()
-            .map(|&(c, _)| decimal::decimal_parts(&self.columns[c].data_type).is_some())
-            .collect();
         let mut order: Vec<usize> = (0..self.rows.len()).collect();
+        self.sort_order(&mut order, &valid, text_order, |r, c| self.rows[r].get(c));
+        self.record_row_order(&order, Some(valid[0]));
+        self.apply_row_order(&order);
+    }
+
+    /// Sort a display projection without mutating table data or edits.
+    pub fn sort_row_indices(
+        &self,
+        rows: &mut [usize],
+        keys: &[(usize, bool)],
+        text_order: TextOrder,
+    ) {
+        self.sort_order(rows, keys, text_order, |r, c| self.get(r, c));
+    }
+
+    fn sort_order<'a>(
+        &'a self,
+        order: &mut [usize],
+        keys: &[(usize, bool)],
+        text_order: TextOrder,
+        get: impl Fn(usize, usize) -> Option<&'a CellValue>,
+    ) {
+        // A decimal's cells can be text, and text order puts 10.00 before 9.00.
+        let valid: Vec<_> = keys
+            .iter()
+            .filter_map(|&(c, asc)| {
+                self.columns
+                    .get(c)
+                    .map(|col| (c, asc, decimal::decimal_parts(&col.data_type).is_some()))
+            })
+            .collect();
+        if valid.is_empty() {
+            return;
+        }
         order.sort_by(|&a, &b| {
-            for (&(col_idx, ascending), &is_decimal) in valid.iter().zip(&is_decimal) {
-                let va = self.rows[a].get(col_idx).unwrap_or(&CellValue::Null);
-                let vb = self.rows[b].get(col_idx).unwrap_or(&CellValue::Null);
+            for &(col_idx, ascending, is_decimal) in &valid {
+                let va = get(a, col_idx).unwrap_or(&CellValue::Null);
+                let vb = get(b, col_idx).unwrap_or(&CellValue::Null);
                 let cmp = is_decimal
                     .then(|| decimal::cmp_decimal(va, vb))
                     .flatten()
@@ -808,8 +902,6 @@ impl DataTable {
             }
             std::cmp::Ordering::Equal
         });
-        self.record_row_order(&order, Some(valid[0]));
-        self.apply_row_order(&order);
     }
 
     /// The applied primary key survives edits outside that column. Structural

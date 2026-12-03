@@ -29,6 +29,9 @@ impl OctaApp {
         ctx: &egui::Context,
         action: &ui::toolbar::ToolbarAction,
     ) {
+        if action.open_named_views {
+            self.open_named_views(ctx);
+        }
         if action.zoom_in {
             self.set_zoom(ctx, self.zoom_percent + self.settings.zoom_step());
         }

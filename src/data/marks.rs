@@ -130,6 +130,50 @@ impl DataTable {
         self.marks.insert(key, color);
     }
 
+    /// Mark several keys at once, as one undo step: a block coloured with
+    /// one click goes away with one Ctrl+Z, not one per cell.
+    pub fn set_marks(&mut self, keys: impl IntoIterator<Item = MarkKey>, color: MarkColor) {
+        let actions: Vec<UndoAction> = keys
+            .into_iter()
+            .map(|key| {
+                let old_color = self.marks.insert(key.clone(), color);
+                UndoAction::SetMark {
+                    key,
+                    old_color,
+                    new_color: Some(color),
+                }
+            })
+            .collect();
+        self.push_mark_actions(actions);
+    }
+
+    /// Remove the marks of several keys as one undo step. Keys without a
+    /// mark are skipped.
+    pub fn clear_marks(&mut self, keys: impl IntoIterator<Item = MarkKey>) {
+        let actions: Vec<UndoAction> = keys
+            .into_iter()
+            .filter_map(|key| {
+                let old_color = self.marks.remove(&key)?;
+                Some(UndoAction::SetMark {
+                    key,
+                    old_color: Some(old_color),
+                    new_color: None,
+                })
+            })
+            .collect();
+        self.push_mark_actions(actions);
+    }
+
+    fn push_mark_actions(&mut self, mut actions: Vec<UndoAction>) {
+        let action = match actions.len() {
+            0 => return,
+            1 => actions.remove(0),
+            _ => UndoAction::Batch(actions),
+        };
+        self.undo_stack.push(action);
+        self.redo_stack.clear();
+    }
+
     /// Remove a color mark.
     pub fn clear_mark(&mut self, key: MarkKey) {
         let old_color = self.marks.get(&key).copied();

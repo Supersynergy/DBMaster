@@ -11,7 +11,11 @@ pub struct TablePickerState {
     pub path: PathBuf,
     pub format_name: String,
     pub tables: Vec<TableInfo>,
+    /// The highlighted table, whose columns show on the right.
     pub selected: usize,
+    /// Ticked tables (indices into `tables`): Open opens each in its own tab,
+    /// or the highlighted one when none is ticked.
+    pub ticked: std::collections::BTreeSet<usize>,
     /// How many table rows the dialog should fit vertically at its default
     /// size, sourced from `AppSettings::table_picker_visible_rows`. The user
     /// can still drag the window taller after it opens.
@@ -23,49 +27,148 @@ pub struct TablePickerState {
 pub enum TablePickerAction {
     /// Still showing - leave state untouched.
     None,
-    /// User confirmed; load `(path, table_name)`.
-    Open(PathBuf, String),
+    /// User confirmed; load each named table of `path`, one tab each.
+    Open(PathBuf, Vec<String>),
     /// User cancelled.
     Cancel,
     /// Open every listed table, keeping qualified names intact.
     OpenAll,
 }
 
+#[derive(Clone)]
+struct PickerFilter {
+    path: PathBuf,
+    format: String,
+    text: String,
+}
+
+fn one_edit(a: &[char], b: &[char]) -> bool {
+    let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let i = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    match b.len() - a.len() {
+        1 => a[i..] == b[i + 1..],
+        0 if i < a.len() => {
+            a[i + 1..] == b[i + 1..]
+                || (i + 1 < a.len()
+                    && a[i] == b[i + 1]
+                    && a[i + 1] == b[i]
+                    && a[i + 2..] == b[i + 2..])
+        }
+        _ => false,
+    }
+}
+
+fn table_ranks(tables: &[TableInfo], raw: &str) -> Vec<usize> {
+    use crate::data::country_match::normalise as fold;
+    if raw.trim().is_empty() {
+        return (0..tables.len()).collect();
+    }
+    let query = fold(raw);
+    if query.is_empty() {
+        return tables
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| {
+                (t.name == raw.trim() || t.qualified_name() == raw.trim()).then_some(i)
+            })
+            .collect();
+    }
+    let terms = query
+        .split_whitespace()
+        .map(|term| (term, term.chars().take(49).collect::<Vec<_>>()))
+        .collect::<Vec<_>>();
+    let mut ranked = Vec::new();
+    for (index, table) in tables.iter().enumerate() {
+        let qualified = table.qualified_name();
+        let name = fold(&table.name);
+        let full = table.schema.as_ref().map_or_else(
+            || name.clone(),
+            |schema| fold(&format!("{schema} {}", table.name)),
+        );
+        let rank = if table.name == raw.trim() || qualified == raw.trim() {
+            0
+        } else if terms.iter().all(|(term, _)| full.contains(*term)) {
+            if name == query || full == query {
+                1
+            } else if name.starts_with(&query) || full.starts_with(&query) {
+                2
+            } else {
+                3
+            }
+        } else {
+            let tokens = full
+                .split_whitespace()
+                .map(|token| token.chars().take(50).collect::<Vec<_>>())
+                .filter(|token| token.len() <= 49)
+                .collect::<Vec<_>>();
+            if !terms.iter().all(|(term, chars)| {
+                full.contains(*term)
+                    || ((4..=48).contains(&chars.len())
+                        && chars.iter().any(|c| c.is_alphabetic())
+                        && tokens.iter().any(|token| one_edit(chars, token)))
+            }) {
+                continue;
+            }
+            4
+        };
+        ranked.push((rank, index));
+    }
+    ranked.sort_unstable();
+    ranked.into_iter().map(|(_, index)| index).collect()
+}
+
+fn visible_ticked(state: &TablePickerState, visible: &[usize]) -> Vec<usize> {
+    let mut picked: Vec<_> = visible
+        .iter()
+        .copied()
+        .filter(|i| state.ticked.contains(i))
+        .collect();
+    picked.sort_unstable();
+    picked
+}
+
+fn chosen_visible(state: &TablePickerState, visible: &[usize]) -> Vec<String> {
+    let mut picked = visible_ticked(state, visible);
+    if picked.is_empty() && visible.contains(&state.selected) {
+        picked.push(state.selected);
+    }
+    picked
+        .into_iter()
+        .filter_map(|index| state.tables.get(index))
+        .map(TableInfo::qualified_name)
+        .collect()
+}
+
 /// Render the modal picker. Returns the user's action for this frame.
 pub fn render_table_picker(ctx: &egui::Context, state: &mut TablePickerState) -> TablePickerAction {
     let mut action = TablePickerAction::None;
     let mut close = false;
-    let previous = state.selected;
-    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Enter))
-        && !state.tables.is_empty()
-    {
-        return TablePickerAction::OpenAll;
-    }
-
     let key = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+    let filter_key = egui::Id::new("octa_table_picker_filter_state");
+    let filter_input = filter_key.with("text");
+    let saved = ctx
+        .data(|d| d.get_temp::<PickerFilter>(filter_key))
+        .filter(|s| s.path == state.path && s.format == state.format_name);
+    let focus_filter = saved.is_none();
+    let mut filter = saved.map_or(String::new(), |s| s.text);
+    let previous_filter = filter.clone();
     if key(egui::Key::Escape) {
-        return TablePickerAction::Cancel;
+        if filter.is_empty() {
+            ctx.data_mut(|d| d.remove::<PickerFilter>(filter_key));
+            return TablePickerAction::Cancel;
+        }
+        filter.clear();
     }
-    if key(egui::Key::ArrowDown) {
-        state.selected = (state.selected + 1).min(state.tables.len().saturating_sub(1));
-    }
-    if key(egui::Key::ArrowUp) {
-        state.selected = state.selected.saturating_sub(1);
-    }
-    if key(egui::Key::Enter)
-        && let Some(table) = state.tables.get(state.selected)
-    {
-        return TablePickerAction::Open(state.path.clone(), table.qualified_name());
-    }
-
     // Fit-to-content up to `visible_rows`: with 5 tables and a cap of 10 the
     // dialog only reserves height for 5 rows. The user can still drag the
     // window taller after it opens.
-    let row_height_approx = 22.0_f32;
+    // Each row holds a tick box, so it is a control row, button tall.
+    let row_height_approx = 28.0_f32;
     let rows_to_show = state.tables.len().min(state.visible_rows.max(1)).max(1) as f32;
     // 56 px ≈ "contains N tables..." line + spacing.
+    // 32 px ≈ the All / None row above the list.
     // 56 px ≈ footer separator + Cancel/Open row + padding.
-    let chrome_h = 56.0 + 56.0;
+    let chrome_h = 56.0 + 32.0 + 56.0 + 36.0;
     let raw_default_h = chrome_h + rows_to_show * row_height_approx;
     let screen_h = ctx.content_rect().height();
     let default_h = raw_default_h.min((screen_h - 80.0).max(220.0));
@@ -113,6 +216,68 @@ pub fn render_table_picker(ctx: &egui::Context, state: &mut TablePickerState) ->
             return;
         }
 
+        egui::Panel::top("table_picker_filter")
+            .resizable(false)
+            .show(ui, |ui| {
+                let edit = crate::ui::control_row::control_text_edit(
+                    ui,
+                    ui.available_width(),
+                    egui::TextEdit::singleline(&mut filter)
+                        .id(filter_input)
+                        .char_limit(192)
+                        .return_key(None)
+                        .event_filter(egui::EventFilter {
+                            escape: true,
+                            ..Default::default()
+                        })
+                        .hint_text(crate::i18n::t("table_picker.filter")),
+                )
+                .on_hover_text(crate::i18n::t("table_picker.filter_hint"));
+                if focus_filter {
+                    edit.request_focus();
+                }
+            });
+        let visible = table_ranks(&state.tables, &filter);
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Enter))
+            && filter.trim().is_empty()
+            && !visible.is_empty()
+        {
+            action = TablePickerAction::OpenAll;
+            return;
+        }
+        if !visible.is_empty() {
+            let mut selected = if filter == previous_filter {
+                visible
+                    .iter()
+                    .position(|&i| i == state.selected)
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            if key(egui::Key::ArrowDown) {
+                selected = (selected + 1).min(visible.len() - 1);
+            }
+            if key(egui::Key::ArrowUp) {
+                selected = selected.saturating_sub(1);
+            }
+            state.selected = visible[selected];
+        }
+        if key(egui::Key::Enter) {
+            // In a filtered list, Enter follows the highlighted result.
+            // The footer still opens the visible checked tables as a batch.
+            let chosen = if filter.trim().is_empty() {
+                chosen_visible(state, &visible)
+            } else if visible.contains(&state.selected) {
+                vec![state.tables[state.selected].qualified_name()]
+            } else {
+                Vec::new()
+            };
+            if !chosen.is_empty() {
+                action = TablePickerAction::Open(state.path.clone(), chosen);
+                return;
+            }
+        }
+
         // Footer goes in a bottom panel so egui - not us - works out the
         // exact pixel split between body and footer. Doing the math by
         // hand (a fixed `footer_h` literal) was off by a few pixels per
@@ -126,29 +291,17 @@ pub fn render_table_picker(ctx: &egui::Context, state: &mut TablePickerState) ->
                     if ui.button(crate::i18n::t("common.cancel")).clicked() {
                         action = TablePickerAction::Cancel;
                     }
-                    if ui
-                        .add_enabled(
-                            !state.tables.is_empty(),
-                            egui::Button::new(crate::i18n::t("table_picker.open_all")),
-                        )
-                        .on_hover_text(crate::i18n::t("table_picker.open_all_hint"))
-                        .on_disabled_hover_text(crate::i18n::t("file_menu.recent_none"))
-                        .clicked()
-                    {
-                        action = TablePickerAction::OpenAll;
-                    }
-                    let can_open = state.selected < state.tables.len();
-                    let open_resp = ui.add_enabled(
-                        can_open,
-                        egui::Button::new(crate::i18n::t("table_picker.open_btn")),
-                    );
-                    if open_resp.clicked() && can_open {
-                        // Send the qualified name so DuckDB schema-aware
-                        // entries (e.g. `analytics.q4_sales`) route through
-                        // `read_table`'s split-on-first-dot path. Bare names
-                        // (SQLite, default-schema DuckDB) are unchanged.
-                        let name = state.tables[state.selected].qualified_name();
-                        action = TablePickerAction::Open(state.path.clone(), name);
+                    let chosen = chosen_visible(state, &visible);
+                    let label = if visible_ticked(state, &visible).is_empty() {
+                        crate::i18n::t("table_picker.open_btn")
+                    } else {
+                        crate::i18n::t("table_picker.open_ticked")
+                    };
+                    let open_resp = ui
+                        .add_enabled(!chosen.is_empty(), egui::Button::new(label))
+                        .on_hover_text(crate::i18n::t("table_picker.open_ticked_hint"));
+                    if open_resp.clicked() && !chosen.is_empty() {
+                        action = TablePickerAction::Open(state.path.clone(), chosen);
                     }
                 });
                 ui.add_space(2.0);
@@ -157,7 +310,9 @@ pub fn render_table_picker(ctx: &egui::Context, state: &mut TablePickerState) ->
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                render_picker_body(ui, state, previous != state.selected);
+                if let Some(name) = render_picker_body(ui, state, &visible) {
+                    action = TablePickerAction::Open(state.path.clone(), vec![name]);
+                }
             });
     });
 
@@ -169,10 +324,48 @@ pub fn render_table_picker(ctx: &egui::Context, state: &mut TablePickerState) ->
     if close {
         action = TablePickerAction::Cancel;
     }
+    ctx.data_mut(|d| {
+        if matches!(action, TablePickerAction::None) {
+            d.insert_temp(
+                filter_key,
+                PickerFilter {
+                    path: state.path.clone(),
+                    format: state.format_name.clone(),
+                    text: filter,
+                },
+            );
+        } else {
+            d.remove::<PickerFilter>(filter_key);
+        }
+    });
     action
 }
 
-fn render_picker_body(ui: &mut egui::Ui, state: &mut TablePickerState, reveal: bool) {
+/// The tables Open would load: the ticked ones in list order, else the
+/// highlighted one. Qualified names, so a DuckDB `analytics.q4_sales` reaches
+/// `read_table`'s schema path; bare names (SQLite, the default schema) are
+/// unchanged.
+pub fn chosen_tables(state: &TablePickerState) -> Vec<String> {
+    let picked: Vec<usize> = if state.ticked.is_empty() {
+        vec![state.selected]
+    } else {
+        state.ticked.iter().copied().collect()
+    };
+    picked
+        .into_iter()
+        .filter_map(|i| state.tables.get(i))
+        .map(|t| t.qualified_name())
+        .collect()
+}
+
+/// The list and the highlighted table's columns. Returns the table whose
+/// name was double-clicked, which opens alone whatever is ticked.
+fn render_picker_body(
+    ui: &mut egui::Ui,
+    state: &mut TablePickerState,
+    visible: &[usize],
+) -> Option<String> {
+    let mut double_clicked = None;
     ui.label(format!(
         "{} {} {} {}",
         state
@@ -205,23 +398,59 @@ fn render_picker_body(ui: &mut egui::Ui, state: &mut TablePickerState, reveal: b
             egui::vec2(split_w, body_h),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
+                crate::ui::control_row::control_line(ui, |ui| {
+                    if ui
+                        .button(crate::i18n::t("dialog.dbx_all"))
+                        .on_hover_text(crate::i18n::t("dialog.dbx_all_hint"))
+                        .clicked()
+                    {
+                        state.ticked.extend(visible.iter().copied());
+                    }
+                    if ui
+                        .button(crate::i18n::t("dialog.dbx_none"))
+                        .on_hover_text(crate::i18n::t("dialog.dbx_none_hint"))
+                        .clicked()
+                    {
+                        state.ticked.clear();
+                    }
+                });
                 egui::ScrollArea::vertical()
                     .id_salt("table_picker_list")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for (idx, t) in state.tables.iter().enumerate() {
+                        if visible.is_empty() {
+                            ui.weak(crate::i18n::t("search.no_matches"));
+                        }
+                        for &idx in visible {
+                            let t = &state.tables[idx];
                             let qualified = t.qualified_name();
                             let label = match t.row_count {
                                 Some(n) => format!("{qualified}  ({n})"),
                                 None => qualified,
                             };
-                            let response = ui.selectable_label(state.selected == idx, label);
-                            if reveal && state.selected == idx {
-                                response.scroll_to_me(None);
-                            }
-                            if response.clicked() {
-                                state.selected = idx;
-                            }
+                            crate::ui::control_row::control_line(ui, |ui| {
+                                let mut on = state.ticked.contains(&idx);
+                                if ui
+                                    .checkbox(&mut on, "")
+                                    .on_hover_text(crate::i18n::t("table_picker.tick_hint"))
+                                    .changed()
+                                {
+                                    if on {
+                                        state.ticked.insert(idx);
+                                    } else {
+                                        state.ticked.remove(&idx);
+                                    }
+                                }
+                                let name = ui
+                                    .selectable_label(state.selected == idx, label)
+                                    .on_hover_text(crate::i18n::t("table_picker.name_hint"));
+                                if name.clicked() {
+                                    state.selected = idx;
+                                }
+                                if name.double_clicked() {
+                                    double_clicked = Some(t.qualified_name());
+                                }
+                            });
                         }
                     });
             },
@@ -253,7 +482,9 @@ fn render_picker_body(ui: &mut egui::Ui, state: &mut TablePickerState, reveal: b
             egui::vec2(ui.available_width(), body_h),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                if let Some(t) = state.tables.get(state.selected) {
+                if visible.contains(&state.selected)
+                    && let Some(t) = state.tables.get(state.selected)
+                {
                     ui.heading(t.qualified_name());
                     ui.add_space(4.0);
                     ui.label(format!(
@@ -283,4 +514,9 @@ fn render_picker_body(ui: &mut egui::Ui, state: &mut TablePickerState, reveal: b
             },
         );
     });
+    double_clicked
 }
+
+#[cfg(test)]
+#[path = "table_picker_tests.rs"]
+mod tests;

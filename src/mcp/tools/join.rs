@@ -12,7 +12,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::data::join::{JoinType, join_tables};
+use octa::data::join::{JoinType, join_tables, preflight_join_tables};
 
 use crate::mcp::OctaMcpServer;
 
@@ -26,7 +26,8 @@ pub const DESCRIPTION: &str = "Join N tabular sources left-to-right on shared ke
      partner, left columns only), `anti` (left rows without one) or `asof` (the last \
      key is matched to the nearest earlier value, e.g. a time). Duplicate key columns are \
      collapsed into one in the output. Requires at least two sources and at least one \
-     key column in `on`.";
+     key column in `on`. With `dry_run`, return exact counts per input and per join step \
+     without producing joined rows. Dry run requires complete inputs and cannot use asof.";
 
 /// One entry in the `sources` list: a file path or an open GUI tab.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -73,6 +74,11 @@ pub struct Params {
     /// is read from disk. Default `false`.
     #[serde(default)]
     pub unlimited: bool,
+
+    /// Return exact counts as decimal strings instead of joined rows.
+    /// Requires complete inputs and an equality join (not asof).
+    #[serde(default)]
+    pub dry_run: bool,
 }
 
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
@@ -83,6 +89,10 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         anyhow::bail!("join_tables needs at least one key column in `on`");
     }
 
+    let how = JoinType::parse(p.how.as_deref().unwrap_or("left"))?;
+    if p.dry_run && how == JoinType::AsOf {
+        anyhow::bail!("join preview supports equality joins, not asof");
+    }
     let _g = p
         .unlimited
         .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
@@ -90,7 +100,17 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let snaps: Vec<octa::data::DataTable> = p
         .sources
         .iter()
-        .map(|s| ctx.resolve(&source_from(&s.open_tab, &s.path, &s.table)))
+        .enumerate()
+        .map(|(index, source)| {
+            let table = ctx.resolve(&source_from(&source.open_tab, &source.path, &source.table))?;
+            if p.dry_run && ctx.take_loaded_rows_note().is_some() {
+                anyhow::bail!(
+                    "input {} is a database page; load the full result before previewing a join",
+                    index + 1
+                );
+            }
+            Ok(table)
+        })
         .collect::<anyhow::Result<_>>()?;
 
     // Build owned name strings first so the refs below can borrow them.
@@ -98,7 +118,10 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let named: Vec<(&str, &octa::data::DataTable)> =
         names.iter().map(String::as_str).zip(snaps.iter()).collect();
 
-    let how = JoinType::parse(p.how.as_deref().unwrap_or("left"))?;
+    if p.dry_run {
+        let report = preflight_join_tables(&named, &p.on, how)?;
+        return Ok(serde_json::to_value(report)?);
+    }
     let out = join_tables(&named, &p.on, how)?;
 
     let row_cap = ctx.resolve_row_cap(p.limit);
@@ -116,3 +139,7 @@ pub async fn handle(server: &OctaMcpServer, p: Params) -> Result<CallToolResult,
         payload.to_string(),
     )]))
 }
+
+#[cfg(test)]
+#[path = "join_tests.rs"]
+mod tests;

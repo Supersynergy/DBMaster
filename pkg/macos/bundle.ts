@@ -1,6 +1,7 @@
 /** Stage a local app with source-bound identity. Does not install or restart it. */
-import {existsSync, readFileSync, mkdirSync} from 'node:fs';
-import {resolve, join, dirname} from 'node:path';
+import {existsSync, readFileSync, mkdirSync, renameSync, rmSync, mkdtempSync} from 'node:fs';
+import {resolve, join} from 'node:path';
+import {tmpdir} from 'node:os';
 const [binaryArg, baseArg, outputArg, build = new Date().toISOString().slice(0,10).replaceAll('-','') + '.1'] = Bun.argv.slice(2);
 if (!binaryArg || !baseArg || !outputArg) throw new Error('Usage: bun pkg/macos/bundle.ts BINARY BASE_APP NEW_APP [BUILD]');
 const binary = resolve(binaryArg), base = resolve(baseArg), output = resolve(outputArg);
@@ -14,19 +15,33 @@ function run(args: string[]): void {
  if (r.exitCode !== 0) throw new Error(`${args[0]}: ${r.stderr.toString()}`);
 }
 run(['ditto', base, output]);
-run(['cp', binary, join(output,'Contents/MacOS/octa')]);
+for (const legacy of ['Contents/MacOS/octa','Contents/Resources/dbviewy.icns']) {
+ rmSync(join(output, legacy), {force:true});
+}
+for (const tool of ['csv', 'xlsx']) {
+ const legacyTool = join(output,'Contents/MacOS', 'octa-' + tool);
+ if (existsSync(legacyTool)) renameSync(legacyTool, join(output,'Contents/MacOS', 'dbmaster-' + tool));
+}
+const executable = join(output,'Contents/MacOS/DBMaster');
+run(['cp', binary, executable]);
 run(['cp', join(repo,'pkg/macos/Info.plist'), join(output,'Contents/Info.plist')]);
 const plist = join(output,'Contents/Info.plist');
 run(['plutil','-replace','CFBundleShortVersionString','-string',version.split('-')[0]!,plist]);
 run(['plutil','-replace','CFBundleVersion','-string',build,plist]);
-const icons = join(dirname(output),'dbviewy-' + build + '.iconset');
-if (existsSync(icons)) throw new Error('Icon staging path already exists');
-mkdirSync(icons);
-for (const size of [16,32,128,256,512]) for (const scale of [1,2]) {
- const target = join(icons,`icon_${size}x${size}${scale===2?'@2x':''}.png`);
- run(['sips','-z',String(size*scale),String(size*scale),join(repo,'assets/dbviewy.png'),'--out',target]);
+run(['plutil','-replace','CFBundleExecutable','-string','DBMaster',plist]);
+run(['plutil','-replace','CFBundleIconFile','-string','DBMaster',plist]);
+const temp = mkdtempSync(join(tmpdir(), 'dbmaster-bundle-'));
+try {
+ const icons = join(temp,'DBMaster.iconset');
+ mkdirSync(icons);
+ for (const size of [16,32,128,256,512]) for (const scale of [1,2]) {
+  const target = join(icons,`icon_${size}x${size}${scale===2?'@2x':''}.png`);
+  run(['sips','-z',String(size*scale),String(size*scale),join(repo,'assets/dbviewy.png'),'--out',target]);
+ }
+ run(['iconutil','-c','icns',icons,'-o',join(output,'Contents/Resources/DBMaster.icns')]);
+} finally {
+ rmSync(temp, {recursive:true, force:true});
 }
-run(['iconutil','-c','icns',icons,'-o',join(output,'Contents/Resources/dbviewy.icns')]);
 run(['codesign','--force','--deep','--sign','-',output]);
 run(['codesign','--verify','--deep','--strict',output]);
-console.log(JSON.stringify({app:output, version, build, binarySha256:new Bun.CryptoHasher('sha256').update(readFileSync(join(output,'Contents/MacOS/octa'))).digest('hex')}));
+console.log(JSON.stringify({app:output, version:version.split('-')[0], build, executable, binarySha256:new Bun.CryptoHasher('sha256').update(readFileSync(executable)).digest('hex')}));

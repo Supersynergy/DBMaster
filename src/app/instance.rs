@@ -1,4 +1,5 @@
-//! Files another `octa <file>` start handed over (`octa::single_instance`).
+//! Files another `octa <file>` start handed over (`octa::single_instance`),
+//! and on macOS the files Finder asks Octa to open (`octa::macos_open`).
 
 use eframe::egui;
 

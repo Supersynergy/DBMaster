@@ -139,6 +139,10 @@ than what makes it pretty:
   past that the rest stay plain text, because a file over the limit will
   not open at all.
 
+When exporting values to a new XLSX workbook, DBMaster writes integers as
+text if Excel would lose digits. Exact values stay numeric. See
+[Exact numbers](exact-numbers.md#saving).
+
 [Data-validation rules](data-validation.md) come across too, as real
 Excel validation, so the workbook rejects bad input instead of only
 colouring it red in Octa. **In range**, **Not empty** and **Max length**
@@ -171,6 +175,12 @@ This travels one way. Opening the saved workbook back in Octa reads the values
 alone: the reader does not import colours, frozen panes or number formats, so
 a round-trip through Octa loses them. The formatting is there for whoever
 opens the file in a spreadsheet.
+
+Manual colours win. This includes marks on a whole row or column.
+For unmarked cells, Excel still evaluates the conditional rules as you edit
+the values. The rule manager shows a **Stop If True** entry on marked ranges.
+It sets no colour. If the workbook has too many separate marks, DBMaster writes
+the current colours as fixed fills instead of adding thousands of rule ranges.
 
 ### What Excel cannot say the same way
 
@@ -346,6 +356,10 @@ need to change a cell's type. **Save As** to another
 `.xlsx` with **All rows**
 copies the workbook and applies those same edits. The other worksheets,
 formulas and filters remain intact.
+
+The original-workbook save refuses an integer that would lose digits in
+Excel. It does not replace the number with text in the original sheet. Use
+**File > Export workbook...** to keep the full digits in a new file.
 
 This save path cannot fill a blank inside a merged range or create a missing
 worksheet row. Formula cells, protected worksheets and structural edits

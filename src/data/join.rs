@@ -83,7 +83,7 @@ impl JoinOp {
 /// not match and the column types need not agree; both sides are cast to a
 /// common type before comparing (numeric when both columns are numeric, else
 /// text).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinCond {
     pub left_col: String,
     pub op: JoinOp,
@@ -127,6 +127,59 @@ fn col_type<'a>(table: &'a DataTable, name: &str) -> Option<&'a str> {
         .map(|c| c.data_type.as_str())
 }
 
+fn column_cast(left: &str, right: &str) -> &'static str {
+    fn integral(s: &str) -> bool {
+        matches!(
+            s.to_ascii_lowercase().as_str(),
+            "int8"
+                | "int16"
+                | "int32"
+                | "int64"
+                | "uint8"
+                | "uint16"
+                | "uint32"
+                | "uint64"
+                | "tinyint"
+                | "smallint"
+                | "integer"
+                | "bigint"
+                | "hugeint"
+        )
+    }
+    if integral(left) && integral(right) {
+        "HUGEINT"
+    } else if is_numeric_type(left) && is_numeric_type(right) {
+        "DOUBLE"
+    } else if is_temporal_type(left) && is_temporal_type(right) {
+        "TIMESTAMP"
+    } else {
+        "VARCHAR"
+    }
+}
+
+/// Shared comparison operands for the real join and its grouped preflight.
+fn operands(
+    l: &str,
+    lt: &DataTable,
+    r: &str,
+    rt: &DataTable,
+    condition: &JoinCond,
+) -> anyhow::Result<(String, String)> {
+    let lc = &condition.left_col;
+    let rc = &condition.right_col;
+    let l_ty =
+        col_type(lt, lc).ok_or_else(|| anyhow::anyhow!("left table has no column {lc:?}"))?;
+    let r_ty =
+        col_type(rt, rc).ok_or_else(|| anyhow::anyhow!("right table has no column {rc:?}"))?;
+    let cast = column_cast(l_ty, r_ty);
+    let sql = |alias, col| format!("TRY_CAST({alias}.{} AS {cast})", quote_ident(col));
+    Ok((sql(l, lc), sql(r, rc)))
+}
+
+#[path = "join_preview.rs"]
+mod preview;
+pub use preview::{JoinCounts, preview_two};
+
 /// Join exactly two named in-memory tables on one or more conditions, casting
 /// each condition's columns to a common type so mismatched types still compare.
 /// Output keeps every column of both tables (`SELECT *`). Reuses DuckDB via
@@ -159,23 +212,8 @@ pub fn join_two(
 
     let mut on_parts = Vec::with_capacity(conds.len());
     for c in conds {
-        let l_ty = col_type(lt, &c.left_col)
-            .ok_or_else(|| anyhow::anyhow!("left table has no column \"{}\"", c.left_col))?;
-        let r_ty = col_type(rt, &c.right_col)
-            .ok_or_else(|| anyhow::anyhow!("right table has no column \"{}\"", c.right_col))?;
-        let cast = if is_numeric_type(l_ty) && is_numeric_type(r_ty) {
-            "DOUBLE"
-        } else if is_temporal_type(l_ty) && is_temporal_type(r_ty) {
-            "TIMESTAMP"
-        } else {
-            "VARCHAR"
-        };
-        on_parts.push(format!(
-            "TRY_CAST({l}.{} AS {cast}) {} TRY_CAST({r}.{} AS {cast})",
-            quote_ident(&c.left_col),
-            c.op.sql(),
-            quote_ident(&c.right_col),
-        ));
+        let (l_key, r_key) = operands(&l, lt, &r, rt, c)?;
+        on_parts.push(format!("{l_key} {} {r_key}", c.op.sql()));
     }
 
     let sql = format!(
@@ -202,6 +240,31 @@ fn key_needs_text(tables: &[(&str, &DataTable)], key: &str) -> bool {
     !(same || all(is_numeric_type) || all(is_temporal_type))
 }
 
+fn text_keys<'a>(tables: &[(&str, &DataTable)], keys: &'a [String]) -> Vec<&'a String> {
+    keys.iter()
+        .filter(|key| key_needs_text(tables, key))
+        .collect()
+}
+
+/// The source relation shared with the weighted preflight. A number vs text
+/// compares as text, so one non-numeric string cannot fail the whole join.
+fn join_source(name: &str, as_text: &[&String]) -> String {
+    let table = quote_ident(name);
+    if as_text.is_empty() {
+        return table;
+    }
+    let casts = as_text
+        .iter()
+        .map(|k| format!("CAST({0} AS VARCHAR) AS {0}", quote_ident(k)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("(SELECT * REPLACE ({casts}) FROM {table}) AS {table}")
+}
+
+#[path = "join_tables_preview.rs"]
+mod tables_preview;
+pub use tables_preview::{JoinPreflight, preflight_join_tables};
+
 /// Join N named in-memory tables left-to-right on shared key columns, reusing
 /// DuckDB via `SqlWorkspace`. `USING (keys)` collapses the key columns and
 /// disambiguates the rest. Returns the result table.
@@ -225,22 +288,8 @@ pub fn join_tables(
         .map(|k| quote_ident(k))
         .collect::<Vec<_>>()
         .join(", ");
-    // Keys DuckDB cannot compare as they are (a number against text, a date
-    // against text) are compared as text, like `join_two`. Left alone, it casts
-    // the text to the number and one `abc` fails the whole join.
-    let as_text: Vec<&String> = keys.iter().filter(|k| key_needs_text(tables, k)).collect();
-    let source = |name: &str| {
-        let table = quote_ident(name);
-        if as_text.is_empty() {
-            return table;
-        }
-        let casts = as_text
-            .iter()
-            .map(|k| format!("CAST({0} AS VARCHAR) AS {0}", quote_ident(k)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("(SELECT * REPLACE ({casts}) FROM {table}) AS {table}")
-    };
+    let as_text = text_keys(tables, keys);
+    let source = |name: &str| join_source(name, &as_text);
     let mut sql = format!("SELECT * FROM {}", source(tables[0].0));
     for (name, _) in &tables[1..] {
         sql.push_str(&format!(

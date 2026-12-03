@@ -53,7 +53,7 @@ impl MySqlConnector {
         // preferred, which mysql_async does not have: a server without TLS,
         // or one whose TLS rustls cannot speak (5.7 builds with yaSSL offer
         // only TLS 1.0/1.1), is read in the clear, as it always was before
-        // Octa encrypted MySQL at all.
+        // DBMaster encrypted MySQL at all.
         let second = match first {
             Err(e) if mode == super::tls::TlsMode::Prefer && no_usable_tls(&e) => {
                 runtime().block_on(mysql_async::Conn::new(plain))
@@ -108,14 +108,14 @@ fn no_usable_tls(e: &mysql_async::Error) -> bool {
     }
 }
 
-/// Map a MySQL column to the Arrow-name strings Octa uses.
+/// Map a MySQL column to the Arrow-name strings DBMaster uses.
 ///
 /// A string, BLOB or BIT type in the `binary` character set holds bytes, not
 /// text. It used to go through the text path, where every byte that is not
 /// valid UTF-8 became U+FFFD, and since a database tab writes back whole
 /// rows, a save then wrote those replacement characters over the bytes.
 /// (Numbers and dates carry the binary character set too, hence the type
-/// list.) Only a column read straight from a table counts: Octa's own server
+/// list.) Only a column read straight from a table counts: DBMaster's own server
 /// analyses compare text exactly through `CAST(.. AS BINARY)`, and such an
 /// expression has no source table and stays text, as before.
 fn mysql_type_to_arrow(column: &mysql_async::Column) -> &'static str {
@@ -208,7 +208,7 @@ fn mysql_value_to_cell(v: &mysql_async::Value, col_type: &str) -> CellValue {
 }
 
 /// MySQL's TIME range. A value outside it is clipped silently by the server,
-/// so Octa refuses to send it.
+/// so DBMaster refuses to send it.
 pub(crate) fn mysql_duration_in_range(ns: i64) -> bool {
     const LIMIT: i64 =
         (838 * 3_600 + 59 * 60 + 59) * crate::data::times::NANOS_PER_SEC + 999_999_999;
@@ -217,7 +217,7 @@ pub(crate) fn mysql_duration_in_range(ns: i64) -> bool {
 
 /// The refusal for the first Duration in `rows` that MySQL's TIME cannot hold.
 /// `conn_name` is the saved connection's name (database error convention:
-/// "Octa did not send this to ...").
+/// "DBMaster did not send this to ...").
 pub(crate) fn refuse_unwritable_durations(
     conn_name: &str,
     columns: &[ColumnInfo],
@@ -229,7 +229,7 @@ pub(crate) fn refuse_unwritable_durations(
                 && !mysql_duration_in_range(*ns)
             {
                 anyhow::bail!(
-                    "Octa did not send this to '{}', because the duration {} in column '{}' is outside MySQL's TIME range (-838:59:59 to 838:59:59) and MySQL would cut it short without a word.",
+                    "DBMaster did not send this to '{}', because the duration {} in column '{}' is outside MySQL's TIME range (-838:59:59 to 838:59:59) and MySQL would cut it short without a word.",
                     conn_name,
                     crate::data::times::format_duration(
                         *ns,

@@ -1,5 +1,5 @@
 //! Window section: startup size and position behaviour, whether a file
-//! opened from outside goes to the Octa already running, the finish
+//! opened from outside goes to the DBMaster already running, the finish
 //! notification and the read-only mode notice (moved here from the old
 //! File-Specific section on 2026-10-30).
 //!
@@ -93,7 +93,7 @@ impl SettingsDialog {
                         crate::notify::register_windows_identity(
                             self.draft.icon_variant.resolve().svg_source(),
                         );
-                        crate::notify::send("Octa".to_string(), crate::i18n::t("notify.test_body"));
+                        crate::notify::send("DBMaster".to_string(), crate::i18n::t("notify.test_body"));
                     }
                 });
                 ui.end_row();

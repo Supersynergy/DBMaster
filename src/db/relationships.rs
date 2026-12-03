@@ -136,11 +136,28 @@ pub fn foreign_key_sql(
     let list = lit_list(schemas);
 
     Ok(match engine {
-        // The portable SQL-92 form. `key_column_usage` twice: once for the
-        // child columns, once for the parent's, aligned on
-        // `position_in_unique_constraint` so a composite key pairs its columns
-        // in the right order rather than by luck.
-        DbEngine::Postgres | DbEngine::Redshift => vec![format!(
+        // Postgres constraint names are only unique per table. Follow the
+        // relation OIDs and zip the catalog's actual FK column pairs instead of
+        // joining information_schema constraints by name across the schema.
+        DbEngine::Postgres => vec![format!(
+            "SELECT cn.nspname AS child_schema, ct.relname AS child_table, \
+             ca.attname AS child_column, pn.nspname AS parent_schema, \
+             pt.relname AS parent_table, pa.attname AS parent_column, \
+             f.conname AS constraint_name \
+             FROM pg_catalog.pg_constraint f \
+             JOIN pg_catalog.pg_class ct ON ct.oid = f.conrelid \
+             JOIN pg_catalog.pg_namespace cn ON cn.oid = ct.relnamespace \
+             JOIN pg_catalog.pg_class pt ON pt.oid = f.confrelid \
+             JOIN pg_catalog.pg_namespace pn ON pn.oid = pt.relnamespace \
+             CROSS JOIN LATERAL unnest(f.conkey, f.confkey) WITH ORDINALITY AS k(c, p, ord) \
+             JOIN pg_catalog.pg_attribute ca ON ca.attrelid = f.conrelid AND ca.attnum = k.c \
+             JOIN pg_catalog.pg_attribute pa ON pa.attrelid = f.confrelid AND pa.attnum = k.p \
+             WHERE f.contype = 'f' AND cn.nspname IN ({list}) \
+             ORDER BY cn.nspname, ct.relname, f.conname, k.ord"
+        )],
+        // Redshift's portable catalog links by name and ordinal. This is
+        // useful to the map, but the path navigator does not confirm it.
+        DbEngine::Redshift => vec![format!(
             "SELECT kcu.table_schema AS child_schema, kcu.table_name AS child_table, \
              kcu.column_name AS child_column, pku.table_schema AS parent_schema, \
              pku.table_name AS parent_table, pku.column_name AS parent_column, \
@@ -295,7 +312,8 @@ pub fn foreign_key_sql(
              referenced_table AS parent_table, UNNEST(referenced_column_names) AS parent_column, \
              constraint_name AS constraint_name \
              FROM duckdb_constraints() \
-             WHERE constraint_type = 'FOREIGN KEY' AND schema_name IN ({list}) \
+             WHERE constraint_type = 'FOREIGN KEY' AND database_name = current_database() \
+               AND schema_name IN ({list}) \
              ORDER BY 1, 2, 7"
         )],
         // SQLite answers per table through a pragma, and per attached schema.
@@ -349,13 +367,13 @@ pub fn schema_columns_sql(
     match engine {
         DbEngine::Oracle => vec![format!(
             "SELECT owner AS TABLE_SCHEMA, table_name AS TABLE_NAME, \
-             column_name AS COLUMN_NAME FROM all_tab_columns \
+             column_name AS COLUMN_NAME, data_type AS COLUMN_TYPE FROM all_tab_columns \
              WHERE owner IN ({list}){} ORDER BY owner, table_name, column_id",
             only("table_name")
         )],
         DbEngine::Exasol => vec![format!(
             "SELECT COLUMN_SCHEMA AS TABLE_SCHEMA, COLUMN_TABLE AS TABLE_NAME, \
-             COLUMN_NAME AS COLUMN_NAME FROM SYS.EXA_ALL_COLUMNS \
+             COLUMN_NAME AS COLUMN_NAME, COLUMN_TYPE AS COLUMN_TYPE FROM SYS.EXA_ALL_COLUMNS \
              WHERE COLUMN_SCHEMA IN ({list}){} \
              ORDER BY COLUMN_SCHEMA, COLUMN_TABLE, COLUMN_ORDINAL_POSITION",
             only("COLUMN_TABLE")
@@ -370,7 +388,7 @@ pub fn schema_columns_sql(
                     _ => engine.quote_ident(s),
                 };
                 format!(
-                    "SELECT table_schema, table_name, column_name \
+                    "SELECT table_schema, table_name, column_name, data_type AS column_type \
                      FROM {p}.INFORMATION_SCHEMA.COLUMNS WHERE TRUE{} \
                      ORDER BY table_name, ordinal_position",
                     only("table_name")
@@ -381,7 +399,8 @@ pub fn schema_columns_sql(
             .iter()
             .map(|s| {
                 format!(
-                    "SELECT {l} AS table_schema, m.name AS table_name, p.name AS column_name \
+                    "SELECT {l} AS table_schema, m.name AS table_name, p.name AS column_name, \
+                     p.type AS column_type \
                      FROM {q}.sqlite_master m JOIN pragma_table_info(m.name, {l}) p \
                      WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite_%'{} \
                      ORDER BY m.name, p.cid",
@@ -394,7 +413,7 @@ pub fn schema_columns_sql(
         _ => {
             let p = catalog_prefix(engine, catalog);
             vec![format!(
-                "SELECT table_schema, table_name, column_name \
+                "SELECT table_schema, table_name, column_name, data_type AS column_type \
                  FROM {p}information_schema.columns \
                  WHERE table_schema IN ({list}){} \
                  ORDER BY table_schema, table_name, ordinal_position",
@@ -416,7 +435,7 @@ fn col_index(table: &DataTable, name: &str) -> Option<usize> {
 fn cell_text(table: &DataTable, row: usize, col: usize) -> String {
     table
         .get(row, col)
-        .map(|c| c.to_string().trim().to_string())
+        .map(ToString::to_string)
         .unwrap_or_default()
 }
 
@@ -430,6 +449,20 @@ pub fn scan_columns(
     schemas: &[String],
     table: Option<&str>,
 ) -> anyhow::Result<Vec<ColumnRow>> {
+    Ok(scan_typed(c, catalog, schemas, table)?
+        .into_iter()
+        .map(|(row, _)| row)
+        .collect())
+}
+
+/// [`scan_columns`] with the type the server declares for each column, as
+/// its catalog spells it (`varchar(20)`, `NUMBER`, `Nullable(Int64)`).
+pub fn scan_typed(
+    c: &mut dyn DbConnector,
+    catalog: Option<&str>,
+    schemas: &[String],
+    table: Option<&str>,
+) -> anyhow::Result<Vec<(ColumnRow, String)>> {
     let engine = c.engine();
     crate::db::reject_catalog(engine, catalog)?;
     let mut columns = Vec::new();
@@ -442,11 +475,15 @@ pub fn scan_columns(
         ) else {
             anyhow::bail!("column listing returned an unexpected shape");
         };
+        let ty = col_index(&res, "column_type");
         for row in 0..res.row_count() {
             columns.push((
-                cell_text(&res, row, s),
-                cell_text(&res, row, t),
-                cell_text(&res, row, col),
+                (
+                    cell_text(&res, row, s),
+                    cell_text(&res, row, t),
+                    cell_text(&res, row, col),
+                ),
+                ty.map(|i| cell_text(&res, row, i)).unwrap_or_default(),
             ));
         }
     }
@@ -500,6 +537,7 @@ pub fn scan(
     let mut fks = Vec::new();
     for sql in foreign_key_sql(engine, catalog, schemas)? {
         let res = c.query(&sql)?;
+        ensure_fk_listing_complete(&res, crate::formats::initial_load_rows())?;
         let mut idx = [0usize; 7];
         for (i, name) in names.iter().enumerate() {
             let Some(pos) = col_index(&res, name) else {
@@ -525,6 +563,17 @@ pub fn scan(
     }
 
     Ok((columns, fks))
+}
+
+fn ensure_fk_listing_complete(table: &DataTable, cap: usize) -> anyhow::Result<()> {
+    // Several connectors stop exactly at the initial-load cap without marking
+    // total_rows. A page may end halfway through a composite constraint, so a
+    // full page does not certify *any* of its keys as the full catalogue.
+    anyhow::ensure!(
+        !table.is_partial() && table.row_offset == 0 && table.row_count() < cap,
+        "Foreign-key catalogue may be incomplete; narrow the selected schemas or raise the initial-load row limit"
+    );
+    Ok(())
 }
 
 /// Assemble the picture from what [`scan`] read. Pure.

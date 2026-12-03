@@ -28,6 +28,8 @@ pub fn dispatch(action: Action, format: OutputFormat, rows_override: Option<usiz
     let warn = rows_change_the_answer(&action);
     let _rows_guard = rows_override.map(octa::formats::InitialLoadRowsGuard::new);
     let code = run_action(action, format);
+    // The run folder of tables libraries fetched, unless they are kept.
+    octa::sql::library::cache::LibraryCache::global().shutdown();
     if warn {
         for read in octa::formats::partial_reads::take() {
             eprintln!(
@@ -360,7 +362,8 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
             join_file,
             join_on,
             join_type,
-        } => join::run(files, join_file, join_on, join_type, format),
+            dry_run,
+        } => join::run(files, join_file, join_on, join_type, dry_run, format),
         Action::Dedupe {
             path,
             dedupe_on,
@@ -509,7 +512,21 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         ),
         Action::DbQuery { conn, sql, explain } => db::run_query(conn, sql, explain, format),
         Action::ApiFetch { conn, path } => api::run(&conn, path.as_deref(), format),
-        Action::ToWorkbook { out, inputs } => workbook::run(out, inputs),
+        Action::ToWorkbook {
+            out,
+            inputs,
+            marks,
+            row_rules_file,
+            mark_dry_run,
+            mark_summary,
+        } => workbook::run(
+            out,
+            inputs,
+            &marks,
+            row_rules_file.as_deref(),
+            mark_dry_run,
+            mark_summary,
+        ),
         Action::SyncSql {
             path,
             conn,
@@ -522,8 +539,16 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         Action::CloudTransfer { from, to, move_it } => cloud::transfer(from, to, move_it),
         Action::CloudDelete { url, recursive } => cloud::delete(url, recursive),
         Action::ListConnections => cloud::list_connections(format),
-        Action::AddConnection { spec, secret_env } => connections::add(spec, secret_env),
+        Action::AddConnection {
+            spec,
+            secret_env,
+            hmac_env,
+        } => connections::add(spec, secret_env, hmac_env),
         Action::RemoveConnection(name) => connections::remove(name),
+        Action::ListLibraries => libraries::list(format),
+        Action::AddLibrary(spec) => libraries::add(spec),
+        Action::RemoveLibrary(name) => libraries::remove(name),
+        Action::TestLibrary(name) => libraries::test(name),
         Action::DbTables { conn, catalog } => db::run_tables(conn, catalog, format),
         Action::DbWrite {
             conn,

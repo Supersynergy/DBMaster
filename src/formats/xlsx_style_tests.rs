@@ -14,6 +14,7 @@ fn rule_cs(op: CondOp, value: &str, case_sensitive: bool) -> CondRule {
         value: value.to_string(),
         color: MarkColor::Red,
         case_sensitive,
+        ..CondRule::new()
     }
 }
 
@@ -221,4 +222,13 @@ fn multibyte_names_are_counted_in_characters_not_bytes() {
     let name = "\u{8868}".repeat(40);
     let got = sanitize_sheet_name(&name, &mut taken);
     assert_eq!(got.chars().count(), 31);
+}
+
+#[test]
+fn cross_column_row_colour_uses_the_static_writer() {
+    let r = CondRule {
+        whole_row: true,
+        ..rule(CondOp::Eq, "Overdue")
+    };
+    assert_eq!(map_rule(&r), XlsxRule::Bake);
 }

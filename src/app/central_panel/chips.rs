@@ -2,7 +2,7 @@
 
 use eframe::egui;
 
-use octa::data::SearchResultMode;
+use octa::data::{MarkColor, SearchResultMode};
 use octa::i18n::t;
 use octa::ui;
 
@@ -10,6 +10,26 @@ use crate::app::db_view::search_hides_rows;
 use crate::app::state::{OctaApp, TabState};
 
 impl OctaApp {
+    /// What the search bar's Ask is doing on this tab, or what became of its
+    /// last question, for as long as Ask is on.
+    pub(super) fn render_ask_line(&mut self, ui: &mut egui::Ui) {
+        let running = self
+            .ask_filter_job
+            .as_ref()
+            .filter(|job| job.tab_idx == self.active_tab)
+            .map(|job| crate::app::ask_box::AskRunning::from(&job.run));
+        let tab = &self.tabs[self.active_tab];
+        let note = tab.search_ask_note.as_ref().filter(|_| tab.search_ask_mode);
+        if running.is_none() && note.is_none() {
+            return;
+        }
+        let line = crate::app::ask_box::line(ui, running.as_ref(), note, false);
+        ui.add_space(4.0);
+        if line.cancel {
+            self.cancel_ask_filter();
+        }
+    }
+
     pub(super) fn render_filter_chips(&mut self, ui: &mut egui::Ui) {
         let chips = filter_chips(&self.tabs[self.active_tab], self.search_result_mode);
         if chips.is_empty() {
@@ -82,6 +102,7 @@ impl OctaApp {
                 tab.duplicate_filter = None;
                 tab.duplicate_filter_cache = None;
                 tab.column_filters.clear();
+                tab.colour_filters.clear();
             }
             Remove(ChipRemoval::Predicate(i)) if i < tab.predicate_filters.len() => {
                 tab.predicate_filters.remove(i);
@@ -92,6 +113,9 @@ impl OctaApp {
             }
             Remove(ChipRemoval::Column(col)) => {
                 tab.column_filters.remove(&col);
+            }
+            Remove(ChipRemoval::Colour(col)) => {
+                tab.colour_filters.remove(&col);
             }
             _ => {}
         }
@@ -113,12 +137,14 @@ pub(crate) enum ChipRemoval {
     Predicate(usize),
     Duplicate,
     Column(usize),
+    Colour(usize),
 }
 
 struct FilterChip {
     label: String,
     removal: ChipRemoval,
     hint: &'static str,
+    swatch: Option<MarkColor>,
 }
 
 impl FilterChip {
@@ -127,6 +153,7 @@ impl FilterChip {
             label,
             removal,
             hint,
+            swatch: None,
         }
     }
 }
@@ -175,6 +202,24 @@ fn filter_chips(tab: &TabState, mode: SearchResultMode) -> Vec<FilterChip> {
                 FilterChip::new(label, ChipRemoval::Column(col), "facet.chip_remove")
             }),
     );
+    let mut colours: Vec<_> = tab.colour_filters.iter().collect();
+    colours.sort_unstable_by_key(|(col, _)| **col);
+    for (&col, &colour) in colours {
+        if let Some(column) = tab.table.columns.get(col) {
+            let mut chip = FilterChip::new(
+                format!(
+                    "{}: {} / {}",
+                    t("facet.by_colour"),
+                    chip_excerpt(&column.name),
+                    colour.label_t()
+                ),
+                ChipRemoval::Colour(col),
+                "search.ask_filter_remove",
+            );
+            chip.swatch = Some(colour);
+            chips.push(chip);
+        }
+    }
     chips.extend(tab.predicate_filters.iter().enumerate().map(|(i, f)| {
         FilterChip::new(
             chip_excerpt(&f.label(&tab.table)),
@@ -202,13 +247,22 @@ fn chip_button(ui: &mut egui::Ui, chip: &FilterChip, max_text_width: f32) -> egu
     let font = egui::TextStyle::Small.resolve(ui.style());
     let fmt = egui::TextFormat::simple(font, ui.visuals().text_color());
     let mut job = egui::text::LayoutJob::simple_format(chip.label.clone(), fmt);
-    job.wrap.max_width = max_text_width;
+    job.wrap.max_width = max_text_width - if chip.swatch.is_some() { 14.0 } else { 0.0 };
     job.wrap.max_rows = 1;
     let text = ui.fonts_mut(|f| f.layout_job(job));
     let close = ui::icons::icon_image(ui, ui::icons::Icon::Close)
         .fit_to_exact_size(egui::Vec2::splat(11.0));
+    let text = egui::WidgetText::Galley(text);
+    let button = if let Some(colour) = chip.swatch {
+        let swatch = ui::icons::icon_image(ui, ui::icons::Icon::Palette)
+            .tint(ui::theme::ThemeColors::mark_swatch(colour))
+            .fit_to_exact_size(egui::Vec2::splat(11.0));
+        egui::Button::image_and_text(swatch, text)
+    } else {
+        egui::Button::new(text)
+    };
     let response = ui.add(
-        egui::Button::new(egui::WidgetText::Galley(text))
+        button
             .small()
             .min_size(egui::vec2(0.0, 22.0))
             .right_text(close),

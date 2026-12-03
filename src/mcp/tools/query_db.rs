@@ -51,7 +51,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         };
         if let Some(why) = why {
             anyhow::bail!(
-                "Octa did not send this to '{}', because database writes are off for this session \
+                "DBMaster did not send this to '{}', because database writes are off for this session \
                  (a read-only MCP server or a chat profile without \"Allow writes\"). {why}",
                 conn.name
             );

@@ -7,6 +7,7 @@ use std::path::Path;
 fn the_target_extension_decides_how_a_file_is_written() {
     assert_eq!(delimited_target(Path::new("a.CSV")), Some(b','));
     assert_eq!(delimited_target(Path::new("a.tsv")), Some(b'\t'));
+    assert_eq!(delimited_target(Path::new("a.TAB")), Some(b'\t'));
     // A `;` CSV saved as Parquet is written as Parquet.
     assert_eq!(delimited_target(Path::new("a.parquet")), None);
     assert!(is_csv_path(Path::new("x.csv")));

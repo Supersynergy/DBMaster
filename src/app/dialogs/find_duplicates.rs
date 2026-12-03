@@ -324,6 +324,7 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
             for row_idx in dup_rows {
                 tab.table.set_mark(MarkKey::Row(row_idx), MarkColor::Orange);
             }
+            tab.configured_colours_changed();
             app.status_message = Some((
                 format!(
                     "{} {} {} {}",
@@ -426,10 +427,12 @@ fn apply_duplicate_rows(app: &mut OctaApp, key_cols: &[usize], keep: KeepWhich, 
 }
 
 /// Clone the columns + the chosen rows out of `src` into a fresh
-/// `DataTable`. The new table has no source path so Save prompts for
-/// one - same convention as the Parse-in-new-tab and Smart-Paste
-/// flows. The format-name string carries a hint about how the tab was
-/// produced so the title is informative.
+/// `DataTable`, with the values on screen: `find_duplicate_rows` matched on
+/// them, pending edits included, so the stored rows alone would list values
+/// that are not duplicates at all. The new table has no source path so Save
+/// prompts for one - same convention as the Parse-in-new-tab flow. The
+/// format-name string carries a hint about how the tab was produced so the
+/// title is informative.
 fn build_duplicates_table(src: &DataTable, rows: &[usize], key_summary: &str) -> DataTable {
     let mut copy = DataTable {
         columns: src.columns.clone(),
@@ -454,94 +457,5 @@ fn build_duplicates_table(src: &DataTable, rows: &[usize], key_summary: &str) ->
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use octa::data::ColumnInfo;
-
-    fn fixture() -> OctaApp {
-        let mut app = OctaApp::new(
-            vec![],
-            Default::default(),
-            octa::ui::settings::IconVariant::Rose,
-        );
-        let text = |s: &str| CellValue::String(s.into());
-        app.tabs[0].table = DataTable {
-            columns: ["Zone", "Schicht", "Notiz"]
-                .map(|name| ColumnInfo {
-                    name: name.into(),
-                    data_type: "Utf8".into(),
-                })
-                .to_vec(),
-            rows: vec![
-                vec![text("Nord\u{1f}West"), text("Früh"), text("Eins")],
-                vec![text("Nord"), text("West\u{1f}Früh"), text("Andere Zeile")],
-                vec![text("Nord\u{1f}West"), text("Spät"), text("Drei")],
-            ],
-            ..DataTable::empty()
-        };
-        app
-    }
-
-    #[test]
-    fn duplicate_result_tab_takes_current_edited_values_without_merging_source_edits() {
-        let mut app = fixture();
-        let table = &mut app.tabs[0].table;
-        table.set(2, 1, CellValue::String("Früh".into()));
-        table.set(2, 2, CellValue::String("Aktuell\nWest\tOK".into()));
-        let originals = table.rows.clone();
-        let edits = table.edits.clone();
-        let rows = find_duplicate_rows(table, &[0, 1]);
-        assert_eq!(rows, [0, 2]);
-        let preview = build_duplicates_table(table, &rows, "Zone, Schicht");
-        assert_eq!(preview.row_count(), 2);
-        assert_eq!(preview.get(1, 1), Some(&CellValue::String("Früh".into())));
-        assert_eq!(
-            preview.get(1, 2),
-            Some(&CellValue::String("Aktuell\nWest\tOK".into()))
-        );
-        assert!(preview.source_path.is_none());
-        assert_eq!(table.rows, originals);
-        assert_eq!(table.edits, edits);
-    }
-
-    #[test]
-    fn no_match_preserves_overlay_and_later_drop_restores_exact_rows_in_one_undo() {
-        let mut app = fixture();
-        app.tabs[0]
-            .table
-            .set(0, 2, CellValue::String("Bearbeitet".into()));
-        let base = app.tabs[0].table.rows.clone();
-        let edits = app.tabs[0].table.edits.clone();
-        let undo = app.tabs[0].table.undo_stack.len();
-        assert!(!app.open_duplicate_review(&[0, 1], KeepWhich::First));
-        assert_eq!(app.tabs[0].table.rows, base);
-        assert_eq!(app.tabs[0].table.edits, edits);
-        assert_eq!(app.tabs[0].table.undo_stack.len(), undo);
-
-        app.tabs[0]
-            .table
-            .set(2, 1, CellValue::String("Früh".into()));
-        let steps = app.tabs[0].table.undo_stack.len();
-        assert!(app.open_duplicate_review(&[0, 1], KeepWhich::First));
-        let review = app.duplicate_review.take().unwrap();
-        assert!(app.commit_duplicate_review(&review));
-        let table = &mut app.tabs[0].table;
-        assert_eq!(table.row_count(), 2);
-        assert_eq!(
-            table.get(1, 2),
-            Some(&CellValue::String("Andere Zeile".into()))
-        );
-        assert_eq!(table.undo_stack.len(), steps + 1);
-        assert!(table.undo());
-        assert_eq!(table.row_count(), 3);
-        assert_eq!(
-            table.get(0, 2),
-            Some(&CellValue::String("Bearbeitet".into()))
-        );
-        assert_eq!(
-            table.get(1, 2),
-            Some(&CellValue::String("Andere Zeile".into()))
-        );
-        assert_eq!(table.get(2, 1), Some(&CellValue::String("Früh".into())));
-    }
-}
+#[path = "find_duplicates_tests.rs"]
+mod tests;

@@ -97,7 +97,7 @@ fn main() {
         println!("cargo:rerun-if-changed=assets/octa.ico");
         let mut res = winresource::WindowsResource::new();
         res.set_manifest_file("windows/octa.exe.manifest");
-        res.set("ProductName", "Octa");
+        res.set("ProductName", "DBMaster");
         res.set("FileDescription", "Multi-format data viewer and editor");
         res.set("LegalCopyright", "MIT License");
         if std::path::Path::new("assets/octa.ico").exists() {

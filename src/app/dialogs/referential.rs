@@ -1,169 +1,299 @@
-//! Referential-integrity dialog: pick a parent key and the child column that
-//! points at it, and open the orphans as a detached tab.
-//!
-//! Same two-row shape as the distribution comparison, because the question has
-//! the same shape: two columns, each from any open tab.
+//! Check one relationship or compare two explicitly selected snapshots.
+
+#[path = "referential_compare.rs"]
+mod comparison;
 
 use eframe::egui;
 use egui::RichText;
-
+use octa::i18n::t;
 use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::widgets::col_combo;
-use crate::app::state::OctaApp;
+use crate::app::state::{OctaApp, ReferentialPick, ReferentialState, TabState};
 
 pub(crate) fn render_referential_dialog(app: &mut OctaApp, ctx: &egui::Context) {
-    if app.referential_dialog.is_none() {
+    let Some(mut st) = app.referential_dialog.take() else {
         return;
-    }
+    };
     let mut close = false;
     let mut run = false;
-    let mut st = app.referential_dialog.take().unwrap();
     let mut size = st.size;
     let minimized = size == DialogSize::Minimized;
-
-    let tabs: Vec<String> = app.tabs.iter().map(|t| t.title_display()).collect();
-    st.parent_tab = st.parent_tab.min(tabs.len().saturating_sub(1));
-    st.child_tab = st.child_tab.min(tabs.len().saturating_sub(1));
-    let parent_cols = column_names(app, st.parent_tab);
-    let child_cols = column_names(app, st.child_tab);
-
     let dialog_id = egui::Id::new("octa_referential_dialog");
     let window = egui::Window::new("octa_referential")
         .title_bar(false)
         .collapsible(false);
     let window = size_dialog_window(ctx, dialog_id, size, window, |w| {
-        w.resizable(true)
-            .default_width(460.0)
-            .default_height(240.0)
-            .min_width(360.0)
-            .min_height(200.0)
+        w.resizable(true).default_width(570.0).min_width(410.0)
     });
 
     let inner = window.show(ctx, |ui| {
-        if dialog_header(
+        close = dialog_header(
             ui,
             "referential_header",
-            RichText::new(octa::i18n::t("refint.title")),
+            RichText::new(t("refint.title")),
             &mut size,
-        ) {
-            close = true;
-        }
+        );
         if minimized {
             return;
         }
-        let ready = st.parent_col.is_some() && st.child_col.is_some();
-        egui::Panel::bottom("referential_footer")
-            .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
+        if ui
+            .checkbox(&mut st.compare, t("refint.compare"))
+            .on_hover_text(t("refint.compare_hint"))
+            .changed()
+        {
+            st.error = None;
+        }
+        if !st.compare {
+            ui.label(RichText::new(t("refint.intro")).small());
+        }
+        egui::ScrollArea::vertical()
+            .max_height(280.0)
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui
-                        .add_enabled(ready, egui::Button::new(octa::i18n::t("refint.check")))
-                        .on_hover_text(octa::i18n::t("refint.check_hint"))
-                        .on_disabled_hover_text(octa::i18n::t("refint.need_columns"))
-                        .clicked()
-                    {
-                        run = true;
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.cancel")).clicked() {
-                            close = true;
+                let count = if st.compare { 4 } else { 2 };
+                if st.compare {
+                    ui.strong(t("refint.before"));
+                }
+                egui::Grid::new("referential_before")
+                    .num_columns(3)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        octa::ui::control_row::pin_control_height(ui);
+                        for i in 0..2 {
+                            if picker(ui, app, &mut st.picks[i], i) {
+                                st.error = None;
+                            }
                         }
                     });
-                });
+                if count == 4 {
+                    ui.separator();
+                    ui.strong(t("refint.after"));
+                    egui::Grid::new("referential_after")
+                        .num_columns(3)
+                        .spacing([8.0, 6.0])
+                        .show(ui, |ui| {
+                            octa::ui::control_row::pin_control_height(ui);
+                            for i in 2..4 {
+                                if picker(ui, app, &mut st.picks[i], i) {
+                                    st.error = None;
+                                }
+                            }
+                        });
+                }
             });
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(
-                RichText::new(octa::i18n::t("refint.intro"))
-                    .size(10.0)
-                    .color(ui.visuals().weak_text_color()),
-            );
-            ui.add_space(6.0);
-            egui::Grid::new("referential_grid")
-                .num_columns(3)
-                .spacing([8.0, 6.0])
-                .show(ui, |ui| {
-                    // The two words this dialog turns on. Hovering either row
-                    // says which column goes where, because "parent" and
-                    // "child" only mean something once you know which of your
-                    // two tables is which.
-                    ui.label(octa::i18n::t("refint.parent"))
-                        .on_hover_text(octa::i18n::t("refint.parent_hint"));
-                    ui.scope(|ui| {
-                        tab_combo(
-                            ui,
-                            "ri_tab_p",
-                            &mut st.parent_tab,
-                            &tabs,
-                            &mut st.parent_col,
-                        );
-                    })
-                    .response
-                    .on_hover_text(octa::i18n::t("refint.parent_hint"));
-                    ui.scope(|ui| {
-                        col_combo(ui, "ri_col_p", &mut st.parent_col, &parent_cols);
-                    })
-                    .response
-                    .on_hover_text(octa::i18n::t("refint.parent_hint"));
-                    ui.end_row();
-
-                    ui.label(octa::i18n::t("refint.child"))
-                        .on_hover_text(octa::i18n::t("refint.child_hint"));
-                    ui.scope(|ui| {
-                        tab_combo(ui, "ri_tab_c", &mut st.child_tab, &tabs, &mut st.child_col);
-                    })
-                    .response
-                    .on_hover_text(octa::i18n::t("refint.child_hint"));
-                    ui.scope(|ui| {
-                        col_combo(ui, "ri_col_c", &mut st.child_col, &child_cols);
-                    })
-                    .response
-                    .on_hover_text(octa::i18n::t("refint.child_hint"));
-                    ui.end_row();
-                });
+        let blocked = readiness(app, &st).err().map(t);
+        if let Some(reason) = blocked
+            .as_ref()
+            .filter(|_| st.compare)
+            .or(st.error.as_ref())
+        {
+            ui.colored_label(ui.visuals().warn_fg_color, reason);
+        }
+        octa::ui::control_row::control_line(ui, |ui| {
+            let button = ui
+                .add_enabled(blocked.is_none(), egui::Button::new(t("refint.check")))
+                .on_hover_text(t(if st.compare {
+                    "refint.compare_hint"
+                } else {
+                    "refint.check_hint"
+                }));
+            if let Some(reason) = blocked {
+                button.on_disabled_hover_text(reason);
+            } else {
+                run = button.clicked()
+                    || (st.compare
+                        && !egui::Popup::is_any_open(ctx)
+                        && ctx.input_mut(|input| {
+                            input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)
+                        }));
+            }
+            close |= ui.button(t("common.cancel")).clicked();
         });
     });
-
     if let Some(inner) = inner.as_ref() {
         remember_dialog_rect(ctx, dialog_id, size, inner.response.rect);
     }
     st.size = size;
-
-    if run && let (Some(p), Some(c)) = (st.parent_col, st.child_col) {
-        app.open_referential_tab(st.parent_tab, p, st.child_tab, c);
-        return;
+    if run {
+        match execute(app, &st) {
+            Ok(()) => return,
+            Err(error) => st.error = Some(error),
+        }
     }
     if !close {
         app.referential_dialog = Some(st);
     }
 }
 
-/// Tab picker. Changing the tab clears the column beside it: index 3 of one
-/// table is not index 3 of another.
-fn tab_combo(
-    ui: &mut egui::Ui,
-    id: &str,
-    sel: &mut usize,
-    tabs: &[String],
-    col: &mut Option<usize>,
-) {
-    let text = tabs.get(*sel).cloned().unwrap_or_default();
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(text)
-        .width(180.0)
-        .show_ui(ui, |ui| {
-            for (i, name) in tabs.iter().enumerate() {
-                if ui.selectable_label(*sel == i, name).clicked() && *sel != i {
-                    *sel = i;
-                    *col = None;
-                }
-            }
-        });
+fn caption(tab: &TabState, column: Option<usize>) -> String {
+    let title = tab.title_display();
+    let path = if tab.db_origin.is_none() && tab.cloud_origin.is_none() && tab.api_origin.is_none()
+    {
+        tab.table
+            .source_path
+            .as_deref()
+            .map(|p| format!(" ({p})"))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let col = column
+        .map(|i| format!(" / {}", tab.table.columns[i].name))
+        .unwrap_or_default();
+    format!("{title}{path}{col} [#{}]", tab.id.0)
 }
 
-fn column_names(app: &OctaApp, tab: usize) -> Vec<String> {
-    app.tabs
-        .get(tab)
-        .map(|t| t.table.columns.iter().map(|c| c.name.clone()).collect())
-        .unwrap_or_default()
+fn picker(ui: &mut egui::Ui, app: &OctaApp, pick: &mut ReferentialPick, slot: usize) -> bool {
+    let label = if slot % 2 == 0 {
+        "refint.parent"
+    } else {
+        "refint.child"
+    };
+    let hint = if slot % 2 == 0 {
+        "refint.parent_hint"
+    } else {
+        "refint.child_hint"
+    };
+    let mut changed = false;
+    ui.label(t(label)).on_hover_text(t(hint));
+    let selected = app.tabs.iter().find(|tab| Some(tab.id) == pick.tab);
+    egui::ComboBox::from_id_salt(("ri_tab", slot))
+        .selected_text(
+            selected
+                .map(TabState::title_display)
+                .unwrap_or_else(|| t("dialog.pv_pick")),
+        )
+        .width(165.0)
+        .show_ui(ui, |ui| {
+            for tab in &app.tabs {
+                let active = Some(tab.id) == pick.tab;
+                if ui.selectable_label(active, caption(tab, None)).clicked() && !active {
+                    pick.tab = Some(tab.id);
+                    pick.column = None;
+                    changed = true;
+                }
+            }
+        })
+        .response
+        .on_hover_text(t(hint));
+    let selected = app.tabs.iter().find(|tab| Some(tab.id) == pick.tab);
+    let columns = selected.map_or_else(Vec::new, |tab| {
+        tab.table
+            .columns
+            .iter()
+            .map(|col| col.name.clone())
+            .collect()
+    });
+    let old = selected.and_then(|tab| resolve_column(tab, pick));
+    let mut selected_col = old;
+    col_combo(ui, &format!("ri_col_{slot}"), &mut selected_col, &columns).on_hover_text(t(hint));
+    if selected_col != old
+        && let Some(column) = selected
+            .zip(selected_col)
+            .and_then(|(tab, i)| tab.table.columns.get(i))
+    {
+        pick.column = Some((column.name.clone(), column.data_type.clone()));
+        changed = true;
+    }
+    ui.end_row();
+    changed
+}
+
+fn resolve_column(tab: &TabState, choice: &ReferentialPick) -> Option<usize> {
+    let (name, data_type) = choice.column.as_ref()?;
+    let mut candidates = tab
+        .table
+        .columns
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.name == *name);
+    let (index, col) = candidates.next()?;
+    (candidates.next().is_none() && col.data_type == *data_type).then_some(index)
+}
+
+fn complete(tab: &TabState) -> bool {
+    tab.large.is_none()
+        && !tab.source_has_more()
+        && tab
+            .server_view
+            .as_ref()
+            .is_none_or(|view| view.filters.is_empty())
+        && tab
+            .bg_loading_done
+            .load(std::sync::atomic::Ordering::Relaxed)
+        && tab.table.row_offset == 0
+        && tab.view_task.is_none()
+        && !tab.holds_rows()
+        && !tab.bg_can_load_more
+        && !tab.loading_all
+        && !tab.is_chart_tab
+        && !tab.raw_content_modified
+        && tab.parse_error_banner.is_none()
+        && tab.api_origin.is_none()
+}
+
+fn readiness(app: &OctaApp, st: &ReferentialState) -> Result<[(usize, usize); 4], &'static str> {
+    let mut resolved = [(0, 0); 4];
+    let count = if st.compare { 4 } else { 2 };
+    for (i, pick) in st.picks.iter().take(count).enumerate() {
+        let (index, tab) = app
+            .tabs
+            .iter()
+            .enumerate()
+            .find(|(_, tab)| Some(tab.id) == pick.tab)
+            .ok_or(if st.compare {
+                "refint.scope"
+            } else {
+                "refint.need_columns"
+            })?;
+        let col = resolve_column(tab, pick).ok_or(if st.compare {
+            "refint.scope"
+        } else {
+            "refint.need_columns"
+        })?;
+        if st.compare && !complete(tab) {
+            return Err("refint.scope");
+        }
+        resolved[i] = (index, col);
+    }
+    if st.compare {
+        if resolved[0..2] == resolved[2..4] {
+            return Err("refint.scope");
+        }
+        if !comparison::compatible_types(resolved.map(|(i, c)| (&app.tabs[i].table, c))) {
+            return Err("refint.keys");
+        }
+    }
+    Ok(resolved)
+}
+
+fn execute(app: &mut OctaApp, st: &ReferentialState) -> Result<(), String> {
+    let selected = readiness(app, st).map_err(t)?;
+    let [(p, pc), (c, cc), _, _] = selected;
+    if !st.compare {
+        app.open_referential_tab(p, pc, c, cc);
+        return Ok(());
+    }
+    let report =
+        comparison::compare(selected.map(|(i, c)| (&app.tabs[i].table, c))).map_err(|slot| {
+            let (i, c) = selected[slot];
+            format!("{}: {}", t("refint.keys"), caption(&app.tabs[i], Some(c)))
+        })?;
+    let [bp, bc, ap, ac] = selected.map(|(i, c)| caption(&app.tabs[i], Some(c)));
+    let banner = format!(
+        "{}: {bp} / {bc}\n{}: {ap} / {ac}\n{}: {} / {}",
+        t("refint.before"),
+        t("refint.after"),
+        t("refint.examples"),
+        report.shown,
+        report.total
+    );
+    let mut tab = TabState::new(app.settings.default_search_mode);
+    tab.table = report.table;
+    tab.custom_tab_label = Some(t("refint.compare"));
+    tab.tab_hint = Some(banner.clone());
+    tab.parse_error_banner = Some(banner);
+    app.tabs.push(tab);
+    app.active_tab = app.tabs.len() - 1;
+    Ok(())
 }

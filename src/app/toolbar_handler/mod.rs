@@ -17,12 +17,8 @@ mod help;
 mod search;
 mod view;
 
-/// Height of the toolbar's widget row plus its frame margins.
-const TOOLBAR_ROW_H: f32 = 34.0;
 /// Id of the single foreground layer every window-resize grab strip lives in.
 const HANDLE_LAYER: &str = "octa_window_resize_handles";
-/// Gap between the menu row and the ribbon below it.
-const RIBBON_GAP: f32 = 4.0;
 
 impl OctaApp {
     /// Paint invisible resize-grab strips along the window edges and corners
@@ -80,7 +76,10 @@ impl OctaApp {
         // `render_toolbar` sizes the panel with.
         let rect = ctx.viewport_rect();
         let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
-        let side_top = t + self.toolbar_height();
+        let side_top = t + self.toolbar_height(
+            rect.width(),
+            ctx.style_of(ctx.theme()).spacing.item_spacing.x,
+        );
 
         // (id, grab rect, resize direction, hover cursor). Non-overlapping.
         let handles: [(&str, egui::Rect, Dir, CursorIcon); 8] = [
@@ -194,13 +193,14 @@ impl OctaApp {
     /// Height of the toolbar panel: the menu row, plus the ribbon when it is
     /// unfolded. One definition for the panel and for the resize-grab strips,
     /// which must stay clear of it.
-    fn toolbar_height(&self) -> f32 {
-        TOOLBAR_ROW_H
-            + if self.settings.show_ribbon {
-                ui::toolbar::RIBBON_HEIGHT + RIBBON_GAP
-            } else {
-                0.0
-            }
+    fn toolbar_height(&self, width: f32, spacing: f32) -> f32 {
+        // Header frame takes 4pt of inner padding and a 1pt stroke per edge.
+        ui::toolbar::chrome_height(
+            (width - 10.0).max(0.0),
+            spacing,
+            self.settings.use_custom_title_bar,
+            self.settings.show_ribbon,
+        )
     }
 
     pub(crate) fn render_toolbar(&mut self, parent_ui: &mut egui::Ui) {
@@ -211,7 +211,10 @@ impl OctaApp {
             .fill(header_colors.bg_header)
             .inner_margin(egui::Margin::symmetric(4, 4))
             .stroke(egui::Stroke::new(1.0_f32, header_colors.border_subtle));
-        let toolbar_h = self.toolbar_height();
+        let toolbar_h = self.toolbar_height(
+            parent_ui.available_width(),
+            parent_ui.spacing().item_spacing.x,
+        );
         egui::Panel::top("toolbar")
             .exact_size(toolbar_h)
             .frame(toolbar_frame)
@@ -236,6 +239,9 @@ impl OctaApp {
                 )
                 .len();
                 let in_tile = self.tabs[self.active_tab].tile.is_some();
+                // A lower limit in Settings, or none at all, holds at once. The
+                // toolbar is drawn in every frame and both boxes list from here.
+                self.ask_history.fit(self.settings.ask_history_limit);
                 let tab = &mut self.tabs[self.active_tab];
                 // The match count belongs to the Find & Replace box while it
                 // is active, so the toolbar shows none of its own then.
@@ -258,14 +264,18 @@ impl OctaApp {
                     .map(|b| (b.name.clone(), b.row, b.col))
                     .collect();
                 // Ask controls: which profiles exist, and which one answers.
-                // Seeded from the active profile the first time this renders.
+                // Seeded from the active profile the first time this renders,
+                // and again when the picked one was deleted.
                 let ask_profiles: Vec<(String, String)> = self
                     .settings
                     .chat_profiles
                     .iter()
                     .map(|p| (p.id.clone(), p.name.clone()))
                     .collect();
-                if tab.search_ask_profile.is_empty() {
+                if !ask_profiles
+                    .iter()
+                    .any(|(id, _)| *id == tab.search_ask_profile)
+                {
                     tab.search_ask_profile = self.settings.chat_active_profile.clone();
                 }
                 // Computed before the call: the argument list borrows several
@@ -289,11 +299,15 @@ impl OctaApp {
                     Some(crate::app::full_scan::full_scan_kind(tab))
                 };
                 let focus_guides_block = tab.focus_guides_block();
+                let named_views_block = tab.named_views_block();
                 let ask_controls = ui::toolbar::AskControls {
                     enabled: !ask_profiles.is_empty(),
                     profiles: &ask_profiles,
                     mode: &mut tab.search_ask_mode,
                     profile_id: &mut tab.search_ask_profile,
+                    input: &mut tab.search_ask_input,
+                    history: &self.ask_history.filter,
+                    sends_values: self.settings.ask_sample_values,
                 };
                 let cx = ui::toolbar::ToolbarCtx {
                     selected_tabs,
@@ -302,6 +316,7 @@ impl OctaApp {
                     has_data: tab.table.col_count() > 0,
                     has_edits: tab.table.is_modified(),
                     has_source_path: tab.table.source_path.is_some(),
+                    named_views_block,
                     can_save_in_place,
                     is_db_tab,
                     source_has_more,
@@ -357,6 +372,7 @@ impl OctaApp {
                     split_side_by_side: tab.table_state.split_side_by_side,
                     split_panes: tab.table_state.split_panes(),
                     mark_filter_active: tab.mark_filter_active,
+                    default_mark_color: self.settings.default_mark_color,
                     zoom_percent: self.zoom_percent,
                     recent_files: &self.recent_files,
                     recent_dbs: &self.recent_dbs,
@@ -397,25 +413,12 @@ impl OctaApp {
                     full_scan,
                 };
                 let source = tab.table.source_path.as_deref();
-                let toolbar_tab = tab.id.0;
                 let mut command_submitted = (false, false);
                 let command_width = (ui.available_width() * 0.30).clamp(108.0, 285.0);
-                let mut action = ui
-                    .push_id(("dbviewy_toolbar_tab", toolbar_tab), |ui| {
-                        ui::toolbar::draw_toolbar_with_command(
-                            ui,
-                            cx,
-                            search,
-                            command_width,
-                            |ui| {
-                                command_submitted = self.chat.compact_command(ui, source);
-                            },
-                        )
-                    })
-                    .inner;
-                // Apply ribbon edits before any command or menu can activate
-                // a different tab. The editor ID above includes the tab ID.
-                self.dispatch_ribbon_action(&mut action);
+                let action =
+                    ui::toolbar::draw_toolbar_with_command(ui, cx, search, command_width, |ui| {
+                        command_submitted = self.chat.compact_command(ui, source);
+                    });
                 self.handle_compact_command(ctx, command_submitted);
                 self.search_focus_requested = false;
 
@@ -501,24 +504,6 @@ impl OctaApp {
         }
     }
 
-    fn dispatch_ribbon_action(&mut self, action: &mut ui::toolbar::ToolbarAction) {
-        if let Some((row, col, text)) = action.commit_cell_text.take()
-            && !self.is_readonly()
-        {
-            let mode = self.settings.binary_display_mode;
-            let tab = &mut self.tabs[self.active_tab];
-            if tab.table_state.selected_cell == Some((row, col))
-                && octa::ui::table_view::commit_cell_text(&mut tab.table, row, col, text, mode)
-            {
-                tab.table_state.invalidate_row_heights();
-                tab.filter_dirty = true;
-            }
-        }
-        if let Some((row, col)) = action.goto_cell.take() {
-            self.jump_to_cell(row, col);
-        }
-    }
-
     fn dispatch_toolbar_action(&mut self, ctx: &egui::Context, action: ui::toolbar::ToolbarAction) {
         self.dispatch_file_menu(ctx, &action);
         if action.toggle_theme {
@@ -529,12 +514,25 @@ impl OctaApp {
                 self.logo_texture = None;
                 self.welcome_logo_texture = None;
             }
-            self.apply_app_theme(ctx);
+            self.apply_zoom(ctx);
         }
         self.dispatch_view_menu(ctx, &action);
         if action.toggle_ribbon {
             self.settings.show_ribbon = !self.settings.show_ribbon;
             self.settings.save();
+        }
+        if let Some((row, col)) = action.goto_cell {
+            self.jump_to_cell(row, col);
+        }
+        if let Some((row, col, text)) = action.commit_cell_text.clone()
+            && !self.is_readonly()
+        {
+            let mode = self.settings.binary_display_mode;
+            let tab = &mut self.tabs[self.active_tab];
+            if octa::ui::table_view::commit_cell_text(&mut tab.table, row, col, text, mode) {
+                tab.table_state.invalidate_row_heights();
+                tab.filter_dirty = true;
+            }
         }
         if action.copy_cells {
             self.do_copy(ctx);
@@ -548,6 +546,12 @@ impl OctaApp {
         }
         if action.ask_submitted {
             self.start_ask_filter(ctx);
+        }
+        if action.ask_cleared {
+            self.tabs[self.active_tab].search_ask_note = None;
+        }
+        if action.ask_history_clear {
+            self.ask_history.clear(super::ask_history::AskBox::Filter);
         }
         if action.commit_search_history {
             let query = self.tabs[self.active_tab].search_text.clone();
@@ -599,7 +603,8 @@ impl OctaApp {
     pub(crate) fn export_debug_report_now(&mut self) {
         match octa::diagnostics::report::export_debug_report(&self.settings) {
             Ok(path) => {
-                reveal_in_file_manager(&path);
+                // The report is written; failing to show it changes nothing.
+                let _ = octa::platform::reveal_in_file_manager(&path);
                 self.status_message = Some((
                     octa::i18n::t("diagnostics.report_saved"),
                     std::time::Instant::now(),
@@ -612,28 +617,6 @@ impl OctaApp {
                 ));
             }
         }
-    }
-}
-
-/// Open the OS file manager with the given file selected (or its folder).
-fn reveal_in_file_manager(path: &std::path::Path) {
-    #[cfg(target_os = "linux")]
-    {
-        let dir = path.parent().unwrap_or(path);
-        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open")
-            .arg("-R")
-            .arg(path)
-            .spawn();
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path.display()))
-            .spawn();
     }
 }
 

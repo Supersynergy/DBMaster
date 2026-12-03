@@ -172,6 +172,10 @@ impl SettingsDialog {
                         })
                         .response
                         .on_hover_text(crate::i18n::t("settings_hint.image_thumbnails"));
+                    ui.label(crate::i18n::t("settings.copy_hidden_columns"))
+                        .on_hover_text(crate::i18n::t("settings_hint.copy_hidden_columns"));
+                    ui.checkbox(&mut self.draft.copy_hidden_columns, "")
+                        .on_hover_text(crate::i18n::t("settings_hint.copy_hidden_columns"));
                     ui.end_row();
 
                     ui.label(crate::i18n::t("settings.binary_display"))

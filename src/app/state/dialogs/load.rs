@@ -178,6 +178,7 @@ pub(crate) struct SheetPickerState {
     /// invalidates it before the selected worksheets are read.
     pub(crate) workbook: Option<Box<octa::formats::excel_reader::OpenExcelWorkbook>>,
     pub(crate) file_stamp: Option<(std::time::SystemTime, u64)>,
+    pub(crate) lead_file_binding: Option<crate::app::state::LeadFileBinding>,
 }
 
 /// Files being read for the Union dialog on a background thread, so picking 40

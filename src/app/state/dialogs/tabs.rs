@@ -71,10 +71,8 @@ pub(crate) struct InspectorCacheEntry {
 pub(crate) struct PendingLoad {
     pub(crate) path: std::path::PathBuf,
     pub(crate) format_name: String,
-    /// The table, with the load passes the reader thread ran on it.
-    pub(crate) rx: std::sync::mpsc::Receiver<
-        anyhow::Result<(DataTable, Option<crate::app::file_io::passes::LoadPasses>)>,
-    >,
+    /// The table and the source identity carried by the reader that loaded it.
+    pub(crate) rx: std::sync::mpsc::Receiver<anyhow::Result<crate::app::file_io::SingleLoad>>,
 }
 
 /// Per-tab transient state for highlight-search navigation. `match_count` and
@@ -105,27 +103,83 @@ pub(crate) enum NavDir {
     Prev,
 }
 
-/// One in-flight "Ask" request: which tab asked, and the slot the worker
-/// writes its parsed answer into. Cancelled implicitly by dropping the job -
-/// the worker's write is simply ignored once the slot is gone.
+/// What both Ask jobs have in common: who was asked, since when, and how to
+/// stop it. Dropping it tells the worker to stop.
+pub(crate) struct AskRun {
+    /// The name of the profile that answers.
+    pub(crate) who: String,
+    pub(crate) started: std::time::Instant,
+    pub(crate) cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// The worker is reading the database's catalogue and has not asked yet.
+    pub(crate) reading: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for AskRun {
+    fn drop(&mut self) {
+        self.cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The slot an Ask worker writes its answer into. A worker whose job was
+/// dropped writes into a slot nobody reads.
+pub(crate) type AskSlot<T> = Arc<Mutex<Option<Result<T, String>>>>;
+
+/// One in-flight question of the search bar.
 pub(crate) struct AskFilterJob {
+    pub(crate) run: AskRun,
+    pub(crate) tab_idx: usize,
     pub(crate) target: Arc<()>,
     pub(crate) columns: Vec<octa::data::ColumnInfo>,
     pub(crate) original_search: Option<String>,
-    pub(crate) result: Arc<Mutex<Option<Result<crate::app::chat::ask_filter::AskResult, String>>>>,
+    pub(crate) result: AskSlot<crate::app::chat::ask_filter::AskResult>,
 }
 
-/// One in-flight "Ask SQL" request. `insert_at` is the byte offset in the
-/// tab's `sql_query` recorded when the user pressed Ask, so a reply that
-/// arrives after more typing still lands where they were pointing.
+/// One in-flight question of the SQL panel. `insert_at` is the byte offset in
+/// the editor recorded when the user pressed Ask, so a reply that arrives
+/// after more typing still lands where they were pointing.
 pub(crate) struct AskSqlJob {
+    pub(crate) run: AskRun,
     pub(crate) tab_idx: usize,
     pub(crate) insert_at: usize,
-    /// The query, and whether it was written with no table to describe.
-    pub(crate) result: Arc<Mutex<Option<AskSqlOutcome>>>,
+    pub(crate) question: String,
+    pub(crate) result: AskSlot<SqlAnswer>,
 }
 
-pub(crate) type AskSqlOutcome = Result<(String, bool), String>;
+pub(crate) struct SqlAnswer {
+    pub(crate) sql: String,
+    /// What DuckDB has against the query, when it would not accept it.
+    pub(crate) complaint: Option<String>,
+    /// It was written with no table to describe.
+    pub(crate) no_schema: bool,
+}
+
+/// What an Ask box says under its question until the next one.
+#[derive(Clone)]
+pub(crate) struct AskNote {
+    pub(crate) text: String,
+    pub(crate) failed: bool,
+    /// The editor before this answer and after it, for Undo. egui's own undo
+    /// does not see text set from outside.
+    pub(crate) undo: Option<(String, String)>,
+}
+
+impl AskNote {
+    pub(crate) fn failed(text: String) -> Self {
+        AskNote {
+            text,
+            failed: true,
+            undo: None,
+        }
+    }
+}
+
+/// The last question the SQL panel answered, and the query it wrote, so the
+/// next answer can take that query's place.
+pub(crate) struct LastSqlAsk {
+    pub(crate) question: String,
+    pub(crate) sql: String,
+}
 
 #[derive(Clone)]
 pub(crate) enum UpdateState {

@@ -34,7 +34,11 @@ impl OctaApp {
         {
             return;
         }
-        if self.replace_review.is_some() || self.value_fill.is_some() || self.duplicate_review.is_some() {
+        if super::lead_row_links::picker_open(ctx)
+            || self.replace_review.is_some()
+            || self.value_fill.is_some()
+            || self.duplicate_review.is_some()
+        {
             return;
         }
         let tab = &self.tabs[self.active_tab];
@@ -55,6 +59,15 @@ impl OctaApp {
         }
         let shortcuts = self.settings.shortcuts.clone();
         let action_fired = |a: SA| ctx.input(|i| shortcuts.triggered(a, i));
+
+        if action_fired(SA::OpenRowLinks)
+            && (!ctx.egui_wants_keyboard_input() || octa::ui::shortcuts::command_firing())
+        {
+            self.open_row_links(ctx);
+            if super::lead_row_links::picker_open(ctx) {
+                return;
+            }
+        }
 
         if action_fired(SA::FillSelectedValue)
             && (!ctx.egui_wants_keyboard_input() || octa::ui::shortcuts::command_firing())
@@ -386,6 +399,11 @@ impl OctaApp {
                 self.format_sql_editor(ctx);
             }
         }
+        if action_fired(SA::ToggleSqlLibraries) {
+            let tab = &mut self.tabs[self.active_tab];
+            let on = !tab.sql_libraries;
+            tab.set_sql_libraries(on);
+        }
         if action_fired(SA::FitSqlResultColumns) {
             // Applied by the result grid on its next frame, where it can
             // measure text.
@@ -456,6 +474,9 @@ impl OctaApp {
             if action_fired(SA::FilterToCellValue) {
                 self.filter_to_selected_cell();
             }
+            if action_fired(SA::FilterByCellColour) {
+                self.filter_to_selected_cell_colour();
+            }
             if action_fired(SA::CycleViewMode) {
                 let tab = &mut self.tabs[self.active_tab];
                 let modes = tab.available_view_modes();
@@ -467,6 +488,9 @@ impl OctaApp {
             }
             if action_fired(SA::SelectBlanks) {
                 self.select_visible_blanks();
+            }
+            if action_fired(SA::ShowPivotSource) {
+                self.show_selected_pivot_source();
             }
             if action_fired(SA::ToggleReadOnly) {
                 self.toggle_readonly();
@@ -537,6 +561,15 @@ impl OctaApp {
             }
             if action_fired(SA::MultiSearch) {
                 self.toggle_multi_search();
+            }
+            if action_fired(SA::OpenLeadBatch) {
+                self.open_lead_batch(ctx);
+            }
+            if action_fired(SA::OpenLeadReview) {
+                self.open_lead_review(ctx);
+            }
+            if action_fired(SA::OpenLeadCompare) {
+                self.open_lead_compare(ctx);
             }
             if action_fired(SA::ToggleChatMaximise) {
                 self.toggle_chat_maximise();
@@ -611,6 +644,27 @@ impl OctaApp {
             }
             if action_fired(SA::OpenFormulaExamples) {
                 self.open_formula_examples();
+            }
+            if action_fired(SA::OpenFullTableFormula) {
+                self.open_full_table_formula();
+            }
+            if action_fired(SA::OpenFormulaScope) {
+                self.open_formula_scope(ctx);
+            }
+            if action_fired(SA::OpenModelImport) {
+                self.open_model_import(ctx);
+            }
+            if action_fired(SA::OpenModelPackage) {
+                self.open_model_package(ctx);
+            }
+            if action_fired(SA::OpenFormulaVersions) {
+                self.open_formula_versions(ctx);
+            }
+            if action_fired(SA::OpenFormulaDependencies) {
+                self.open_formula_dependencies(ctx);
+            }
+            if action_fired(SA::OpenRelatedRefresh) {
+                self.open_related_refresh(ctx);
             }
             if action_fired(SA::OpenBands) {
                 self.open_bands();
@@ -716,6 +770,9 @@ impl OctaApp {
             {
                 super::dialogs::batch_convert::open_for_folder(self, &path);
             }
+            if action_fired(SA::OpenMergePriority) {
+                self.open_merge_priority_dialog();
+            }
             if action_fired(SA::OpenMergeVersions) {
                 self.open_merge_versions_dialog();
             }
@@ -724,6 +781,9 @@ impl OctaApp {
             }
             if action_fired(SA::OpenDbExport) {
                 self.open_db_export_for_active_tab(ctx);
+            }
+            if action_fired(SA::Libraries) {
+                self.open_library_form(None);
             }
             if action_fired(SA::OpenTestData) && self.tabs[self.active_tab].table.col_count() > 0 {
                 self.open_test_data_dialog();
@@ -754,6 +814,9 @@ impl OctaApp {
             if action_fired(SA::OpenDataDrift) {
                 self.open_drift_dialog();
             }
+            if action_fired(SA::OpenTemporalRelationship) {
+                self.open_temporal_relationship();
+            }
             if action_fired(SA::OpenRelMap) {
                 self.open_rel_map_dialog();
             }
@@ -769,6 +832,13 @@ impl OctaApp {
             if action_fired(SA::ToggleAskFilter) {
                 let tab = &mut self.tabs[self.active_tab];
                 tab.search_ask_mode = !tab.search_ask_mode;
+                // As the toolbar's button does: the search text leaves the
+                // screen, so the filter it applied goes with it.
+                if !tab.search_text.is_empty() {
+                    tab.search_text.clear();
+                    tab.search_nav.reset();
+                    tab.filter_dirty = true;
+                }
                 // Same follow-up as Toggle find & replace: flipping the mode is
                 // only useful with the cursor in the box.
                 self.search_focus_requested = true;
@@ -972,6 +1042,21 @@ impl OctaApp {
             {
                 self.open_binary_viewer(r, c);
             }
+            {
+                use octa::ui::table_view::CellFileAction as F;
+                for (sa, action) in [
+                    (SA::OpenCellFile, F::Open),
+                    (SA::RevealCellFile, F::Reveal),
+                    (SA::OpenCellFileInTab, F::OpenInTab),
+                    (SA::CopyCellFilePath, F::CopyPath),
+                ] {
+                    if action_fired(sa)
+                        && let Some((r, c)) = self.tabs[self.active_tab].table_state.selected_cell
+                    {
+                        self.cell_file_action(ctx, action, r, c);
+                    }
+                }
+            }
             if action_fired(SA::OpenDistCompare) && has_columns {
                 self.dist_compare_dialog = Some(super::state::DistCompareState {
                     tab_a: self.active_tab,
@@ -982,13 +1067,9 @@ impl OctaApp {
                 });
             }
             if action_fired(SA::OpenReferential) && has_columns {
-                self.referential_dialog = Some(super::state::ReferentialState {
-                    parent_tab: self.active_tab,
-                    parent_col: None,
-                    child_tab: self.active_tab,
-                    child_col: None,
-                    size: octa::ui::settings::DialogSize::default(),
-                });
+                self.referential_dialog = Some(super::state::ReferentialState::new(
+                    self.tabs[self.active_tab].id,
+                ));
             }
             if action_fired(SA::OpenTranspose) {
                 self.open_transpose_tab();
@@ -1017,6 +1098,13 @@ impl OctaApp {
             {
                 self.directory_tree = Some(octa::ui::directory_tree::DirectoryTreeState::new(path));
             }
+            if action_fired(SA::OpenDirectoryInManager) {
+                if let Some(tree) = &self.directory_tree {
+                    self.open_folder_in_file_manager(tree.root.clone(), ctx);
+                } else {
+                    self.choose_folder_in_file_manager(ctx);
+                }
+            }
             if action_fired(SA::OpenGitCompare) {
                 self.open_git_compare_dialog();
             }
@@ -1031,6 +1119,9 @@ impl OctaApp {
             }
             if action_fired(SA::ToggleDbBrowser) {
                 self.toggle_db_browser();
+            }
+            if action_fired(SA::OpenNamedViews) {
+                self.open_named_views(ctx);
             }
             if action_fired(SA::ToggleFocusGuides) {
                 self.toggle_focus_guides();

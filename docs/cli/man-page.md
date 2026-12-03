@@ -849,6 +849,10 @@ options that belong to it alone. Options several actions share (`-f`,
         first file with a partner), `anti` (rows without one) or `asof`
         (the last `--join-on` key matches the nearest earlier value).
 
+    `--join-dry-run`
+    :   Print exact row and unmatched counts as JSON without producing
+        joined rows. Requires complete inputs and an equality join.
+
 `--fuzzy-join FILE --fuzzy-join-file FILE --fuzzy-on LEFT=RIGHT [--fuzzy-method NAME] [--fuzzy-threshold N] [--fuzzy-block LEFT=RIGHT] [--fuzzy-join-type TYPE] [--fuzzy-max-rows N]`
 :   Join *FILE* to each `--fuzzy-join-file` on how **similar** the
     values are rather than on exact equality, for tables that name the
@@ -1006,6 +1010,31 @@ options that belong to it alone. Options several actions share (`-f`,
     anything is written, so an unreadable file fails the run instead of
     leaving a half-written workbook. See [Saving](../usage/saving.md).
 
+    `--mark-rows COLUMN TEXT COLOUR`
+    :   Fill the entire row on an exact text match, case-sensitive. Apply
+        each rule to every sheet; repeat the flag to add rules in
+        first-match order. With this flag one input is allowed. The output
+        must be a new local .xlsx file. Use `--rows all` if a read was
+        capped. See [Colour marking](../usage/colour-marking.md).
+
+    `--mark-rules RULES.json`
+    :   Apply the same ordered JSON rules to every sheet, one or more
+        inputs. Each rule supplies a colour, conditions and `and` (default)
+        or `or`. The first matching rule wins. Do not combine with
+        `--mark-rows`. Marked output needs complete inputs and a new
+        local XLSX path. The rule file can be at most 1 MiB.
+        See [the JSON example](../usage/colour-marking.md#combine-conditions-in-a-report).
+
+    `--mark-dry-run`
+    :   With `--mark-rules` or `--mark-rows`, print JSON with row and
+        first-match counts per rule and sheet. Do not write the workbook,
+        even if the requested destination already exists.
+
+    `--mark-summary`
+    :   With `--mark-rules` or `--mark-rows`, put a **Summary** sheet
+        first: one row per sheet with its name, rows, matched rows and
+        the hits of each rule. It names sheets only, never the input paths.
+
 ### Convert and SQL
 
 `--convert IN OUT [--sort-by COLS] [--password-env VAR] [--compression CODEC] [--row-group-size N]`
@@ -1028,11 +1057,14 @@ options that belong to it alone. Options several actions share (`-f`,
     errors and a summary on stderr. The exit code is `1` when any file
     failed. See [`octa --batch-convert`](batch-convert.md).
 
-`--sql FILE -q QUERY [--sql-table NAME=PATH ...] [--sql-attach ALIAS=PATH ...] [--sql-write-to PATH --sql-write-table TABLE [--sql-write-schema SCHEMA] [--sql-write-mode MODE]] [--stream] [--explain]`
+`--sql [FILE] -q QUERY [--sql-table NAME=PATH ...] [--sql-attach ALIAS=PATH ...] [--sql-write-to PATH --sql-write-table TABLE [--sql-write-schema SCHEMA] [--sql-write-mode MODE]] [--stream] [--explain]`
 :   Run a SQL query against *FILE*, which DuckDB sees as a table called
-    **data**. Extra tables and whole DuckDB / SQLite databases can be
-    added, so a single invocation can JOIN across formats, and the
-    SELECT result can be persisted to a DuckDB or SQLite file.
+    **data**, and against the saved [libraries](#libraries). *FILE* may
+    be left out when the query reads only libraries. Extra tables and
+    whole DuckDB / SQLite databases can be added, so a single invocation
+    can JOIN across formats, and the SELECT result can be persisted to a
+    DuckDB or SQLite file. A saved library whose name a `--sql-table` or
+    `--sql-attach` already uses is left out of that run.
     Mutations (INSERT / UPDATE / DELETE) on `data` itself do **not**
     persist back to *FILE*, since the in-memory DuckDB connection is
     discarded at exit. Use `--convert` on the post-mutation output if
@@ -1049,9 +1081,9 @@ options that belong to it alone. Options several actions share (`-f`,
     `--sql-attach ALIAS=PATH`
     :   `ATTACH` a DuckDB or SQLite database under *ALIAS*. Repeatable.
         After attachment every inner table is queryable as
-        `alias.schema.tbl` (DuckDB) or `alias.tbl` (SQLite when the
-        DuckDB sqlite extension is bundled, otherwise per-table fallback
-        registration under `alias__table`).
+        `alias.schema.tbl` (DuckDB) or `alias.tbl` (SQLite, through
+        DuckDB's sqlite add-on, downloaded on first use; without it every
+        table is loaded as `alias__table`).
 
     `--sql-write-to PATH`
     :   Persist the SELECT result to *PATH* instead of printing it. The
@@ -1252,10 +1284,10 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
 
 `--cloud-copy URL --to URL`
 :   Copy a cloud object, or a whole prefix (source ending in `/`), to
-    the `--to` URL. Within one bucket the backend copies server-side;
-    across buckets, accounts or providers the object is streamed in
-    blocks, so object size does not drive memory. At most 10,000
-    objects per run.
+    the `--to` URL. Within one bucket the backend copies server-side (an
+    SFTP server streams, having no copy of its own); across buckets,
+    accounts or providers the object is streamed in blocks, so object
+    size does not drive memory. At most 10,000 objects per run.
 
 `--cloud-move URL --to URL`
 :   Like `--cloud-copy`, then delete the source. Object stores have no
@@ -1288,10 +1320,10 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
 :   Print the saved cloud and database connections (names and targets
     only, never secrets).
 
-`--add-connection SPEC [--secret-env VAR]`
+`--add-connection SPEC [--secret-env VAR] [--hmac-env VAR]`
 :   Add or update a saved connection from a `key=value,key=value` spec.
     `kind=` and `name=` are required. A connection with the same name
-    is replaced wholesale, keeping its id and stored secret, so
+    (ignoring capitals) is replaced wholesale, keeping its id and stored secret, so
     re-running a provisioning script is idempotent; omitted keys revert
     to defaults. Unknown keys are an error. Cloud
     (`kind=s3|azure|gcs`): bucket, region, endpoint, prefix, account,
@@ -1319,9 +1351,59 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
         key or a SAS token. GCS uses application-default credentials and
         takes no secret.
 
+    `--hmac-env VAR`
+    :   Name of an environment variable holding a GCS connection's HMAC
+        key pair as *ACCESS_ID:SECRET*. Only Delta and Iceberg tables in
+        a library use it: DuckDB reaches Google Cloud Storage with HMAC
+        keys alone. Refused for any other kind.
+
 `--remove-connection NAME`
 :   Remove a saved connection by name or id, and delete its stored
-    secret.
+    secret. A name two saved connections share is refused and nothing
+    is removed.
+
+### Libraries
+
+A library gives a saved connection, a database, a schema, a table, a
+local folder or file, or a cloud folder or object a name every SQL query
+can use: `--sql`, the MCP `run_sql` tool and the app's SQL editors. A
+single table is written by its bare name, a schema or folder as
+`library.table`, a whole database with schemas as
+`library.schema.table`. Nothing connects until a query names the
+library, or `--test-library` runs. See [Libraries](../usage/libraries.md).
+
+`--list-libraries`
+:   Print the saved libraries: name, kind, what each maps, how a query
+    writes its tables, whether Fetch all is on, and the problem when a
+    library cannot be used. Connects to nothing.
+
+`--add-library SPEC`
+:   Add or update a saved library from a `key=value,key=value` spec.
+    `name=` is required, then `connection=` (a saved database or cloud
+    connection, by name or id) or `path=` (a local folder or file).
+    Narrow a database with `catalog=`, `schema=` and `table=`; pick a
+    cloud object or folder with `key=` (a folder ends in `/`); pick one
+    table of a multi-table file with `table=`. `fetch_all=true` lifts
+    the row limit for tables the library has to copy. `subfolders=` says
+    how a folder library reads the folders below it: `off` (the default,
+    only its own files), `files` (every file, its folder the schema),
+    `folders` (each folder one table, `key=value` folder names as
+    columns), `names` (files of one name one table, with a `folder`
+    column) or `one_table` (the whole folder, also a Delta, Iceberg or
+    Lance table). A library with the
+    same name is replaced, keeping its id. Only the name is checked
+    (letters, digits and underscores, not starting with a digit, not an
+    SQL keyword, unique); nothing connects.
+
+`--remove-library NAME`
+:   Remove a saved library by name or id, and its cached tables.
+
+`--test-library NAME`
+:   Reach a saved library's source. A database is only logged in to and
+    a cloud folder asked for its first object (`Connection OK`); a cloud
+    file is looked up alone; a file or folder on this computer says how many
+    tables it maps, or that its one table is there. Fetches no rows. The exit code is **1**
+    when it cannot be reached.
 
 ### MCP server
 
@@ -1367,13 +1449,20 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
         does not start. This is the lever for an agent's context size:
         the client reads the tool list once and carries it in every
         request to its model, and all of Octa's tools together are
-        roughly 45,000 tokens of description and schema. See
+        roughly 48,000 tokens of description and schema. See
         [Advertising fewer tools](../mcp/setup.md#advertising-fewer-tools).
 
     `--mcp-without LIST`
     :   Advertise everything except these, in the same spelling as
         `--mcp-tools`. Applied after it, so the two combine:
         `--mcp-tools core,write --mcp-without convert`.
+
+    `--mcp-log FILE`
+    :   Append one JSON line per tool call to `FILE`: time, tool, the
+        file names of its sources, duration in milliseconds and outcome.
+        Cell contents, queries and full paths are never written. The
+        server does not start if the file cannot be opened. See
+        [Call log](../mcp/setup.md#call-log).
 
 ## Common options
 
@@ -1776,6 +1865,9 @@ octa --add-connection 'kind=postgres,name=warehouse,host=db.internal,database=an
      --secret-env PGPASSWORD
 
 octa --remove-connection warehouse
+octa --add-library 'name=sales,connection=warehouse,schema=sales'
+octa --add-library "name=raw,path=$HOME/exports"
+octa --sql -q 'SELECT r.*, s.region FROM raw.orders r JOIN sales.customers s USING (customer_id)'
 ```
 
 ### MCP server

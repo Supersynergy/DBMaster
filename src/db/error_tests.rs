@@ -93,7 +93,7 @@ fn any_other_failure_says_the_conversation_broke_off() {
     ] {
         assert_eq!(
             format!("{err:#}"),
-            "Octa could not finish talking to 'Databricks Imec'.\nno result after 300 s"
+            "DBMaster could not finish talking to 'Databricks Imec'.\nno result after 300 s"
         );
     }
 }
@@ -164,7 +164,7 @@ fn a_failed_connect_says_octa_could_not_connect() {
     );
     let err = format!("{:#}", crate::db::connect(&conn, None, None).err().unwrap());
     assert!(
-        err.starts_with("Octa could not connect to 'shop'.\n"),
+        err.starts_with("DBMaster could not connect to 'shop'.\n"),
         "{err}"
     );
 }

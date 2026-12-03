@@ -723,6 +723,33 @@ fn diff_tolerance_treats_near_numbers_as_the_same() {
     assert_ne!(set.code, Some(0), "set mode must refuse a tolerance");
 }
 
+/// A keyed `--diff` matches columns by name, so B's values must also print
+/// under the heading of that name when B keeps its columns in another order.
+#[test]
+fn keyed_diff_prints_b_under_the_matching_headings() {
+    let fx = Fx::new();
+    write(fx.dir.path(), "l.csv", "id,name,qty\n1,apple,5\n2,pear,3\n");
+    write(fx.dir.path(), "r.csv", "id,qty,name\n1,6,apple\n3,9,plum\n");
+    let res = fx.run(&[
+        "--diff",
+        &fx.path("l.csv"),
+        &fx.path("r.csv"),
+        "--diff-mode",
+        "join",
+        "--diff-on",
+        "id",
+    ]);
+    res.ok("keyed diff");
+    let lines: Vec<&str> = res.stdout.lines().collect();
+    assert_eq!(lines[0], "status\tchanged_columns\tid\tname\tqty");
+    assert!(lines.contains(&"only_in_b\t\t3\tplum\t9"), "{}", res.stdout);
+    assert!(
+        lines.contains(&"changed_b\tqty\t1\tapple\t6"),
+        "{}",
+        res.stdout
+    );
+}
+
 /// `--diff-db` without its table companion is refused up front.
 #[test]
 fn diff_db_requires_a_table() {
@@ -3279,4 +3306,646 @@ M,Monthly,DE,Germany,628,Index,P1M,Monthly,,,2,Two,t,M:DE,100.0,132.0\n";
             .starts_with("GET /static/bulk/WS_LONG_CPI_csv_col.zip")
     );
     assert!(cfg.join("reference").join("inflation.parquet").exists());
+}
+
+#[test]
+fn marked_workbook_cli_writes_whole_rows_with_first_match_and_exact_values() {
+    use octa::data::CellValue;
+    use octa::formats::FormatRegistry;
+    use std::io::Read as _;
+
+    let fx = Fx::new();
+    let data = "Status,Reference\nOverdue,9223372036854775807\nReview,2\noverdue,3\nPaid,4\n";
+    write(fx.dir.path(), "orders.csv", data);
+    let out = fx.path("exceptions.xlsx");
+    let run = fx.run(&[
+        "--to-workbook",
+        &out,
+        "orders.csv",
+        "--mark-rows",
+        "Status",
+        "Overdue",
+        "red",
+        "--mark-rows",
+        "Status",
+        "Overdue",
+        "green",
+        "--mark-rows",
+        "Status",
+        "Review",
+        "Yellow",
+    ]);
+    run.ok("--mark-rows");
+    assert_eq!(run.first_line(), "orders.csv\torders\t4");
+    assert_eq!(
+        std::fs::read_to_string(fx.path("orders.csv")).unwrap(),
+        data
+    );
+
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let mut part = |name| {
+        let mut text = String::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    let styles = part("xl/styles.xml");
+    let sheet = part("xl/worksheets/sheet1.xml");
+    assert!(
+        !sheet.contains("conditionalFormatting"),
+        "fills must be static"
+    );
+    let fills = styles
+        .split_once("<fills ")
+        .unwrap()
+        .1
+        .split_once("</fills>")
+        .unwrap()
+        .0;
+    let xfs = styles
+        .split_once("<cellXfs ")
+        .unwrap()
+        .1
+        .split_once("</cellXfs>")
+        .unwrap()
+        .0;
+    let find_style = |address: &str| {
+        let cell = sheet
+            .split_once(&format!("<c r=\"{address}\""))
+            .unwrap()
+            .1
+            .split('>')
+            .next()
+            .unwrap();
+        cell.split_once(" s=\"").map_or(0, |(_, n)| {
+            n.split('"').next().unwrap().parse::<usize>().unwrap()
+        })
+    };
+    let fill_for = |address: &str| {
+        let xf = xfs.split("<xf ").nth(find_style(address) + 1).unwrap();
+        let fill = xf
+            .split_once("fillId=\"")
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        fills
+            .split("<fill>")
+            .nth(fill + 1)
+            .unwrap()
+            .to_ascii_lowercase()
+    };
+    for cell in ["A2", "B2"] {
+        assert!(fill_for(cell).contains("dc2626"), "{cell} is not red");
+    }
+    for cell in ["A3", "B3"] {
+        assert!(fill_for(cell).contains("facc15"), "{cell} is not yellow");
+    }
+    for cell in ["A4", "B4", "A5", "B5"] {
+        assert!(
+            !fill_for(cell).contains("fgcolor"),
+            "{cell} should not be filled"
+        );
+    }
+    assert!(
+        !styles.to_ascii_lowercase().contains("22c55e"),
+        "the second rule must not win"
+    );
+
+    let path = std::path::Path::new(&out);
+    let reg = FormatRegistry::new();
+    let back = reg.reader_for_path(path).unwrap().read_file(path).unwrap();
+    assert_eq!(
+        back.get(0, 1),
+        Some(&CellValue::String("9223372036854775807".into()))
+    );
+    assert_eq!(back.row_count(), 4);
+}
+
+#[test]
+fn marked_workbook_cli_never_writes_on_invalid_capped_or_existing_targets() {
+    let fx = Fx::new();
+    let out = fx.path("exceptions.xlsx");
+    for (args, message) in [
+        (
+            vec![
+                "--to-workbook",
+                &out,
+                "a.csv",
+                "--mark-rows",
+                "City",
+                "Tokyo",
+                "red",
+            ],
+            "was not found",
+        ),
+        (
+            vec![
+                "--to-workbook",
+                &out,
+                "a.csv",
+                "--mark-rows",
+                "city",
+                "Tokyo",
+                "oops",
+            ],
+            "unknown mark colour",
+        ),
+        (
+            vec![
+                "--to-workbook",
+                &out,
+                "a.csv",
+                "--rows",
+                "1",
+                "--mark-rows",
+                "city",
+                "Tokyo",
+                "red",
+            ],
+            "partial table",
+        ),
+        (
+            vec!["--head", "a.csv", "--mark-rows", "city", "Tokyo", "red"],
+            "works with --to-workbook",
+        ),
+    ] {
+        let run = fx.run(&args);
+        assert_ne!(run.code, Some(0), "{args:?}");
+        assert!(run.stderr.contains(message), "{}", run.stderr);
+        assert!(!std::path::Path::new(&out).exists());
+    }
+
+    std::fs::write(&out, b"previous report").unwrap();
+    let run = fx.run(&[
+        "--to-workbook",
+        &out,
+        "a.csv",
+        "--mark-rows",
+        "city",
+        "Tokyo",
+        "red",
+    ]);
+    assert_ne!(run.code, Some(0));
+    assert!(
+        run.stderr.contains("destination already exists"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(std::fs::read(&out).unwrap(), b"previous report");
+}
+
+#[path = "common/xlsx_row_rules.rs"]
+mod xlsx_row_rules;
+
+#[test]
+fn compound_workbook_cli_previews_first_match_counts_and_writes_the_same_colours() {
+    use octa::data::CellValue;
+    use octa::formats::FormatRegistry;
+    use serde_json::{Value, json};
+    let fx = Fx::new();
+    write(fx.dir.path(), "invoices.csv", xlsx_row_rules::INVOICES);
+    write(
+        fx.dir.path(),
+        "rules.json",
+        &xlsx_row_rules::groups().to_string(),
+    );
+    let out = fx.path("exceptions.xlsx");
+    let path = std::path::Path::new(&out);
+    let command = [
+        "--to-workbook",
+        &out,
+        "invoices.csv",
+        "--mark-rules",
+        "rules.json",
+    ];
+    let preview = fx.run(&[&command[..], &["--mark-dry-run"]].concat());
+    preview.ok("compound report dry run");
+    let report: Value = serde_json::from_str(&preview.stdout).unwrap();
+    assert_eq!(report["dry_run"], json!(true));
+    assert_eq!(report["written"], json!(false));
+    assert_eq!(
+        report["sheets"][0],
+        json!({
+            "input": "invoices.csv", "sheet": "invoices", "rows": 6,
+            "matched_rows": 2, "rule_hits": [1, 1],
+        })
+    );
+    assert!(!path.exists());
+
+    fx.run(&command).ok("compound report write");
+    xlsx_row_rules::assert_invoice_fills(path, 1);
+    let registry = FormatRegistry::new();
+    let back = registry
+        .reader_for_path(path)
+        .unwrap()
+        .read_file(path)
+        .unwrap();
+    assert_eq!(back.row_count(), 6);
+    assert_eq!(
+        back.get(0, 3),
+        Some(&CellValue::String("9223372036854775807".into()))
+    );
+    assert_eq!(
+        std::fs::read_to_string(fx.path("invoices.csv")).unwrap(),
+        xlsx_row_rules::INVOICES
+    );
+    let bytes = std::fs::read(path).unwrap();
+    fx.run(&[&command[..], &["--mark-dry-run"]].concat())
+        .ok("preview existing destination");
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    let duplicate = fx.run(&command);
+    assert_ne!(duplicate.code, Some(0));
+    assert!(duplicate.stderr.contains("destination already exists"));
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn compound_workbook_cli_rejects_invalid_groups_and_partial_input_before_writing() {
+    let fx = Fx::new();
+    let out = fx.path("exceptions.xlsx");
+    write(fx.dir.path(), "invoices.csv", xlsx_row_rules::INVOICES);
+    write(
+        fx.dir.path(),
+        "rules.json",
+        &xlsx_row_rules::groups().to_string(),
+    );
+    for (args, reason) in [
+        (
+            vec!["--head", "invoices.csv", "--mark-rules", "rules.json"],
+            "works with --to-workbook",
+        ),
+        (
+            vec!["--to-workbook", &out, "invoices.csv", "--mark-dry-run"],
+            "--mark-dry-run needs",
+        ),
+        (
+            vec![
+                "--to-workbook",
+                &out,
+                "invoices.csv",
+                "--mark-rules",
+                "rules.json",
+                "--mark-rows",
+                "Status",
+                "Open",
+                "red",
+            ],
+            "not both",
+        ),
+        (
+            vec![
+                "--to-workbook",
+                &out,
+                "invoices.csv",
+                "--mark-rules",
+                "rules.json",
+                "--rows",
+                "2",
+                "--mark-dry-run",
+            ],
+            "partial table",
+        ),
+    ] {
+        let run = fx.run(&args);
+        assert_ne!(run.code, Some(0), "{args:?}");
+        assert!(run.stderr.contains(reason), "{}", run.stderr);
+        assert!(!std::path::Path::new(&out).exists());
+    }
+    for (rules, reason) in [
+        ("[]", "at least one rule"),
+        (
+            r#"[{"colour":"red","conditions":[]}]"#,
+            "at least one condition",
+        ),
+        (
+            r#"[{"colour":"red","conditions":[{"column":"Due date","op":"lt"}]}]"#,
+            "value is required",
+        ),
+        (
+            r#"[{"colour":"red","conditions":[{"column":"Due date","op":"not_empty","value":"2026-11-27"}]}]"#,
+            "do not take a value",
+        ),
+        (
+            r#"[{"colour":"red","conditions":[{"column":"Missing","op":"empty"}]}]"#,
+            "was not found",
+        ),
+    ] {
+        write(fx.dir.path(), "rules.json", rules);
+        let run = fx.run(&[
+            "--to-workbook",
+            &out,
+            "invoices.csv",
+            "--mark-rules",
+            "rules.json",
+        ]);
+        assert_ne!(run.code, Some(0), "{rules}");
+        assert!(run.stderr.contains(reason), "{}", run.stderr);
+        assert!(!std::path::Path::new(&out).exists());
+    }
+}
+
+#[path = "common/join_preflight.rs"]
+mod join_preflight;
+
+#[test]
+fn cli_join_preflight_counts_each_step_without_returning_joined_rows() {
+    let fx = Fx::new();
+    join_preflight::seed(fx.dir.path());
+    let args = [
+        "--join",
+        "orders.csv",
+        "--join-file",
+        "prices.csv",
+        "--join-file",
+        "stock.csv",
+        "--join-on",
+        "SKU,Market",
+    ];
+    let run = fx.run(&[&args[..], &["--join-dry-run", "-f", "csv"]].concat());
+    run.ok("join preflight");
+    let report: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+    assert_eq!(report, join_preflight::expected());
+
+    // Running the ordinary join still returns its CSV result.
+    let actual = fx.run(&[&args[..], &["-f", "csv"]].concat());
+    actual.ok("normal join");
+    assert_eq!(
+        actual.stdout.lines().count(),
+        16,
+        "header and 15 result rows"
+    );
+    assert!(actual.stdout.lines().next().unwrap().contains("Stock"));
+    join_preflight::assert_untouched(fx.dir.path());
+}
+
+#[test]
+fn cli_join_preflight_refuses_unsupported_or_incomplete_inputs() {
+    let fx = Fx::new();
+    join_preflight::seed(fx.dir.path());
+    let base = [
+        "--join",
+        "orders.csv",
+        "--join-file",
+        "prices.csv",
+        "--join-on",
+        "SKU,Market",
+        "--join-dry-run",
+    ];
+    for (args, reason) in [
+        (
+            vec!["--head", "orders.csv", "--join-dry-run"],
+            "works with --join",
+        ),
+        ([&base[..], &["--join-type", "asof"]].concat(), "not asof"),
+        ([&base[..], &["--rows", "2"]].concat(), "is partial"),
+    ] {
+        let run = fx.run(&args);
+        assert_ne!(run.code, Some(0), "{args:?}");
+        assert!(run.stderr.contains(reason), "{}", run.stderr);
+        assert!(run.stdout.is_empty());
+    }
+    join_preflight::assert_untouched(fx.dir.path());
+}
+
+/// A CSV against a table of a saved database connection, keyed, with no
+/// export in between: rows only in the file, only in the table and changed.
+#[test]
+fn diff_db_compares_a_csv_with_a_saved_database_table_by_key() {
+    let fx = Fx::new();
+    let db = fx.dir.path().join("shop.duckdb");
+    duckdb::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE orders (id INTEGER, city VARCHAR, amount INTEGER);
+             INSERT INTO orders VALUES (1, 'Tokyo', 10), (2, 'Helsinki', 99), (4, 'Cologne', 40);",
+        )
+        .unwrap();
+    let config = fx.dir.path().join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("settings.toml"),
+        format!(
+            "[[db_connections]]\nid = \"db-file\"\nname = \"shop\"\nengine = \"DuckDb\"\n\
+             host = \"\"\nport = 0\ndatabase = {:?}\nusername = \"\"\n",
+            db.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let res = fx.run(&[
+        "--diff",
+        &fx.path("a.csv"),
+        "--diff-db",
+        "shop",
+        "--diff-db-table",
+        "orders",
+        "--diff-mode",
+        "join",
+        "--diff-on",
+        "id",
+    ]);
+    res.ok("csv against a database table");
+    // a.csv: 1 same, 2 amount 20 vs 99, 3 only in the file; 4 only in the table.
+    for want in [
+        "- unchanged: 1",
+        "- changed: 1",
+        "- only in A: 1",
+        "- only in B: 1",
+    ] {
+        assert!(res.stderr.contains(want), "{want} in {}", res.stderr);
+    }
+    // The database is read, never written.
+    let rows: i64 = duckdb::Connection::open(&db)
+        .unwrap()
+        .query_row("SELECT count(*) FROM orders", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 3);
+}
+
+/// `--mark-summary` puts a Summary sheet first: per sheet its rows, matched
+/// rows and rule hits, and no input path anywhere in it.
+#[test]
+fn mark_summary_adds_a_first_sheet_with_counts_and_no_paths() {
+    use octa::formats::FormatReader;
+    use octa::formats::excel_reader::ExcelReader;
+    let fx = Fx::new();
+    let out = fx.path("report.xlsx");
+    let res = fx.run(&[
+        "--to-workbook",
+        &out,
+        &fx.path("a.csv"),
+        &fx.path("b.csv"),
+        "--mark-rows",
+        "city",
+        "Tokyo",
+        "red",
+        "--mark-summary",
+    ]);
+    res.ok("marked workbook with summary");
+    let tables = ExcelReader
+        .list_tables(std::path::Path::new(&out))
+        .unwrap()
+        .unwrap();
+    assert_eq!(tables[0].name, "Summary", "{tables:?}");
+    let summary = ExcelReader
+        .read_table(std::path::Path::new(&out), "Summary")
+        .unwrap();
+    let names: Vec<String> = summary.columns.iter().map(|c| c.name.clone()).collect();
+    assert_eq!(names, ["sheet", "rows", "matched_rows", "rule_1"]);
+    let text = |r: usize, c: usize| summary.get(r, c).map(|v| v.to_string()).unwrap_or_default();
+    // a.csv has two Tokyo rows of three, b.csv one of three.
+    assert_eq!((text(0, 0), text(1, 0)), ("a".to_string(), "b".to_string()));
+    assert_eq!(text(0, 2).trim_end_matches(".0"), "2");
+    assert_eq!(text(1, 2).trim_end_matches(".0"), "1");
+    let dir = fx.dir.path().to_string_lossy().to_string();
+    for r in 0..summary.row_count() {
+        for c in 0..summary.col_count() {
+            assert!(!text(r, c).contains(&dir), "a path leaked into the summary");
+        }
+    }
+    // Only together with marking rules.
+    let refused = fx.run(&[
+        "--to-workbook",
+        &fx.path("x.xlsx"),
+        &fx.path("a.csv"),
+        &fx.path("b.csv"),
+        "--mark-summary",
+    ]);
+    assert_ne!(refused.code, Some(0));
+    assert!(
+        refused.stderr.contains("--mark-summary"),
+        "{}",
+        refused.stderr
+    );
+}
+
+/// Before opening a European CSV in the app, `--schema` shows the types the
+/// import will give it: decimal commas and thousands dots become a decimal
+/// column, a dotted date stays text until it is converted in the app.
+#[test]
+fn schema_previews_european_decimals_before_opening() {
+    let fx = Fx::new();
+    write(
+        fx.dir.path(),
+        "eu.csv",
+        "Datum;Betrag;Menge\n03.10.2026;1.234,56;5\n04.10.2026;12,5;7\n",
+    );
+    let schema = fx.run(&["--schema", &fx.path("eu.csv")]);
+    schema.ok("schema of a European CSV");
+    let types: Vec<(&str, &str)> = schema
+        .stdout
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once('\t'))
+        .collect();
+    assert_eq!(types[0], ("Datum", "Utf8"));
+    assert_eq!(types[1].0, "Betrag");
+    assert!(types[1].1.starts_with("Decimal128"), "{types:?}");
+    assert_eq!(types[2], ("Menge", "Int64"));
+    let head = fx.run(&["--head", &fx.path("eu.csv"), "-n", "2"]);
+    head.ok("head of a European CSV");
+    assert!(head.stdout.contains("1234.56"), "{}", head.stdout);
+    assert!(head.stdout.contains("12.5"), "{}", head.stdout);
+}
+
+/// Libraries: add a folder and a DuckDB file connection as libraries, list
+/// them, test them, query them together with no FILE at all, and remove one.
+#[test]
+fn libraries_are_added_listed_tested_queried_and_removed() {
+    let fx = Fx::new();
+    let raw = fx.dir.path().join("raw");
+    std::fs::create_dir_all(&raw).unwrap();
+    std::fs::write(raw.join("orders.csv"), "id,amount\n1,10\n2,20\n").unwrap();
+    let db = fx.dir.path().join("shop.duckdb");
+    duckdb::Connection::open(&db)
+        .unwrap()
+        .execute_batch("CREATE TABLE items (id INTEGER, name VARCHAR); INSERT INTO items VALUES (1, 'pen'), (2, 'ink');")
+        .unwrap();
+    fx.run(&[
+        "--add-connection",
+        &format!("kind=duckdb,name=shop,file={}", db.display()),
+    ])
+    .ok("--add-connection");
+    fx.run(&["--add-library", &format!("name=raw,path={}", raw.display())])
+        .ok("--add-library folder");
+    fx.run(&["--add-library", "name=shop,connection=shop"])
+        .ok("--add-library connection");
+
+    let bad = fx.run(&[
+        "--add-library",
+        &format!("name=select,path={}", raw.display()),
+    ]);
+    assert_ne!(bad.code, Some(0), "a reserved name was saved");
+    let dup = fx.run(&[
+        "--add-library",
+        &format!("name=RAW2,path={},bogus=1", raw.display()),
+    ]);
+    assert_ne!(dup.code, Some(0), "an unknown key was accepted");
+
+    let listed = fx.run(&["--list-libraries"]);
+    listed.ok("--list-libraries");
+    assert_eq!(
+        listed.first_line(),
+        "name\tkind\tsource\twrite_as\tfetch_all\tsubfolders\tproblem"
+    );
+    assert!(listed.stdout.contains("raw.<table>"), "{}", listed.stdout);
+
+    let tested = fx.run(&["--test-library", "raw"]);
+    tested.ok("--test-library");
+    assert_eq!(
+        tested.first_line(),
+        "Reached raw, 1 table.",
+        "{}",
+        tested.stdout
+    );
+    let shop = fx.run(&["--test-library", "shop"]);
+    shop.ok("--test-library on a DuckDB file connection");
+    // A database is only logged in to, nothing is listed or counted.
+    assert_eq!(shop.first_line(), "Connection OK", "{}", shop.stdout);
+    let gone_dir = fx.dir.path().join("gone");
+    fx.run(&[
+        "--add-library",
+        &format!("name=gone,path={}", gone_dir.display()),
+    ])
+    .ok("--add-library on a folder not there yet");
+    let missing = fx.run(&["--test-library", "gone"]);
+    assert_eq!(missing.code, Some(1), "a missing folder tested fine");
+
+    let out = fx.run(&[
+        "--sql",
+        "-q",
+        "SELECT i.name, o.amount FROM raw.orders o JOIN shop.main.items i USING (id) ORDER BY 1",
+    ]);
+    out.ok("--sql over two libraries and no file");
+    assert_eq!(out.first_line(), "name\tamount");
+    assert!(out.stdout.contains("ink\t20"), "{}", out.stdout);
+
+    fx.run(&["--remove-library", "raw"]).ok("--remove-library");
+    let gone = fx.run(&["--test-library", "raw"]);
+    assert_ne!(gone.code, Some(0), "a removed library still answered");
+
+    // Subfolders: every file at any depth, its folder as the schema.
+    let deep = fx.dir.path().join("deep");
+    std::fs::create_dir_all(deep.join("crm")).unwrap();
+    std::fs::write(deep.join("crm/contacts.csv"), "id\n1\n2\n").unwrap();
+    fx.run(&[
+        "--add-library",
+        &format!("name=deep,path={},subfolders=files", deep.display()),
+    ])
+    .ok("--add-library subfolders=files");
+    let listed = fx.run(&["--list-libraries"]);
+    assert!(listed.stdout.contains("\tfiles\t"), "{}", listed.stdout);
+    let out = fx.run(&["--sql", "-q", "SELECT count(*) AS n FROM deep.crm.contacts"]);
+    out.ok("--sql over a subfolder");
+    assert!(out.stdout.lines().nth(1) == Some("2"), "{}", out.stdout);
+    let bad = fx.run(&[
+        "--add-library",
+        &format!("name=deep2,path={},subfolders=deeper", deep.display()),
+    ]);
+    assert_ne!(bad.code, Some(0), "an unknown subfolders word was accepted");
 }

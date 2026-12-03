@@ -408,3 +408,55 @@ fn quick_filter_on_a_paged_csv_matches_the_full_file_without_editing_it() {
     assert_eq!(large.filtered_count(Some(&condition)).unwrap(), 2);
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
+
+#[test]
+fn colour_filter_chip_keeps_search_and_marks_and_explains_zero_rows() {
+    use octa::data::MarkKey;
+    let mut app = filter_app();
+    let tab = &mut app.tabs[0];
+    tab.search_text = "Aachen".into();
+    tab.table.set_mark(MarkKey::Row(0), MarkColor::Red);
+    tab.table.set_mark(MarkKey::Row(1), MarkColor::Red);
+    tab.table_state.selected_cell = Some((0, 0));
+    app.apply_colour_filter(0, MarkColor::Red);
+    app.recompute_filter();
+    assert_eq!(app.tabs[0].filtered_rows, [0]);
+
+    app.mark_selection_default(MarkColor::Green);
+    assert!(app.tabs[0].filter_dirty);
+    app.recompute_filter();
+    let tab = &app.tabs[0];
+    assert!(tab.filtered_rows.is_empty());
+    let chips = filter_chips(tab, app.search_result_mode);
+    let colour = chips
+        .iter()
+        .find(|chip| chip.removal == ChipRemoval::Colour(0))
+        .unwrap();
+    assert!(colour.label.contains("city"));
+    assert!(colour.label.contains(&MarkColor::Red.label_t()));
+    assert_eq!(colour.swatch, Some(MarkColor::Red));
+    let marks = tab.table.marks.clone();
+
+    app.apply_chip_action(ChipAction::Remove(colour.removal));
+    app.recompute_filter();
+    let tab = &app.tabs[0];
+    assert_eq!(tab.filtered_rows, [0, 2]);
+    assert_eq!(tab.search_text, "Aachen");
+    assert_eq!(tab.table.marks, marks);
+    assert!(tab.colour_filters.is_empty());
+}
+
+#[test]
+fn clear_all_also_clears_colour_filters_without_removing_fills() {
+    use octa::data::MarkKey;
+    let mut app = filter_app();
+    app.tabs[0].table.set_mark(MarkKey::Row(1), MarkColor::Red);
+    app.apply_colour_filter(0, MarkColor::Red);
+    app.recompute_filter();
+    assert_eq!(app.tabs[0].filtered_rows, [1]);
+    app.apply_chip_action(ChipAction::ClearAll);
+    app.recompute_filter();
+    assert!(app.tabs[0].colour_filters.is_empty());
+    assert_eq!(app.tabs[0].filtered_rows, [0, 1, 2]);
+    assert_eq!(app.tabs[0].table.get_mark_color(1, 0), Some(MarkColor::Red));
+}

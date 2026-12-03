@@ -16,106 +16,106 @@ use super::action::parse_codec;
 const AFTER_HELP: &str = "\
 Examples:
   GUI (no action flag):
-    octa data.parquet                  # open one file in the GUI
-    octa a.csv b.json                  # open multiple files (one tab each)
+    DBMaster data.parquet                  # open one file in the GUI
+    DBMaster a.csv b.json                  # open multiple files (one tab each)
 
   Schema preview:
-    octa --schema data.parquet
-    octa -f json --schema data.csv
+    DBMaster --schema data.parquet
+    DBMaster -f json --schema data.csv
 
   First N rows:
-    octa --head data.csv               # default 20 rows
-    octa --head data.csv -n 5
-    octa --head data.parquet -n 100 -f json
+    DBMaster --head data.csv               # default 20 rows
+    DBMaster --head data.csv -n 5
+    DBMaster --head data.parquet -n 100 -f json
 
   Last N rows / random sample:
-    octa --tail data.csv -n 5
-    octa --sample data.parquet -n 20 --seed 1
+    DBMaster --tail data.csv -n 5
+    DBMaster --sample data.parquet -n 20 --seed 1
 
   Format conversion:
-    octa --convert in.csv out.parquet
-    octa --convert data.json data.xlsx
+    DBMaster --convert in.csv out.parquet
+    DBMaster --convert data.json data.xlsx
 
   SQL query:
-    octa --sql sales.parquet -q 'SELECT region, SUM(amount) FROM data \
+    DBMaster --sql sales.parquet -q 'SELECT region, SUM(amount) FROM data \
 GROUP BY region'
-    octa --sql data.csv -q 'SELECT * FROM data WHERE id > 100 LIMIT 10' -f json
-    octa --sql data.csv -q 'DESCRIBE data'
-    octa --sql huge.parquet -q 'SELECT count(*) FROM data' --rows all
-    octa --head huge.parquet -n 100 --rows 10,000,000
+    DBMaster --sql data.csv -q 'SELECT * FROM data WHERE id > 100 LIMIT 10' -f json
+    DBMaster --sql data.csv -q 'DESCRIBE data'
+    DBMaster --sql huge.parquet -q 'SELECT count(*) FROM data' --rows all
+    DBMaster --head huge.parquet -n 100 --rows 10,000,000
 
   SQL with multi-table JOIN (extras + ATTACH):
-    octa --sql sales.parquet \
+    DBMaster --sql sales.parquet \
          --sql-table customers=customers.csv \
          -q 'SELECT c.name, SUM(d.amount) FROM data d \
 JOIN customers c ON d.cid = c.cid GROUP BY c.name'
-    octa --sql sales.parquet \
+    DBMaster --sql sales.parquet \
          --sql-attach wh=warehouse.duckdb \
          -q 'SELECT count(*) FROM data d JOIN wh.main.products p \
 ON d.cid = p.cid'
 
   SQL write-back to a DuckDB / SQLite warehouse:
-    octa --sql sales.parquet -q 'SELECT region, SUM(amount) AS total \
+    DBMaster --sql sales.parquet -q 'SELECT region, SUM(amount) AS total \
 FROM data GROUP BY region' \
          --sql-write-to analytics.duckdb \
          --sql-write-schema reports \
          --sql-write-table q4_summary
-    octa --sql data.csv -q 'SELECT * FROM data WHERE active=1' \
+    DBMaster --sql data.csv -q 'SELECT * FROM data WHERE active=1' \
          --sql-write-to users.sqlite --sql-write-table active_users \
          --sql-write-mode replace
 
   Schema export / codegen:
-    octa --export-schema data.parquet -t snowflake
-    octa -e data.csv --target pydantic
-    octa -e schema.parquet -t databricks
+    DBMaster --export-schema data.parquet -t snowflake
+    DBMaster -e data.csv --target pydantic
+    DBMaster -e schema.parquet -t databricks
 
   Schema diff between two files:
-    octa --compare-schemas v1.parquet v2.parquet
-    octa --compare-schemas a.sqlite b.sqlite --table-a users --table-b users -f json
+    DBMaster --compare-schemas v1.parquet v2.parquet
+    DBMaster --compare-schemas a.sqlite b.sqlite --table-a users --table-b users -f json
 
   Row-level data diff between two files:
-    octa --diff v1.csv v2.csv                       # whole-row set diff (default)
-    octa --diff v1.csv v2.csv --diff-mode ordered   # positional, cell-level
-    octa --diff v1.csv v2.csv --diff-mode join --diff-on id
-    octa --diff a.parquet b.parquet -f json
+    DBMaster --diff v1.csv v2.csv                       # whole-row set diff (default)
+    DBMaster --diff v1.csv v2.csv --diff-mode ordered   # positional, cell-level
+    DBMaster --diff v1.csv v2.csv --diff-mode join --diff-on id
+    DBMaster --diff a.parquet b.parquet -f json
 
   Validate a file against a JSON Schema (CI-pipeable, exit 1 on drift):
-    octa --validate-schema sales.parquet --expect-schema sales.schema.json
-    octa --validate-schema data.csv --expect-schema schema.json -f json
+    DBMaster --validate-schema sales.parquet --expect-schema sales.schema.json
+    DBMaster --validate-schema data.csv --expect-schema schema.json -f json
 
   One-shot file snapshot (format + size + schema + preview):
-    octa --describe data.parquet
-    octa --describe data.csv --sample-rows 10 -f json
-    octa --describe users.sqlite --table customers
+    DBMaster --describe data.parquet
+    DBMaster --describe data.csv --sample-rows 10 -f json
+    DBMaster --describe users.sqlite --table customers
 
   Find unique columns / primary-key candidates:
-    octa --unique-columns users.csv
-    octa --unique-columns sales.parquet --max-combo 2 -f json
+    DBMaster --unique-columns users.csv
+    DBMaster --unique-columns sales.parquet --max-combo 2 -f json
 
   Anonymise / mask columns for sharing:
-    octa --anonymize spec.json data.csv
-    octa --anonymize spec.json data.parquet -f json
+    DBMaster --anonymize spec.json data.csv
+    DBMaster --anonymize spec.json data.parquet -f json
 
   Union (vertical stack of multiple files):
-    octa --union jan.csv --union-file feb.csv --union-file mar.csv
-    octa --union a.parquet --union-file b.parquet --union-drop internal_id
-    octa --union a.csv --union-file b.csv --union-cast amount=Float64 -f json
+    DBMaster --union jan.csv --union-file feb.csv --union-file mar.csv
+    DBMaster --union a.parquet --union-file b.parquet --union-drop internal_id
+    DBMaster --union a.csv --union-file b.csv --union-cast amount=Float64 -f json
 
   Batch conversion (many files, one target format):
-    octa --batch-convert --to parquet --out-dir ./out a.csv b.csv c.csv
-    octa --batch-convert --to json --out-dir ./out --overwrite data/*.csv
-    octa --db warehouse --db-export sales --out-dir ./dump --to parquet
+    DBMaster --batch-convert --to parquet --out-dir ./out a.csv b.csv c.csv
+    DBMaster --batch-convert --to json --out-dir ./out --overwrite data/*.csv
+    DBMaster --db warehouse --db-export sales --out-dir ./dump --to parquet
 
   Time buckets (resample) and rolling windows:
-    octa --resample day --interval month --value-cols amount sales.csv
-    octa --resample ts --interval week --agg mean --value-cols amount,qty \\
+    DBMaster --resample day --interval month --value-cols amount sales.csv
+    DBMaster --resample ts --interval week --agg mean --value-cols amount,qty \\
          --group-by region sales.parquet
-    octa --rolling amount --order-by day --window 7 --agg mean sales.csv
-    octa --rolling amount --order-by day --window 7 \\
+    DBMaster --rolling amount --order-by day --window 7 --agg mean sales.csv
+    DBMaster --rolling amount --order-by day --window 7 \\
          --partition-by-cols region sales.csv
 
   MCP server (stdio):
-    octa --mcp                         # serve MCP over stdin/stdout
+    DBMaster --mcp                         # serve MCP over stdin/stdout
 
 Notes:
   * The file is registered with DuckDB as a table named `data` in --sql.
@@ -163,9 +163,9 @@ Notes:
     goes to stderr; the result table goes to stdout in --format.
   * Database connections (saved in Settings -> Databases; secrets stay in
     the system keyring):
-      octa --db-tables --db warehouse
-      octa --db-query \"SELECT * FROM public.users LIMIT 10\" --db warehouse
-      octa --db-write-table staging.users --db warehouse users.parquet
+      DBMaster --db-tables --db warehouse
+      DBMaster --db-query \"SELECT * FROM public.users LIMIT 10\" --db warehouse
+      DBMaster --db-write-table staging.users --db warehouse users.parquet
     Queries run on the server in its native SQL dialect (PostgreSQL,
     MySQL/MariaDB, SQL Server). Mutations and --db-write-table are refused
     unless the connection's \"Allow writes\" switch is on.
@@ -182,7 +182,7 @@ Notes:
     --mcp-read-only. Read tools also accept cloud URLs (s3://, az://, gs://)
     in their `path`, and `list_objects` browses a bucket; both use ambient
     cloud credentials. Default row + cell caps come from Settings -> MCP.
-  * Action flags are mutually exclusive - pick one. Without any, Octa
+  * Action flags are mutually exclusive - pick one. Without any, DBMaster
     launches its GUI.
   * --rows overrides the initial-load row cap for this invocation
     (default 2,000,000). Pass `all` to load every row. Useful for
@@ -192,12 +192,10 @@ Notes:
 /// Footer under the plain `--help` flag list: where to find the rest, rather
 /// than the rest itself.
 const SHORT_AFTER_HELP: &str = "\
-Action flags are mutually exclusive - pick one. Without any, Octa launches
+Action flags are mutually exclusive - pick one. Without any, DBMaster launches
 its GUI with the files you passed.
 
-  octa --help-all    worked examples for every action
-  man octa           the manual page
-  https://thorstenfoltz.github.io/octa/    full documentation
+  --help-all    worked examples for every action
 ";
 
 /// Top-level CLI. Action flags (`--schema`, `--head`, `--convert`, `--sql`)
@@ -205,10 +203,10 @@ its GUI with the files you passed.
 /// the GUI only when no action flag is set.
 #[derive(Parser, Debug)]
 #[command(
-    name = "octa",
+    name = "DBMaster",
     version,
     about = "Multi-format data viewer and editor",
-    long_about = "Octa is a desktop data viewer with an interactive GUI and a \
+    long_about = "DBMaster is a desktop data viewer with an interactive GUI and a \
                   small CLI surface. Without any action flag it launches the GUI \
                   with whatever files you pass; with one of the action flags it \
                   runs that action and exits.",
@@ -263,14 +261,15 @@ pub struct Cli {
     )]
     pub convert: Vec<PathBuf>,
 
-    /// Run a SQL query against FILE.
+    /// Run a SQL query against FILE and your saved libraries.
     ///
     /// Combine with -q / --query. The file is exposed to DuckDB as a table called
-    /// `data`. Additional tables can be loaded via --sql-table / --sql-attach for
+    /// `data`; FILE may be left out when the query reads only libraries.
+    /// Additional tables can be loaded via --sql-table / --sql-attach for
     /// cross-format JOINs; the SELECT result can be written back to a DuckDB or
     /// SQLite file via --sql-write-to.
-    #[arg(long, value_name = "FILE", group = "action")]
-    pub sql: Option<PathBuf>,
+    #[arg(long, value_name = "FILE", group = "action", num_args = 0..=1)]
+    pub sql: Option<Option<PathBuf>>,
 
     /// Register an extra table in the SQL workspace as `NAME=PATH`.
     ///
@@ -910,6 +909,11 @@ pub struct Cli {
     #[arg(long = "join-type", value_name = "TYPE")]
     pub join_type: Option<String>,
 
+    /// With --join, return exact JSON counts without creating joined rows.
+    /// Requires complete inputs and an equality join (not asof).
+    #[arg(long = "join-dry-run")]
+    pub join_dry_run: bool,
+
     /// Remove duplicate rows from FILE.
     ///
     /// By default the whole row is the duplicate key; use `--dedupe-on` to
@@ -986,13 +990,13 @@ pub struct Cli {
     #[arg(long = "enrich-only-missing")]
     pub enrich_only_missing: bool,
 
-    /// Send one JSON request line to the running Octa and print its JSON
+    /// Send one JSON request line to the running DBMaster and print its JSON
     /// reply.
     ///
     /// Methods: `ping`, `tabs` (open tabs and their sizes), `enrich`
     /// (start an enrich run on an open tab - same guards and audit trail
-    /// as the app's dialog). Example: `octa --rpc '{"method":"tabs"}'`.
-    /// Fails politely when no Octa is running.
+    /// as the app's dialog). Example: `DBMaster --rpc '{"method":"tabs"}'`.
+    /// Fails politely when no DBMaster is running.
     #[arg(long, value_name = "JSON", group = "action")]
     pub rpc: Option<String>,
 
@@ -1335,6 +1339,20 @@ pub struct Cli {
     /// Write the positional FILEs into one .xlsx, one worksheet per file.
     #[arg(long, value_name = "OUT.xlsx", group = "action")]
     pub to_workbook: Option<PathBuf>,
+    /// Fill rows with a colour when the specified column has the exact text value.
+    /// Repeat with --to-workbook; the first matching rule wins.
+    #[arg(long, num_args = 3, value_names = ["COLUMN", "TEXT", "COLOUR"])]
+    pub mark_rows: Vec<String>,
+    /// Apply combined row-colour rules from a JSON file to every sheet of --to-workbook.
+    #[arg(long, value_name = "RULES.json")]
+    pub mark_rules: Option<PathBuf>,
+    /// Count first-match row colours as JSON without writing the workbook.
+    #[arg(long)]
+    pub mark_dry_run: bool,
+    /// Put a Summary sheet first in a marked --to-workbook: rows, matched rows
+    /// and hits per rule for every sheet, without any file path.
+    #[arg(long)]
+    pub mark_summary: bool,
     /// Target table for --sync-sql, as SCHEMA.TABLE.
     #[arg(long, value_name = "SCHEMA.TABLE")]
     pub sync_table: Option<String>,
@@ -1431,7 +1449,7 @@ pub struct Cli {
 
     /// Print a shell completion script for SHELL to stdout.
     ///
-    /// `eval "$(octa --completions zsh)"` wires completions up for the current
+    /// `eval "$(DBMaster --completions zsh)"` wires completions up for the current
     /// shell; `install.sh` writes the files for every shell it can find.
     /// Generated from this very argument list, so a new flag is completed the
     /// moment it exists.
@@ -1458,6 +1476,12 @@ pub struct Cli {
     /// `--mcp-tools core,write --mcp-without convert`.
     #[arg(long, value_name = "LIST", value_delimiter = ',')]
     pub mcp_without: Vec<String>,
+
+    /// With `--mcp`, append one JSON line per tool call to FILE: time, tool,
+    /// source file names, duration in milliseconds and outcome. Never cell
+    /// contents, queries or full paths.
+    #[arg(long, value_name = "FILE")]
+    pub mcp_log: Option<std::path::PathBuf>,
 
     /// Number of rows for --head / --tail / --sample.
     #[arg(short = 'n', long = "lines", default_value_t = 20, value_name = "N")]
@@ -1726,6 +1750,37 @@ pub struct Cli {
     #[arg(long = "add-connection", value_name = "SPEC", group = "action")]
     pub add_connection: Option<String>,
 
+    /// List the saved libraries: name, kind, what each maps and how a query
+    /// writes its tables. Connects to nothing.
+    #[arg(long = "list-libraries", group = "action")]
+    pub list_libraries: bool,
+
+    /// Add or update a saved library from a `key=value,key=value` spec.
+    ///
+    /// `name=` is required, then `connection=` (a saved database or cloud
+    /// connection, by name or id) or `path=` (a local folder or file).
+    /// Narrow a database with `catalog=`, `schema=` and `table=`; pick a
+    /// cloud object or folder with `key=` (a folder ends in `/`); pick one
+    /// table of a file with `table=`. `fetch_all=true` lifts the row cap for
+    /// tables the library has to fetch. `subfolders=` says how a folder's
+    /// subfolders become tables: `off` (the default, only its own files),
+    /// `files` (every file, its folder the schema), `folders` (each folder
+    /// one table), `names` (files of one name one table) or `one_table`
+    /// (the whole folder, also a Delta, Iceberg or Lance table). A library with the same name is
+    /// replaced, keeping its id. Only the name is checked; nothing connects.
+    #[arg(long = "add-library", value_name = "SPEC", group = "action")]
+    pub add_library: Option<String>,
+
+    /// Remove a saved library by name or id.
+    #[arg(long = "remove-library", value_name = "NAME", group = "action")]
+    pub remove_library: Option<String>,
+
+    /// Reach a saved library's source: log in to a database, or say how
+    /// many tables a file, folder or cloud folder maps.
+    /// Exits 1 when it cannot be reached. Fetches no rows.
+    #[arg(long = "test-library", value_name = "NAME", group = "action")]
+    pub test_library: Option<String>,
+
     /// Remove a saved connection by name or id, and drop its stored secret.
     #[arg(long = "remove-connection", value_name = "NAME", group = "action")]
     pub remove_connection: Option<String>,
@@ -1739,6 +1794,15 @@ pub struct Cli {
     /// SAS token. GCS uses application-default credentials and takes none.
     #[arg(long = "secret-env", value_name = "VAR")]
     pub secret_env: Option<String>,
+
+    /// Name of an environment variable holding a GCS connection's HMAC key
+    /// pair for --add-connection, as `ACCESS_ID:SECRET`.
+    ///
+    /// Only Delta and Iceberg tables in a library read with it (DuckDB
+    /// reaches Google Cloud Storage with HMAC keys alone). Read from the
+    /// environment, like --secret-env.
+    #[arg(long = "hmac-env", value_name = "VAR")]
+    pub hmac_env: Option<String>,
 
     /// Print the flag list (same text for -h and --help).
     #[arg(short = 'h', long = "help", action = clap::ArgAction::HelpShort, value_parser = clap::value_parser!(bool))]

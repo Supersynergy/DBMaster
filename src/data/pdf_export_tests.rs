@@ -158,3 +158,28 @@ fn the_pdf_is_a_pdf_with_one_page_object_per_page() {
     let text = String::from_utf8_lossy(&bytes);
     assert_eq!(text.matches("/Type /Page\n").count(), page_count(&v, &opts));
 }
+
+#[test]
+fn pdf_colours_visible_cells_using_a_hidden_source_column_with_marks_preserved() {
+    use crate::data::MarkKey;
+    use crate::data::conditional_format::CondOp;
+    let mut t = table(2, 3);
+    t.set_mark(MarkKey::Cell(0, 2), MarkColor::Green);
+    let rules = [CondRule {
+        column: Some(0),
+        op: CondOp::Eq,
+        value: "r0c0".into(),
+        color: MarkColor::Red,
+        whole_row: true,
+        ..CondRule::new()
+    }];
+    let v = PdfTable {
+        rules: &rules,
+        ..view(&t, &[1, 0], &[1, 2])
+    };
+    let output = page_svgs(&v, &PdfOptions::default());
+    let svg = &output[0];
+    assert!(!svg.contains("col0"), "the source column is not printed");
+    assert_eq!(svg.matches("#dc2626").count(), 1);
+    assert_eq!(svg.matches("#22c55e").count(), 1);
+}

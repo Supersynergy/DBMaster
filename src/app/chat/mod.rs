@@ -1,5 +1,5 @@
 //! In-GUI chat assistant: a docked panel where the user chats with an LLM that
-//! drives Octa's existing data tools (the same `crate::mcp::tools::<name>::run`
+//! drives DBMaster's existing data tools (the same `crate::mcp::tools::<name>::run`
 //! the MCP server uses) against the open tabs and files on disk.
 //!
 //! ## Layout
@@ -17,6 +17,7 @@
 //! in the GUI process.
 
 pub mod agent;
+pub mod ask;
 pub mod ask_filter;
 pub mod ask_sql;
 pub mod audit;
@@ -37,15 +38,15 @@ pub mod writing;
 
 use serde_json::Value;
 
-/// The system prompt for "Just answer" mode: no tools, no tab list, no Octa
+/// The system prompt for "Just answer" mode: no tools, no tab list, no DBMaster
 /// instructions at all.
 ///
-/// The panel in this mode is a plain chat window that happens to live in Octa,
+/// The panel in this mode is a plain chat window that happens to live in DBMaster,
 /// so the prompt says only enough to set the voice. Everything the data prompt
 /// carries - the tool rules, the sandbox explanation, the open-tab summary -
 /// would be describing capabilities this turn does not have.
 pub fn build_plain_system_prompt() -> String {
-    "You are a helpful assistant inside Octa, a desktop viewer and editor for data files. The user has switched you out of data mode, so you have no tools and cannot see or touch their files this turn; answer from your own knowledge. If they ask you to do something to their data, say that they should switch the panel back to the data mode beside the model picker. Keep answers concise and use Markdown for structure."
+    "You are a helpful assistant inside DBMaster, a desktop viewer and editor for data files. The user has switched you out of data mode, so you have no tools and cannot see or touch their files this turn; answer from your own knowledge. If they ask you to do something to their data, say that they should switch the panel back to the data mode beside the model picker. Keep answers concise and use Markdown for structure."
         .to_string()
 }
 
@@ -60,21 +61,21 @@ pub fn build_system_prompt(
 ) -> String {
     let mut s = String::new();
     s.push_str(
-        "You are Octa's built-in data assistant. Octa is a desktop viewer/editor for tabular \
+        "You are DBMaster's built-in data assistant. DBMaster is a desktop viewer/editor for tabular \
 data (Parquet, CSV, JSON, Excel, SQLite, DuckDB, and more) AND for text, source code, and \
 Markdown files. Help the user inspect, query, understand, and edit whatever they have open by \
 calling the provided tools, then explain the results in plain language.\n\n",
     );
     s.push_str(
         "Guidance:\n\
-- You can ONLY access files the user has open in Octa (listed below). Each tab has a stable \
+- You can ONLY access files the user has open in DBMaster (listed below). Each tab has a stable \
 handle like `#1`. Always address open data with `open_tab` - `open_tab: \"#2\"` (preferred when \
 names repeat), `open_tab: \"@active\"`, or `open_tab: \"<tab name>\"`. NEVER invent a filesystem \
 `path` for data that is already open (don't put a handle or file name in `path`). The user may \
 point you at one with an `@` mention (`@#2`, `@<tab name>`, or `@<column>` for a column); infer \
 the target from context when they don't.\n\
 - You CANNOT open arbitrary files from disk. If the user asks about a file that is not open, \
-tell them to open it in Octa first (File > Open). For another sheet or table of an open Excel \
+tell them to open it in DBMaster first (File > Open). For another sheet or table of an open Excel \
 workbook or DuckDB/SQLite database, call `list_tables` then `read_table` with that open file's \
 `path` and the inner table/sheet name - the other sheets/tables of an open file are reachable.\n\
 - Prefer `schema` or `describe_file` to orient yourself before reading rows, and `run_sql` \
@@ -116,7 +117,7 @@ because you cannot see a tool for it without checking that list first.\n",
     }
     if allow_writes {
         s.push_str(
-            "- To save results, give a bare filename; Octa writes it into the user's export \
+            "- To save results, give a bare filename; DBMaster writes it into the user's export \
 directory, which is the default. When the user asks for another place, use the absolute path \
 they give. To save a query or JOIN result, use \
 `run_sql` with `write_to` (the extension picks the format: csv / parquet / xlsx / ... or \
@@ -129,7 +130,7 @@ schema change).\n",
         );
     } else if read_only_mode {
         s.push_str(
-            "- Octa is in READ-ONLY MODE: the write tools (editing tabs or files, writing files, \
+            "- DBMaster is in READ-ONLY MODE: the write tools (editing tabs or files, writing files, \
 database writes) are not available, whatever this profile allows. If the user asks you to change, \
 insert, delete, or save data, do not speculate about missing tools - explain that Read-only mode \
 is on and that they can turn it off under View > Read-only mode. You can still show them the \

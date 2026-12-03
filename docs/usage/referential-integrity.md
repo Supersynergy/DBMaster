@@ -49,6 +49,29 @@ are.
   [join key finder](join-key-finder.md) use. That is what makes `1` match `1`
   when one side came from a CSV and the other from a database.
 
+## Comparing two snapshots
+
+Open the two versions of the parent and child tables. In **Referential
+integrity**, turn on **Compare relationship snapshots**, then choose the
+parent and child key for both **Before** and **After**. A parent or child
+table can stay the same if only its counterpart changed. Select **Check**
+or press Command+Enter (Ctrl+Enter on Windows and Linux).
+
+The detached result lists new and persistent orphans, restored parents,
+orphaned keys removed from the child, and orphans that now match multiple
+parents. New, continuing and resolved duplicate parent keys are separate
+findings, including duplicates with no child rows. The report counts NULL
+and blank text separately. Each finding shows the before and after parent and child row
+counts. Totals cover all keys; the examples show up to 500 distinct keys
+per finding, in key order. Sources and columns appear in the result banner.
+
+You need fully loaded, unambiguous columns of text or exact whole numbers.
+Whole-number Excel cells up to 15 digits can be keys too. A server-filtered
+view cannot serve as a full snapshot. The comparison uses the current in-memory rows (including cell edits), not
+a fresh read from disk or a server, and ignores local display filters. Keys
+are case-sensitive after trimming surrounding whitespace; `001` is not `1`.
+Neither snapshot is modified.
+
 ## Command line and MCP
 
 The same check is on the command line as

@@ -180,9 +180,8 @@ impl OctaApp {
         } else {
             return;
         };
-        for k in keys {
-            tab.table.set_mark(k, color);
-        }
+        tab.table.set_marks(keys, color);
+        tab.configured_colours_changed();
     }
 
     /// Read the active tab's file again into the same tab, dropping its edits.
@@ -211,7 +210,7 @@ impl OctaApp {
         match tab.sheet_name.clone() {
             Some(name) => {
                 let format = tab.table.format_name.clone();
-                self.load_table(path, name, format.as_deref());
+                self.load_tables(path, vec![name], format.as_deref());
             }
             None => self.load_file(path),
         }

@@ -14,13 +14,13 @@ pub(crate) fn is_csv_path(path: &std::path::Path) -> bool {
 }
 
 /// The delimiter a delimited-text target implies: a comma for `.csv` (which
-/// the tab or the Save As dialog may change), a tab for `.tsv`. `None` for
+/// the tab or the Save As dialog may change), a tab for `.tsv` or `.tab`. `None` for
 /// every other format.
 pub(crate) fn delimited_target(path: &std::path::Path) -> Option<u8> {
     let ext = path.extension()?.to_str()?;
     if ext.eq_ignore_ascii_case("csv") {
         Some(b',')
-    } else if ext.eq_ignore_ascii_case("tsv") {
+    } else if ext.eq_ignore_ascii_case("tsv") || ext.eq_ignore_ascii_case("tab") {
         Some(b'\t')
     } else {
         None

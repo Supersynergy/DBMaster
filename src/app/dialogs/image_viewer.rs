@@ -239,6 +239,7 @@ pub(crate) fn render_image_viewer(app: &mut OctaApp, ctx: &egui::Context) {
                     format_name: "SQLite".into(),
                     tables,
                     selected,
+                    ticked: Default::default(),
                     visible_rows: app.settings.table_picker_visible_rows,
                 });
                 app.gallery_table_picker = true;

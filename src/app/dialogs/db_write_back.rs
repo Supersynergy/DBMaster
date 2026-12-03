@@ -55,7 +55,7 @@ pub(crate) struct DbWriteBackJob {
     pub(crate) target_label: String,
     /// The column layout the save writes (the report's merged rows).
     pub(crate) columns: Vec<String>,
-    /// The columns the save adds (`WriteConflicts::adopt_added_columns`).
+    /// The columns the save adds (`WriteConflicts::fit_to`).
     pub(crate) added_columns: Vec<String>,
     pub(crate) result: Arc<Mutex<Option<Result<DbWriteBackReport, WriteBackFailure>>>>,
 }
@@ -97,6 +97,12 @@ impl OctaApp {
         snapshot.apply_edits();
         // Hash columns the database computes are never written back.
         octa::db::write_back::drop_columns(&mut snapshot, &self.tabs[tab_idx].server_column_seen);
+        let identity = octa::db::write_back::leave_out_locked(
+            &mut snapshot,
+            identity,
+            &self.tabs[tab_idx].variant_columns,
+        )
+        .map_err(|e| format!("{} {e:#}", t("db.wb_failed")))?;
         let plan = octa::db::write_back::build_write_back_plan(&snapshot, &identity)
             .map_err(|e| format!("{} {e:#}", t("db.wb_failed")))?;
         if plan.is_empty() {
@@ -330,7 +336,7 @@ impl OctaApp {
                 };
                 // On an engine whose DDL commits, the new columns are on the
                 // server already: the next save must not add them again.
-                w.adopt_added_columns(&mut tab.table, &job.added_columns);
+                w.fit_to(&mut tab.table, &job.added_columns);
                 let key = if w.columns_added {
                     "db.wb_conflicts_cols"
                 } else {
@@ -437,6 +443,36 @@ pub(crate) fn render_db_write_back_dialog(app: &mut OctaApp, ctx: &egui::Context
                     prompt.plan.deletes.len(),
                     t("dialog.dwb_deletes")
                 ));
+            }
+            // The concrete rows, so the user sees what changes, not only how much.
+            let columns: Vec<String> = prompt.columns.iter().map(|c| c.name.clone()).collect();
+            let (lines, total) =
+                octa::db::write_back::change_preview(&prompt.plan, &columns, &prompt.identity, 8);
+            if !lines.is_empty() {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(
+                        t("dialog.dwb_key")
+                            .replace("{columns}", &prompt.identity.columns().join(", ")),
+                    )
+                    .weak(),
+                );
+                egui::ScrollArea::vertical()
+                    .id_salt("dwb_preview")
+                    .max_height(160.0)
+                    .show(ui, |ui| {
+                        for line in &lines {
+                            ui.monospace(line);
+                        }
+                    });
+                if total > lines.len() {
+                    ui.label(
+                        egui::RichText::new(
+                            t("dialog.dwb_more").replace("{n}", &(total - lines.len()).to_string()),
+                        )
+                        .weak(),
+                    );
+                }
             }
             if !prompt.plan.added_columns.is_empty() {
                 let names: Vec<&str> = prompt

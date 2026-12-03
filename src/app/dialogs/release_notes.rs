@@ -1,17 +1,4 @@
-//! Release-notes window: what the version you are running brought.
-//!
-//! The notes are baked into the binary from `release_notes.md`, the same file
-//! CI hands to `gh release create --notes-file`, so what this window shows and
-//! what the GitHub release page shows cannot disagree. Nothing here fetches:
-//! the window is a fact about the build, not about what GitHub has published,
-//! so it works offline, behind a firewall, and on a Microsoft Store copy.
-//!
-//! Raised at startup by [`super::super::init`] once per version, independent of
-//! the update check - turning "check for updates at start" off does not silence
-//! it. The manual Help -> Check for Updates path has its own dialog.
-//!
-//! The notes are Markdown and render through the same `render_pulldown` the
-//! Markdown view and the in-app documentation use.
+//! Offline release notes for the running DBMaster build.
 
 use eframe::egui;
 
@@ -19,10 +6,12 @@ use crate::view_modes::markdown::render_pulldown;
 
 use super::super::state::OctaApp;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// The release notes, baked in at compile time.
-const NOTES: &str = include_str!("../../../release_notes.md");
+fn notes_for(language: &str) -> &'static str {
+    match language {
+        "de" => include_str!("../../../release_notes.de.md"),
+        _ => include_str!("../../../release_notes.md"),
+    }
+}
 
 /// Whether the window should open on this launch.
 ///
@@ -35,7 +24,25 @@ pub(crate) fn should_show(show_setting: bool, last_seen: &str, version: &str) ->
 }
 
 pub(crate) fn render_release_notes_dialog(app: &mut OctaApp, ctx: &egui::Context) {
-    if !app.pending_release_notes {
+    // Opening the user's document takes priority over automatic release notes.
+    // Leave the notes pending, without marking them seen, until the workers
+    // and dialogs that can finish that open have settled.
+    if !app.pending_release_notes
+        || !app.pending_open_queue.is_empty()
+        || app.pending_open_file
+        || app.pending_load.is_some()
+        || app.large_open_job.is_some()
+        || app.large_convert_job.is_some()
+        || app.pending_large_file_notice.is_some()
+        || app.pending_table_picker.is_some()
+        || app.pending_sheet_picker.is_some()
+        || app.pending_file_repair.is_some()
+        || app.pending_raw_perf_prompt.is_some()
+        || app.passphrase_prompt.is_some()
+        || !app.pending_date_pickers.is_empty()
+        || !app.pending_number_pickers.is_empty()
+        || app.pending_readonly_notice.is_some()
+    {
         return;
     }
     let mut close = false;
@@ -45,26 +52,34 @@ pub(crate) fn render_release_notes_dialog(app: &mut OctaApp, ctx: &egui::Context
     // once per frame, so a plain `let mut hide = false` un-ticked the box on
     // the very next frame. Ticking it writes straight away, which also means
     // closing the window with the `x` cannot lose the answer.
-    let mut hide = app.settings.last_release_notes_version == VERSION;
+    let revision = crate::product::notes_revision();
+    let mut hide = app.settings.last_release_notes_version == revision;
+    let notes = notes_for(&octa::i18n::current_language());
 
     // Centred on first show via `default_pos`, NOT `anchor`: an anchored egui
     // window is pinned to that spot and ignores title-bar drags, so the notes
     // could be resized but never moved out of the way. `default_pos` only
     // places it the first time; egui remembers where the user drags it after.
-    let size = egui::vec2(600.0, 460.0);
+    let viewport = ctx.viewport_rect();
+    let size = egui::vec2(
+        (viewport.width() - 24.0).clamp(260.0, 580.0),
+        (viewport.height() - 24.0).clamp(200.0, 425.0),
+    );
     let default_pos = ctx.viewport_rect().center() - size * 0.5;
 
-    let title = octa::i18n::t("release.whats_new")
-        .replace("Octa", "DBviewy")
-        .replace("{version}", VERSION);
+    let title =
+        octa::i18n::t("release.whats_new").replace("{version}", &crate::product::version_label());
 
+    let mut open = true;
     egui::Window::new(title)
+        .id(egui::Id::new("dbmaster_release_notes"))
+        .open(&mut open)
         .collapsible(false)
         .resizable(true)
         .default_width(size.x)
         .default_height(size.y)
-        .min_width(380.0)
-        .min_height(240.0)
+        .min_width(260.0)
+        .min_height(200.0)
         .default_pos(default_pos)
         .show(ctx, |ui| {
             // Footer first: the notes get whatever height is left, so a long
@@ -72,24 +87,26 @@ pub(crate) fn render_release_notes_dialog(app: &mut OctaApp, ctx: &egui::Context
             egui::Panel::bottom("release_notes_footer")
                 .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 6)))
                 .show(ui, |ui| {
-                    octa::ui::control_row::control_line(ui, |ui| {
+                    octa::ui::control_row::control_row(ui, |ui| {
                         if ui
                             .checkbox(&mut hide, octa::i18n::t("release.dont_show"))
                             .on_hover_text(octa::i18n::t("release.dont_show_hint"))
                             .changed()
                         {
                             app.settings.last_release_notes_version = if hide {
-                                VERSION.to_string()
+                                revision.to_string()
                             } else {
                                 String::new()
                             };
                             app.settings.save();
                         }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(octa::i18n::t("common.close")).clicked() {
-                                close = true;
-                            }
-                        });
+                        if ui
+                            .button(octa::i18n::t("common.close"))
+                            .on_hover_text(octa::i18n::t("tabmem.close_hint"))
+                            .clicked()
+                        {
+                            close = true;
+                        }
                     });
                 });
 
@@ -98,16 +115,12 @@ pub(crate) fn render_release_notes_dialog(app: &mut OctaApp, ctx: &egui::Context
                     .id_salt("release_notes_body")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        if NOTES.trim().is_empty() {
-                            ui.weak(octa::i18n::t("release.no_notes"));
-                        } else {
-                            render_pulldown(ui, NOTES, None);
-                        }
+                        render_pulldown(ui, notes, None);
                     });
             });
         });
 
-    if close {
+    if close || !open {
         // The tick already recorded itself. Closing without it means "not
         // now", so the window comes back next start.
         app.pending_release_notes = false;

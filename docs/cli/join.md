@@ -6,7 +6,7 @@ matched result to stdout.
 ```
 octa --join FILE --join-file FILE2 [--join-file FILE3 ...] \
      --join-on COL[,COL,...] [--join-type left|inner|right|full|semi|anti|asof] \
-     [-f tsv|json|csv]
+     [--join-dry-run] [-f tsv|json|csv]
 ```
 
 The positional `FILE` plus every `--join-file` value form the input list
@@ -31,6 +31,32 @@ text, so `1` matches `"1"` and text that is no number simply finds no partner.
   earlier partner are kept with empty columns.
 
 Joins run through DuckDB, so they are fast on large files.
+
+## Preview a join
+
+```sh
+octa --join orders.csv --join-file prices.csv --join-file stock.csv \
+     --join-on SKU,Market --join-dry-run
+```
+
+The preview always prints JSON, regardless of `-f`. It uses all supplied
+inputs in their original order and does not produce joined rows. The inputs
+must be complete; use `--rows all` for capped file reads. All join types
+except `asof` are supported.
+
+- `inputs` gives the row count, the number of rows with at least one null
+  key part, and the number of distinct non-null keys present more than once.
+- `steps` reports the accumulated left and next right row counts, unmatched
+  rows from each side and the result count. `right_input` is the one-based
+  index of the new input. Unmatched rows are counted before choosing which
+  ones the join type keeps.
+- `result_rows` is the full count before any output row limit. Counts are
+  decimal strings to preserve precision in JSON. If exact counting exceeds
+  the engine's signed 128-bit limit, the preview fails instead of rounding.
+
+Like [the MCP preview](../mcp/tools/join_tables.md#dry-run), this uses the same
+key conversions as the ordinary join. To produce the result, remove
+`--join-dry-run`.
 
 ## Examples
 

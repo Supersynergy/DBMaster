@@ -436,6 +436,7 @@ pub fn bar(
                 .enumerate()
                 .filter_map(|(ci, r)| r.get(1 + yi).and_then(cell_f64).map(|v| [ci as f64, v]))
                 .collect(),
+            gaps: Vec::new(),
         })
         .collect();
     let y_label = if ys.len() == 1 {

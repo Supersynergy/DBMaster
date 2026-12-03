@@ -279,16 +279,39 @@ pub(crate) struct UnitsState {
     pub(crate) size: DialogSize,
 }
 
-/// Referential integrity: a parent key and the child column pointing at it.
-///
-/// Same two-row shape as the distribution comparison, and for the same reason:
-/// the two sides may be one tab or two.
+/// A selected column is tied to a tab identity, not to the current tab order.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct ReferentialPick {
+    pub(crate) tab: Option<crate::app::tabs::TabId>,
+    pub(crate) column: Option<(String, String)>,
+}
+
+/// One relationship, or an explicit before/after pair of relationships.
 pub(crate) struct ReferentialState {
-    pub(crate) parent_tab: usize,
-    pub(crate) parent_col: Option<usize>,
-    pub(crate) child_tab: usize,
-    pub(crate) child_col: Option<usize>,
+    pub(crate) picks: [ReferentialPick; 4],
+    pub(crate) compare: bool,
+    pub(crate) error: Option<String>,
     pub(crate) size: DialogSize,
+}
+
+impl ReferentialState {
+    pub(crate) fn new(tab: crate::app::tabs::TabId) -> Self {
+        let first = ReferentialPick {
+            tab: Some(tab),
+            column: None,
+        };
+        Self {
+            picks: [
+                first.clone(),
+                first,
+                ReferentialPick::default(),
+                ReferentialPick::default(),
+            ],
+            compare: false,
+            error: None,
+            size: DialogSize::default(),
+        }
+    }
 }
 
 /// Distribution comparison: two columns, each from any open tab.

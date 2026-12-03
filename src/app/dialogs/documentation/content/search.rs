@@ -17,7 +17,91 @@ visible loaded table. Zero, false and spaces are not blank. The status
 line shows the count; no matches or an oversized result leave the old
 selection in place. You can also find the action with Ctrl+K.
 
-## DBviewy instant search
+## Search files without opening tabs
+
+Open **Lead lookup** from the start screen or with Ctrl+K. Opening the panel
+does not run a search. In **Sources and scope**, choose **Add files...** and select
+CSV, TSV/TAB, DuckDB, SQLite, XLSX/XLSM, Parquet, JSONL or NDJSON files. DBMaster searches them with your
+other enabled sources. DuckDB and SQLite tables and Excel sheets stay separate in
+the results. Supported matches can show the checked original record without
+creating a table tab on macOS and Linux. Previewing a source does not authorise contact
+actions. Right-click a source to remove it from this session's search list;
+this never deletes the file. If you also open it as a tab, the tab takes
+precedence so its edits are not silently mixed with the version on disk.
+
+To locate a local file from a completed lead lookup or batch, select it
+under **Result source** and choose **Show in file manager**. This does not
+open the file in DBMaster or change the search.
+
+## Use the field catalogue to narrow a lead search
+
+In **Map identity fields**, select a source and load its tables and columns.
+This also works for unopened files such as CSV and TSV. Pick a table and,
+if needed, an identity column. **Use as search scope** sets the source,
+table and field for the next search without starting it or saving a
+mapping. Detach a pinned model or template before changing its source
+scope. If the file or a selected link changes, reload the columns.
+
+## Search several catalogue ranges together
+
+Choose **Add search range** in the field catalogue for each source and table
+to include. Add a field to limit which column can supply the main hit.
+Ranges use the exact catalogue names, including case and surrounding spaces.
+Ranges are combined with OR; the text scope filters and same-row rules still
+apply as additional restrictions. An active but empty range list does not
+search all files. Remove a stale range or reload its source and add it again.
+Turn off the list to return to manual source selection. A session range list
+is not part of a saved search template or model.
+
+## Find leads by email domain
+
+Select **Email domain** in the single lead search, then enter a domain
+such as `example.com`. This checks the domain in email columns across the
+selected sources. It does not include subdomains or longer lookalikes.
+Same-row filters such as city still limit the results. A domain result is
+not proof that two leads are the same person, and never enables a contact
+action. This mode is not saved in search templates or portable models.
+
+## Search JSON Lines lead exports
+
+Add **JSONL** or **NDJSON** through **Add files** to search it without opening
+a table. The catalogue inspects every object, including fields that first appear
+late in the file. The search recognises nested object fields, literal text and
+integer IDs. Arrays and decimal or exponent numbers are not name or ID
+evidence. A malformed record is not silently skipped. Use **Original row** to
+check the matching object in a read-only view. JSONL proofs are not used to
+launch a contact action or save an identity decision.
+
+## CSV files with a separator declaration
+
+An unquoted first line such as `sep=;` declares the delimiter for a
+spreadsheet CSV file. DBMaster skips that line, even with a UTF-8 BOM, and
+keeps the original source positions when reopening a lead record.
+
+## Filter results by source
+
+Use **Result source** to show returned evidence from one file or table without
+running a new search. Conflicts still reflect all the returned evidence.
+The single-search review table takes the shown results. In batch search,
+select an input first. The filter only changes that input's evidence list;
+its status and export still use all evidence.
+
+## Recent files on the start screen
+
+Type a filename or folder into **Filter recent files**. Press Escape in the
+field to clear it without losing focus. Select a filename to reopen it or
+right-click to copy its path. **Show in file manager** takes you to the file
+outside DBMaster; **Browse folder** uses the DBMaster sidebar instead.
+In that sidebar, **Open folder in file manager** opens the current directory
+in Finder, your Linux file manager or Windows Explorer. For a subfolder,
+right-click it and choose the same action. Neither action imports files.
+The filter ignores accents. Filename matches come first, then matches in
+the full path, then typo suggestions. A word of at least
+four letters or characters (including a letter) can match with one typo
+in the filename or one of its three nearest folders. Removing missing entries cleans
+the history, not the disk.
+
+## DBMaster instant search
 
 The search field stays centred above the table, outside the scrolling menus.
 Type to search immediately. Ctrl+F focuses it; Escape or x clears it and keeps
@@ -31,6 +115,203 @@ the dropdown next to the box):
 - **Plain**: case-insensitive substring.
 - **Wildcard**: `*` matches any sequence, `?` matches one character.
 - **Regex**: full regular expression syntax.
+
+## Search a mixed lead list
+
+Choose **Mixed list** under **Lead batch search**. Paste up to 32 entries,
+one per line: IDs, email addresses, company names or person names. There
+are no prefixes to learn. Exact evidence appears first per input; name
+suggestions follow separately. Email addresses and machine-like IDs are
+not treated as names. Use the exact mode if you need to verify a recipient
+for a contact action.
+
+## Narrow every batch input to the same row criteria
+
+Open **Detailed search** or the **Rule builder** above the batch. Criteria
+apply to all input lines. Each qualifying row must satisfy its own company,
+person and city fields; DBMaster never borrows a condition from a different
+row or source. Rules and details are checked before ranking. Missing fields
+leave coverage incomplete. Use an unfiltered exact search to verify a
+recipient for a contact action.
+
+## See why a filtered batch row matched
+
+Select a hit to see its source and the parts of the AND/OR rule satisfied
+by that row. Even two rows with the same spelling can satisfy different
+branches. Full review exports include the fulfilled rules; redacted
+exports replace their terms with numbered conditions.
+
+## Company aliases in a lead batch
+
+Open **Company aliases** to link a current name to former names or other
+spellings. The company batch uses the same local list as single search.
+An exact normalised company name ranks ahead of an alias; an alias ranks
+ahead of a spelling suggestion. A name shared by two alias groups is not
+expanded. Person names, IDs and email addresses do not use this list.
+After changing aliases, start the batch again before opening or exporting
+matches.
+
+## Preliminary batch matches
+
+During a long lead batch, completed tables or sources can show up to twelve
+matched input lines. Other tables may change the ranking. The preview
+does not mark any input missing and cannot open an original row, start a
+contact action, save a decision or export. Wait for the final results.
+
+## Keep exact email evidence ahead of matching IDs
+
+An email-shaped input in an exact lead batch can also match a literal ID.
+The email field takes precedence in the preview and review report.
+Two matching fields from the same verified row count once. When another
+row matches, the batch keeps separate evidence and does not permit a
+contact action based on the preferred email.
+
+## Open a verified email recipient
+
+For a complete, exact email search, use **Check email recipient** at
+the one verified result. In batch search, select the exact email input
+before using the action. DBMaster checks the original field again and
+shows the recipient and source. Only **Open mail app** hands the address
+to the system mail app. DBMaster does not send anything.
+
+Similar names, ambiguous hits, changed sources, and incomplete evidence
+do not enable an action. This applies to supported DuckDB, SQLite, Parquet,
+CSV/TSV and XLSX/XLSM originals, or unchanged local loaded sources with
+proof of the original email field. For a native Excel hit, the address must
+be verified literal text, not a saved result or a cell filled by a formula
+range. The action does not infer a recipient from a company, a person's
+name or an ID.
+
+## Keep a reviewed lead decision
+
+Compare two verified matches from a complete search of DuckDB, SQLite,
+Parquet, Excel or fully checked CSV and TSV files. The sources can use
+different formats. A loaded page, unsaved edits or incomplete evidence
+do not enable saving. Choose A, choose B or reject both, then use
+**Save decision**. This stores
+the choice on this device for the same search and records. It does not write
+to either database. Changed sources, including changes to SQLite's WAL,
+do not reuse the choice. **Manage saved lead decisions** can remove it,
+even if the source has changed.
+
+## Exact emails and identifiers
+
+Lead Search compares IDs literally, including leading and trailing spaces.
+Email comparisons keep accents and
+ignore case and surrounding spaces. A source database collation cannot
+broaden either comparison.
+
+## Search one name from a batch
+
+When a company or person batch has finished, select a name and choose
+**More name suggestions**. DBMaster runs a fresh single search for that name
+and type in the same selected sources. It can show more alternatives than the
+batch preview. Use **Lead batch search** to return to the same list and entry.
+Exacts-only batches and results from a previous input do not open a new search.
+
+In name batches, suggestions from DuckDB, SQLite and supported CSV, TSV,
+Excel and Parquet scans can show the company and city from the verified
+original row. Hover over a value to see its source field. Empty or
+unverified values and Excel formula results are not shown as context.
+
+## Find a person inside a DuckDB structure
+
+Choose **People** and enter a name. Single Lead Search can use the text
+members `raw_data.ceo_name` and `legal_info.gf` in supported DuckDB STRUCT
+columns. Add **Company** or **City** conditions to narrow the results on
+the same source row. AND/OR groups using those two fields work as well.
+Conditions on a second person field do not search these nested members.
+
+The result names the member. **Original row** first checks that member,
+then highlights its containing column in the original row. The **People**
+batch searches these fields too, without the single search's conditions.
+Two matches on the same row do not make a batch entry ambiguous. **All**,
+company batches and exact email/ID batches do not search these fields.
+
+## Show separate rows for the same spelling
+
+In single Lead Search, **Match quality** shows identical matched company or
+person spellings together. Expand a heading to see the individual rows,
+their sources and match reasons. Exact emails and IDs remain separate and
+come first. Records are not merged. To see all retained rows in a flat list,
+choose **Source** or **Company** as the sort order. The review filter also
+keeps individual rows visible. Grouping does not extend the search result limit. When repeated names fill
+the fuzzy limit of a DuckDB column, single Lead Search can select other
+spellings with verified source rows before filling the remaining places.
+The same selection applies within blocks read from supported CSV, TSV,
+Excel, Parquet or SQLite sources and loaded tables. Exact hits, searches
+with a rule tree and batch searches are unchanged.
+
+## Check which tables were searched
+
+Open **Search coverage** in Lead Search or Lead Batch Search. It shows
+one status per table and phase from the last submitted search. A checked
+table can return zero hits. A skipped table has no field or rule that
+applies to that phase. **Partially checked** means only loaded rows or
+available fields could be checked, or a supported check hit a size limit.
+
+If you cancel, the view keeps completed phases, marks the active scan as
+interrupted, and lists remaining known tables as not reached. A source
+that never opened is listed by filename, without guessed table names.
+A failed or changed source is not proof that there was no match.
+
+In single Lead Search, matches shown during a run are preliminary. More
+tables can change the ranking, including tables in the same file. A stopped
+run leaves incomplete results.
+Use **Source tab** to return to an open source. **Original row** is available
+after the current run delivers and verifies its results.
+
+## Verify an original Excel lead row
+
+On macOS and Linux, **Original row** opens a supported exact or similar
+XLSX/XLSM match in single or batch search. The matching sheet does not
+have to be open. DBMaster checks the same workbook, the sheet and the
+source cell, then reads that sheet up to the physical row.
+
+The read-only preview puts the matched field first and preserves text
+IDs with leading zeros. For a formula cell, it shows the result saved
+in the workbook. DBMaster does not recalculate formulas, run macros or
+open hyperlinks. A replaced workbook or an unsaved edit in an open
+sheet prevents reopening the old result.
+
+## Verify an original CSV or TSV lead row
+
+On macOS and Linux, use **Original row** for a supported exact or
+similar CSV or TSV hit from a complete file search. The matching record
+can be outside the loaded page. DBMaster checks the file version,
+delimiter, header and original cell, then reads the record at the byte
+position found by the CSV parser. It does not navigate by a line number
+or scan the whole file again.
+
+The preview is read-only. It preserves leading zeros, spaces and quoted
+multiline fields. The matched field appears first; other fields may be
+omitted if the preview limit is reached. A closed source, edited tab
+or replaced file cannot open the old result.
+
+## Verify an original Parquet lead row
+
+On macOS and Linux, use **Original row** for a supported exact or
+similar Parquet lead hit in single or batch search. DBMaster checks the
+file version, physical row group and typed source cell, then reads that
+group for the preview. It does not need to rescan the earlier groups or
+load the whole file into the table.
+
+The read-only preview puts the matching field first. Large unsigned IDs
+keep their exact decimal digits. The preview reports how many fields
+were not displayed because their types or size exceeded its limits.
+A replaced or closed source cannot open the old result.
+
+## Verify an original SQLite lead row
+
+On macOS and Linux, select **Original row** in single or batch Lead Search
+to inspect a verified on-disk SQLite record. It can come from another table
+or from outside the loaded rows. The preview is read-only and highlights the
+matched column. A physical row key and the matched cell are checked again;
+a row number shown in a search result is not used as a key.
+
+If the source changed, close the preview and run the search again. A closed
+source or a row without a supported, bounded key cannot be opened this way.
+The preview shortens long values and reports binary values by size.
 
 ## Case, whole word, and scope
 
@@ -49,7 +330,7 @@ These apply to the table filter and to the in-place highlight.
 
 ## Which rows the search covered
 
-Octa does not always hold a whole file: a big one stops at the
+DBMaster does not always hold a whole file: a big one stops at the
 initial-load row cap, and a live database tab holds one page. A search
 over those rows is a search over a window, not over the file, so the
 search bar says so in plain numbers ("Only 2,000,000 of 20,000,000 rows
@@ -81,7 +362,7 @@ history, a **Recent** dropdown appears beside the search box; pick an
 entry to re-run it. How many queries are kept is set by **Search history
 size** under **Settings -> Search & text views** (default 5; set it to 0 to
 turn the history off). The list is stored in `search_history.json` in
-Octa's config directory.
+DBMaster's config directory.
 
 ## Filter or highlight
 
@@ -137,10 +418,16 @@ The search bar has an **Ask** toggle. With it on, what you type is not
 matched against the table: it is sent to a configured assistant, which
 turns it into filters.
 
-Turning Ask on retargets the search box: it empties, takes focus, and its
-placeholder changes to "Ask a question, then press Enter". While Ask is
-on, typing does not filter as you go, so a half-written question never
-empties the table; nothing happens until you press Enter.
+Turning Ask on retargets the search box: the search and its filter go,
+the box takes focus, and its placeholder changes to "Ask a question, then
+press Enter". While Ask is on, typing does not filter as you go, so a
+half-written question never empties the table; nothing happens until you
+press Enter.
+
+The question stays after the answer, when you pick another assistant, and
+when you switch Ask off and on again. The **x** beside it clears it, and
+**Questions** lists what you asked before: picking one puts it back into
+the box and sends nothing.
 
 Type something like "revenue over 1000 in Germany" and press Enter. The
 categorical part lands in the ordinary column filters, and comparisons
@@ -158,9 +445,15 @@ so a wrong interpretation can be corrected by hand rather than being a
 mystery.
 
 It is one request with no tools and no follow-up, so typing in the search
-box can never turn into an autonomous session. If the reply cannot be
-understood, or names a column that does not exist, nothing is applied and
-the status bar says why.
+box can never turn into an autonomous session. A line above the table
+shows who is asked and for how long, with **Cancel**. A reply that cannot
+be understood, or names a column that does not exist, goes back to the
+assistant once. If that fails too, nothing is applied and the line says
+why, until you ask again.
+
+The assistant gets the column names, their types, the row count and
+today's date. No values, unless **Ask sends example values** is on under
+**Settings > Chat / Assistant > Global options** (off by default).
 
 Only filters and an optional sort come back. Adding columns or changing
 data is the chat panel's job, not this one.
@@ -214,7 +507,7 @@ open get loaded into a fresh tab first.
 ## Skipped files
 
 When a reader fails on an individual file (binary blob, malformed
-text, encoding mismatch, ...) Octa moves on to the next file and
+text, encoding mismatch, ...) DBMaster moves on to the next file and
 collects the failing one in a **N file(s) skipped -- click to
 expand** chip above the result list. The expanded view shows each
 file's name plus the reason (size cap or parser error); the full
@@ -335,6 +628,16 @@ Filter values...** opens the smaller popup version of the same filter.
 - **Clear filter on this column** removes the column's filter entirely.
 - **Cancel** discards the in-progress draft.
 
+## Colour overview
+
+Open **Colour overview** in this window to count each manual or conditional
+colour in one column. Only visible rows count; rows without a colour have
+their own count. Search highlights and validation warnings are not colours
+in this list. Select a colour to filter to it, or use **Clear** to remove
+only this column's colour filter without touching the other filters.
+**Back to filters** preserves unsaved value or shape choices. Load the full
+table first if the source is a preview or a database page.
+
 ## Behaviour
 
 - Column filters AND with each other: a row must satisfy every active
@@ -442,7 +745,7 @@ of a command's name and press **Enter** to run it, or click anywhere on its row.
 **Up** and **Down** move, **Enter** runs and **Escape** closes, while the search
 field has focus. The window is a dialog like any other: drag it, resize it, and
 use the buttons in its title bar to minimise, maximise or close it. A click
-elsewhere leaves it open and hands the keys back to the rest of Octa; Ctrl+K
+elsewhere leaves it open and hands the keys back to the rest of DBMaster; Ctrl+K
 brings it back.
 
 A picked command runs where you were before you pressed Ctrl+K, and a text field

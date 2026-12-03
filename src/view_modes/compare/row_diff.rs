@@ -18,106 +18,55 @@ use eframe::egui;
 use egui::{RichText, ScrollArea};
 
 use octa::data::{CellValue, DataTable};
-use octa::i18n::t;
 
 use super::hash::{hash_row, short_hex};
 use crate::app::state::TabState;
 use crate::ui;
 use ui::theme::ThemeMode;
 
-/// Limits for the preview, not for matching or its totals.
+/// Maximum rows displayed per bucket before showing the "N more not shown"
+/// summary. 200 keeps long bucket lists scannable; users can re-narrow the
+/// column pick to surface relevant rows.
 const BUCKET_DISPLAY_CAP: usize = 200;
-const ROWS_PER_BUCKET: usize = 50;
 
-type Digest = [u8; 32];
-type Buckets = HashMap<Digest, Vec<usize>>;
-type SideGroup<'a> = (&'a Digest, &'a [usize]);
-type SharedGroup<'a> = (&'a Digest, &'a [usize], &'a [usize]);
-
-#[derive(Default)]
-struct Groups<'a> {
-    left_only: Vec<SideGroup<'a>>,
-    right_only: Vec<SideGroup<'a>>,
-    shared: Vec<SharedGroup<'a>>,
-}
-
-fn separate_groups<'a>(left: &'a Buckets, right: &'a Buckets) -> Groups<'a> {
-    let mut groups = Groups::default();
-    for (hash, rows) in left {
-        if let Some(matches) = right.get(hash) {
-            groups.shared.push((hash, rows, matches));
-        } else {
-            groups.left_only.push((hash, rows));
-        }
-    }
-    for (hash, rows) in right {
-        if !left.contains_key(hash) {
-            groups.right_only.push((hash, rows));
-        }
-    }
-    // Byte order is hex order. Comparing the digest directly removes hex
-    // allocation during sorting and breaks ties in the printed prefix.
-    groups.left_only.sort_unstable_by(|a, b| a.0.cmp(b.0));
-    groups.right_only.sort_unstable_by(|a, b| a.0.cmp(b.0));
-    groups.shared.sort_unstable_by(|a, b| a.0.cmp(b.0));
-    groups
-}
-
-/// Write one quoted TSV section, with exactly the scope of its preview.
+/// Build a TSV string for one side of a bucket list (single-side: left-only or
+/// right-only). Rows are capped at BUCKET_DISPLAY_CAP buckets x 50 per bucket,
+/// matching what is shown in the UI.
 fn bucket_to_tsv(
     table: &DataTable,
-    buckets: &[SideGroup<'_>],
+    buckets: &[(&[u8; 32], &Vec<usize>)],
     cols: &[usize],
-) -> anyhow::Result<String> {
-    let displayed = effective_columns(table, cols);
-    let row_word = t("views.row");
-    let mut w = csv::WriterBuilder::new()
-        .delimiter(b'\t')
-        .from_writer(Vec::new());
-    w.write_record(
-        std::iter::once(row_word.as_str())
-            .chain(displayed.iter().map(|&c| table.columns[c].name.as_str())),
-    )?;
+) -> String {
+    let display_cols = effective_columns(table, cols);
+    let mut lines: Vec<String> = Vec::new();
+    // Header
+    let row_word = octa::i18n::t("views.row");
+    let header: Vec<&str> = std::iter::once(row_word.as_str())
+        .chain(display_cols.iter().map(|&c| {
+            table
+                .columns
+                .get(c)
+                .map(|ci| ci.name.as_str())
+                .unwrap_or("?")
+        }))
+        .collect();
+    lines.push(header.join("\t"));
     for (_, rows) in buckets.iter().take(BUCKET_DISPLAY_CAP) {
-        for &r in rows.iter().take(ROWS_PER_BUCKET) {
-            w.write_field((r + 1 + table.row_offset).to_string())?;
-            for &c in &displayed {
-                match table.get(r, c) {
-                    Some(CellValue::String(text)) => w.write_field(text.as_bytes())?,
-                    Some(CellValue::Null) | None => w.write_field(b"")?,
-                    Some(value) => w.write_field(value.to_string())?,
-                }
+        for &row_idx in rows.iter().take(50) {
+            let mut cells = vec![format!("{}", row_idx + 1 + table.row_offset)];
+            for &c in &display_cols {
+                cells.push(match table.get(row_idx, c) {
+                    Some(CellValue::Null) => "-".to_string(),
+                    Some(v) => {
+                        octa::data::copy_formats::tsv_field(&v.to_string(), false).into_owned()
+                    }
+                    None => String::new(),
+                });
             }
-            w.write_record(std::iter::empty::<&str>())?;
+            lines.push(cells.join("\t"));
         }
     }
-    Ok(String::from_utf8(w.into_inner()?)?)
-}
-
-fn clean_picks(table: &DataTable, selected: &mut Vec<usize>) {
-    selected.retain(|&c| c < table.col_count());
-}
-
-/// The implicit scope for an untouched side is all its columns, not zero.
-fn hash_width(table: &DataTable, explicit: &[usize]) -> usize {
-    if explicit.is_empty() {
-        table.col_count()
-    } else {
-        explicit.len()
-    }
-}
-
-fn comparison_widths(
-    left: &DataTable,
-    right: &DataTable,
-    a: &[usize],
-    b: &[usize],
-) -> (usize, usize) {
-    (hash_width(left, a), hash_width(right, b))
-}
-
-fn column_caption(name: &str, position: Option<usize>) -> String {
-    position.map_or_else(|| name.to_owned(), |number| format!("{number}  {name}"))
+    lines.join("\n")
 }
 
 pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode) {
@@ -129,23 +78,20 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode) {
     let left = &tab.table;
     let right: &DataTable = right_box.as_ref();
 
-    clean_picks(left, &mut tab.compare_columns_left);
-    clean_picks(right, &mut tab.compare_columns_right);
-
-    ui.collapsing(t("views.rowdiff_columns"), |ui| {
-        ui.columns_const(|[a, b]| {
+    // Column-pick panel.
+    ui.collapsing(octa::i18n::t("views.rowdiff_columns"), |ui| {
+        ui.horizontal_top(|ui| {
             draw_column_picker(
-                a,
-                "hash_left",
-                &t("views.left"),
+                ui,
+                &octa::i18n::t("views.left"),
                 left,
                 &mut tab.compare_columns_left,
                 &colors,
             );
+            ui.add_space(16.0);
             draw_column_picker(
-                b,
-                "hash_right",
-                &t("views.right"),
+                ui,
+                &octa::i18n::t("views.right"),
                 right,
                 &mut tab.compare_columns_right,
                 &colors,
@@ -153,52 +99,74 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode) {
         });
         ui.add_space(4.0);
         ui.label(
-            RichText::new(t("views.rowdiff_empty_note"))
+            RichText::new(octa::i18n::t("views.rowdiff_empty_note"))
                 .color(colors.text_muted)
                 .size(11.0),
         );
     });
     ui.separator();
 
-    let (width_a, width_b) = comparison_widths(
-        left,
-        right,
-        &tab.compare_columns_left,
-        &tab.compare_columns_right,
-    );
-    if width_a == 0 && width_b == 0 {
-        ui.label(t("views.no_columns"));
-        return;
-    }
-    if width_a != width_b {
-        let warning = t("views.rowdiff_pair_count")
-            .replace("{left}", &width_a.to_string())
-            .replace("{right}", &width_b.to_string());
-        ui.label(RichText::new(warning).color(colors.warning));
-        return;
-    }
-
+    // Build hash -> row-index buckets per side. Storing indices (not just
+    // counts) lets the result panes show the underlying row content.
     let left_hashes = collect_hash_rows(left, &tab.compare_columns_left);
     let right_hashes = collect_hash_rows(right, &tab.compare_columns_right);
-    let groups = separate_groups(&left_hashes, &right_hashes);
+
+    let mut left_only: Vec<(&[u8; 32], &Vec<usize>)> = Vec::new();
+    let mut right_only: Vec<(&[u8; 32], &Vec<usize>)> = Vec::new();
+    let mut both: Vec<(&[u8; 32], &Vec<usize>, &Vec<usize>)> = Vec::new();
+
+    for (h, lrows) in &left_hashes {
+        match right_hashes.get(h) {
+            Some(rrows) => both.push((h, lrows, rrows)),
+            None => left_only.push((h, lrows)),
+        }
+    }
+    for (h, rrows) in &right_hashes {
+        if !left_hashes.contains_key(h) {
+            right_only.push((h, rrows));
+        }
+    }
+    left_only.sort_by_key(|a| short_hex(a.0));
+    right_only.sort_by_key(|a| short_hex(a.0));
+    both.sort_by_key(|a| short_hex(a.0));
 
     // Summary line - totals upfront so the user knows the scale before
     // scrolling.
-    octa::ui::control_row::control_row(ui, |ui| {
+    ui.horizontal(|ui| {
         ui.label(
             RichText::new(
                 octa::i18n::t("views.rowdiff_summary")
                     .replace("{left}", &left.row_count().to_string())
                     .replace("{right}", &right.row_count().to_string())
-                    .replace("{shared}", &groups.shared.len().to_string())
-                    .replace("{left_only}", &groups.left_only.len().to_string())
-                    .replace("{right_only}", &groups.right_only.len().to_string()),
+                    .replace("{shared}", &both.len().to_string())
+                    .replace("{left_only}", &left_only.len().to_string())
+                    .replace("{right_only}", &right_only.len().to_string()),
             )
             .color(colors.text_secondary)
             .size(12.0),
         );
     });
     ui.add_space(6.0);
+
+    // Build copy payload upfront (header + all visible rows from both sides).
+    let copy_text = {
+        let mut sections: Vec<String> = Vec::new();
+        if !left_only.is_empty() {
+            sections.push(format!(
+                "# {}\n{}",
+                octa::i18n::t("views.left_only"),
+                bucket_to_tsv(left, &left_only, &tab.compare_columns_left)
+            ));
+        }
+        if !right_only.is_empty() {
+            sections.push(format!(
+                "# {}\n{}",
+                octa::i18n::t("views.right_only"),
+                bucket_to_tsv(right, &right_only, &tab.compare_columns_right)
+            ));
+        }
+        sections.join("\n\n")
+    };
 
     let scroll = ScrollArea::vertical()
         .id_salt("compare_row_diff_scroll")
@@ -209,7 +177,7 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode) {
                 &octa::i18n::t("views.left_only"),
                 colors.warning,
                 left,
-                &groups.left_only,
+                &left_only,
                 &tab.compare_columns_left,
                 &colors,
             );
@@ -219,7 +187,7 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode) {
                 &octa::i18n::t("views.right_only"),
                 colors.accent,
                 right,
-                &groups.right_only,
+                &right_only,
                 &tab.compare_columns_right,
                 &colors,
             );
@@ -228,7 +196,7 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode) {
                 ui,
                 left,
                 right,
-                &groups.shared,
+                &both,
                 &tab.compare_columns_left,
                 &tab.compare_columns_right,
                 &colors,
@@ -240,64 +208,20 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode) {
         ui.make_persistent_id("compare_row_diff_menu"),
         egui::Sense::click(),
     );
-    let has_preview = !groups.left_only.is_empty() || !groups.right_only.is_empty();
-    let mut copy = has_preview
-        && (area_resp.hovered() || area_resp.has_focus())
-        && octa::ui::text_selection::copy_pressed(ui.ctx());
-    if area_resp.clicked() {
-        area_resp.request_focus();
-    }
     area_resp.context_menu(|ui| {
-        let action = egui::Button::new(t("views.rowdiff_copy_preview"));
-        if ui
-            .add_enabled(has_preview, action)
-            .on_disabled_hover_text(t("views.none"))
-            .clicked()
-        {
-            copy = true;
+        if ui.button(octa::i18n::t("compare.copy_table")).clicked() {
+            ui.ctx().copy_text(copy_text.clone());
             ui.close();
         }
     });
-    if copy {
-        match copy_preview(
-            left,
-            right,
-            &groups,
-            &tab.compare_columns_left,
-            &tab.compare_columns_right,
-        ) {
-            Ok(text) => ui.ctx().copy_text(text),
-            Err(err) => tracing::error!("Could not copy hash comparison preview: {err:#}"),
-        }
+    if area_resp.hovered() && octa::ui::text_selection::copy_pressed(ui.ctx()) {
+        ui.ctx().copy_text(copy_text);
     }
-}
-
-fn copy_preview(
-    left: &DataTable,
-    right: &DataTable,
-    groups: &Groups<'_>,
-    left_cols: &[usize],
-    right_cols: &[usize],
-) -> anyhow::Result<String> {
-    let mut sections = Vec::with_capacity(2);
-    for (title, source, buckets, columns) in [
-        ("views.left_only", left, &groups.left_only, left_cols),
-        ("views.right_only", right, &groups.right_only, right_cols),
-    ] {
-        if !buckets.is_empty() {
-            sections.push(format!(
-                "# {}\n{}",
-                t(title),
-                bucket_to_tsv(source, buckets, columns)?
-            ));
-        }
-    }
-    Ok(sections.join("\n"))
 }
 
 /// One hash -> all row indices that produced it. Duplicates in one file
 /// collapse to the same hash and accumulate into the same Vec.
-fn collect_hash_rows(table: &DataTable, cols: &[usize]) -> Buckets {
+fn collect_hash_rows(table: &DataTable, cols: &[usize]) -> HashMap<[u8; 32], Vec<usize>> {
     let mut out: HashMap<[u8; 32], Vec<usize>> = HashMap::with_capacity(table.row_count());
     for row_idx in 0..table.row_count() {
         let h = hash_row(table, row_idx, cols);
@@ -308,56 +232,35 @@ fn collect_hash_rows(table: &DataTable, cols: &[usize]) -> Buckets {
 
 fn draw_column_picker(
     ui: &mut egui::Ui,
-    id: &'static str,
     label: &str,
     table: &DataTable,
     selected: &mut Vec<usize>,
     colors: &ui::theme::ThemeColors,
 ) {
-    ui.label(RichText::new(label).strong());
-    let count = table.col_count();
-    if count == 0 {
-        ui.label(RichText::new(t("views.no_columns")).color(colors.text_muted));
-        return;
-    }
-    let implicit = selected.is_empty();
-    let ranks = if implicit {
-        (1..=count).map(Some).collect::<Vec<_>>()
-    } else {
-        let mut ranks = vec![None; count];
-        for (rank, &index) in selected.iter().enumerate() {
-            ranks[index] = Some(rank + 1);
-        }
-        ranks
-    };
-    // Each side can scroll without moving its column numbers out of the
-    // other side's view. Long column names wrap or fit their lane.
-    ScrollArea::vertical()
-        .id_salt(id)
-        .max_height(210.0)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            for (index, column) in table.columns.iter().enumerate() {
-                let mut picked = !implicit && ranks[index].is_some();
-                ui.push_id(index, |ui| {
-                    let caption = column_caption(&column.name, ranks[index]);
-                    let option = ui
-                        .checkbox(&mut picked, caption)
-                        .on_hover_text(column.name.as_str());
-                    if option.clicked() {
-                        option.request_focus();
+    ui.vertical(|ui| {
+        ui.label(RichText::new(label).strong());
+        let total = table.col_count();
+        for (col_idx, column) in table.columns.iter().enumerate() {
+            let name = &column.name;
+            let mut picked = selected.contains(&col_idx);
+            if ui.checkbox(&mut picked, name).changed() {
+                if picked {
+                    if !selected.contains(&col_idx) {
+                        selected.push(col_idx);
                     }
-                    if option.changed() {
-                        if picked {
-                            selected.push(index);
-                        } else {
-                            selected.retain(|&c| c != index);
-                        }
-                    }
-                });
+                } else {
+                    selected.retain(|c| *c != col_idx);
+                }
             }
-        });
+        }
+        if total == 0 {
+            ui.label(
+                RichText::new(octa::i18n::t("views.no_columns"))
+                    .color(colors.text_muted)
+                    .size(11.0),
+            );
+        }
+    });
 }
 
 /// Render a Left-only / Right-only bucket. Shows actual row content so the
@@ -368,7 +271,7 @@ fn draw_single_side_bucket(
     title: &str,
     title_color: egui::Color32,
     table: &DataTable,
-    buckets: &[SideGroup<'_>],
+    buckets: &[(&[u8; 32], &Vec<usize>)],
     selected_cols: &[usize],
     colors: &ui::theme::ThemeColors,
 ) {
@@ -401,7 +304,7 @@ fn draw_single_side_bucket(
                 .font(egui::FontId::new(12.0, egui::FontFamily::Monospace))
                 .color(colors.text_primary),
         )
-        .id_salt(("bucket_single", title, digest))
+        .id_salt(format!("bucket_single_{title}_{}", short_hex(digest)))
         .default_open(false)
         .show(ui, |ui| {
             draw_rows_inline(ui, table, &display_cols, rows, colors);
@@ -429,7 +332,7 @@ fn draw_shared_bucket(
     ui: &mut egui::Ui,
     left: &DataTable,
     right: &DataTable,
-    buckets: &[SharedGroup<'_>],
+    buckets: &[(&[u8; 32], &Vec<usize>, &Vec<usize>)],
     left_cols: &[usize],
     right_cols: &[usize],
     colors: &ui::theme::ThemeColors,
@@ -469,7 +372,7 @@ fn draw_shared_bucket(
                 .font(egui::FontId::new(12.0, egui::FontFamily::Monospace))
                 .color(colors.text_primary),
         )
-        .id_salt(("bucket_shared", digest))
+        .id_salt(format!("bucket_shared_{}", short_hex(digest)))
         .default_open(false)
         .show(ui, |ui| {
             ui.horizontal_top(|ui| {
@@ -563,7 +466,7 @@ fn draw_rows_inline(
         ui.end_row();
         // Data rows, capped per-bucket so a million-row duplicate set
         // doesn't drown the UI thread.
-        for row_idx in rows.iter().take(ROWS_PER_BUCKET) {
+        for row_idx in rows.iter().take(50) {
             ui.label(
                 RichText::new(format!("{}", row_idx + 1 + table.row_offset))
                     .font(mono.clone())
@@ -579,11 +482,11 @@ fn draw_rows_inline(
             }
             ui.end_row();
         }
-        if rows.len() > ROWS_PER_BUCKET {
+        if rows.len() > 50 {
             ui.label(
                 RichText::new(
                     octa::i18n::t("views.rowdiff_more_rows")
-                        .replace("{n}", &(rows.len() - ROWS_PER_BUCKET).to_string()),
+                        .replace("{n}", &(rows.len() - 50).to_string()),
                 )
                 .color(colors.text_muted),
             );
@@ -591,7 +494,3 @@ fn draw_rows_inline(
         }
     });
 }
-
-#[cfg(test)]
-#[path = "row_diff_tests.rs"]
-mod tests;

@@ -315,6 +315,18 @@ pub fn is_numeric_data_type(s: &str) -> bool {
         || s.starts_with("Decimal256(")
 }
 
+/// Whether DuckDB's type `ty` is a `VARIANT` or holds one (`VARIANT[]`): every
+/// value carries its own type. Octa has only its text, which says nothing about
+/// that type, so such a column is shown and never written. A quoted field name
+/// (`STRUCT("VARIANT" INTEGER)`) does not count.
+pub fn is_variant_type(ty: &str) -> bool {
+    ty.split('"').step_by(2).any(|unquoted| {
+        unquoted
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|word| word == "VARIANT")
+    })
+}
+
 /// Whether cells of this column type sit right-aligned: numbers, and the
 /// clock and duration types, which read as quantities.
 pub fn is_right_aligned_type(s: &str) -> bool {

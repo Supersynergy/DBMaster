@@ -38,9 +38,10 @@ fn gather(tab: &TabState, limits: Limits) -> Result<Picks, Refusal> {
     let visible = &tab.filtered_rows;
     let table = &tab.table;
     let visible_col = |c| c < table.col_count() && !tab.hidden_columns.contains(&c);
-    let visible_row = |r| r < table.row_count() && visible.binary_search(&r).is_ok();
+    let visible_row = |r| r < table.row_count() && tab.visible_row_position(r).is_some();
     let mut cells = HashSet::new();
-    let mut first = None::<Cell>;
+    let mut first = None::<(usize, usize)>;
+    let mut last = 0;
     let mut record = |row, col| {
         if match table.get(row, col) {
             None | Some(CellValue::Null) => true,
@@ -51,7 +52,9 @@ fn gather(tab: &TabState, limits: Limits) -> Result<Picks, Refusal> {
                 return Err(Refusal::TooLarge);
             }
             cells.insert((row, col));
-            first = Some(first.map_or((row, col), |at| at.min((row, col))));
+            let position = tab.visible_row_position(row).ok_or(Refusal::Empty)?;
+            first = Some(first.map_or((position, col), |at| at.min((position, col))));
+            last = last.max(position);
         }
         Ok(())
     };
@@ -113,12 +116,13 @@ fn gather(tab: &TabState, limits: Limits) -> Result<Picks, Refusal> {
     let first = first.ok_or(Refusal::Empty)?;
     // Copy represents a sparse selection as a rectangle with blank gaps.
     // A pair of distant cells must not create a huge invisible rectangle.
-    let (last_row, lo_col, hi_col) = cells.iter().fold(
-        (first.0, first.1, first.1),
-        |(last, lo, hi), &(row, col)| (last.max(row), lo.min(col), hi.max(col)),
-    );
-    let height =
-        visible.partition_point(|&r| r <= last_row) - visible.partition_point(|&r| r < first.0);
+    let (lo_col, hi_col) = cells
+        .iter()
+        .fold((first.1, first.1), |(lo, hi), &(_, col)| {
+            (lo.min(col), hi.max(col))
+        });
+    let height = last - first.0 + 1;
+    let first = (visible[first.0], first.1);
     let hidden = tab
         .hidden_columns
         .iter()

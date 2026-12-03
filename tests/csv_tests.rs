@@ -752,3 +752,70 @@ fn csv_chunks_resume_where_the_last_one_stopped() {
         "seeked to the end, not row 4"
     );
 }
+
+#[test]
+fn repair_names_the_lines_with_an_uneven_column_count() {
+    use std::io::Write as _;
+    let mut f = NamedTempFile::with_suffix(".csv").unwrap();
+    // Lines 3 and 5 are off; the quoted line break keeps record 4 one row.
+    f.write_all(b"id,name,amount\n1,Ada,10\n2,Bob\n3,\"Cy\nD\",30\n4,Eve,40,x\n5,Fay,50\n")
+        .unwrap();
+    let plan = analyze_delimited(f.path(), b',').expect("ragged");
+    let issue = plan
+        .issues
+        .iter()
+        .find(|i| i.contains("inconsistent column counts"))
+        .expect("ragged issue");
+    assert_eq!(
+        issue,
+        "Rows have inconsistent column counts (expected 3 fields): line 3, 6"
+    );
+    assert!(plan.options.preserve_ragged);
+    // Analysing never touches the file.
+    assert_eq!(
+        std::fs::read(f.path()).unwrap(),
+        b"id,name,amount\n1,Ada,10\n2,Bob\n3,\"Cy\nD\",30\n4,Eve,40,x\n5,Fay,50\n"
+    );
+
+    let many: String = std::iter::once("a,b\n".to_string())
+        .chain((0..8).map(|i| format!("{i}\n")))
+        .collect();
+    let mut g = NamedTempFile::with_suffix(".csv").unwrap();
+    g.write_all(many.as_bytes()).unwrap();
+    let plan = analyze_delimited(g.path(), b',').expect("ragged");
+    assert!(
+        plan.issues
+            .iter()
+            .any(|i| i.ends_with("line 2, 3, 4, 5, 6 and 3 more")),
+        "{:?}",
+        plan.issues
+    );
+}
+
+#[test]
+fn a_whole_number_with_a_leading_zero_is_a_code_and_stays_text() {
+    assert_eq!(infer_cell_value("01067"), CellValue::String("01067".into()));
+    assert_eq!(infer_cell_value("0007"), CellValue::String("0007".into()));
+    assert_eq!(infer_cell_value("00"), CellValue::String("00".into()));
+    // Not codes: a lone zero, a decimal below one, a number without padding.
+    assert_eq!(infer_cell_value("0"), CellValue::Int(0));
+    assert_eq!(infer_cell_value("0.5"), CellValue::Float(0.5));
+    assert_eq!(infer_cell_value("10115"), CellValue::Int(10115));
+}
+
+
+#[test]
+fn postcodes_with_a_leading_zero_survive_a_save_as_parquet() {
+    let mut f = NamedTempFile::with_suffix(".csv").unwrap();
+    write!(f, "zip,city\n01067,Dresden\n10115,Berlin\n").unwrap();
+    let table = CsvReader.read_file(f.path()).unwrap();
+    assert_eq!(table.columns[0].data_type, "Utf8");
+
+    let out = NamedTempFile::with_suffix(".parquet").unwrap();
+    let parquet = octa::formats::parquet_reader::ParquetReader;
+    parquet.write_file(out.path(), &table).unwrap();
+    let back = parquet.read_file(out.path()).unwrap();
+    assert_eq!(back.columns[0].data_type, "Utf8");
+    assert_eq!(back.get(0, 0), Some(&CellValue::String("01067".into())));
+    assert_eq!(back.get(1, 0), Some(&CellValue::String("10115".into())));
+}

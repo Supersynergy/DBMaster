@@ -408,6 +408,11 @@ English one.
   offering European, English or *Leave as text*. Nothing is converted
   until you answer.
 
+A whole number written with a leading zero, such as the postcode `01067` or
+the part number `0007`, is a code, not a number: its column stays text, so
+the zeros survive a save or a conversion to Parquet or Excel. A lone `0` and
+`0.5` are still numbers.
+
 **Saving keeps the convention.** A CSV whose numbers were read the European
 way is written back with decimal commas, so the spreadsheet program it came
 from still reads them as numbers. **Save as** to a new CSV lets you choose,
@@ -444,6 +449,10 @@ Right-click any table region for context-aware actions:
 | Cell          | Copy / Cut / Paste, Copy as, [Fill series...](#fill-with-a-series), Mark, Insert / Delete / Move row, **Use as header row**, Rename / Insert / Delete / Move column, Sort A-Z / Z-A, Parse in new tab                                                                                                                              |
 | Row number    | Copy / Cut / Paste row, Mark row, Insert / Delete / Move row, **Use as header row**                                                                                                                                                                                                                                                |
 | Column header | Rename, Copy / Cut / Paste, Mark column, Sort A-Z / Z-A, Insert / Delete column, **Change Type** (String / Int64 / Float64 / Boolean / Date32 / Timestamp), Move column, Hide column, Copy column name(s), [Filter values...](filter-facets.md), [Value frequency...](value-frequency.md), Number format... (numeric columns only) |
+
+On a cell whose text is the path of a file, **File** opens the file, shows it
+in the file manager, reads it into a new tab or copies its path: see
+[File paths in cells](table-view.md#file-paths-in-cells).
 
 ## Command line and MCP
 

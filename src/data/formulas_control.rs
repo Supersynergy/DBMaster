@@ -160,6 +160,111 @@ pub(super) fn evaluate_ifs(
     None
 }
 
+/// Return only the selected numeric expression. In syntax-only evaluation
+/// callers already checked every argument, without inspecting cells.
+fn finish_choice(
+    selected: Option<&[Token]>,
+    end: usize,
+    context: &mut Evaluation<'_>,
+) -> Option<(f64, usize)> {
+    if context.table.is_none() {
+        return Some((0.0, end));
+    }
+    let value = eval_complete(selected?, context)?;
+    value.is_finite().then_some((value, end))
+}
+
+pub(super) fn evaluate_choose(
+    tokens: &[Token],
+    open: usize,
+    context: &mut Evaluation<'_>,
+) -> Option<(f64, usize)> {
+    const MAX_CHOICES: usize = 254;
+    let (index, mut next, last) = next_argument(tokens, argument_start(tokens, open)?)?;
+    if last {
+        return None;
+    }
+    let index = eval_complete(index, context)?.trunc();
+    let picked = if context.table.is_some() {
+        if !(1.0..=MAX_CHOICES as f64).contains(&index) {
+            return None;
+        }
+        Some(index as usize)
+    } else {
+        None
+    };
+    let mut selected = None;
+    for i in 1..=MAX_CHOICES {
+        let (choice, end, last) = next_argument(tokens, next)?;
+        if picked == Some(i) {
+            selected = Some(choice);
+        } else {
+            check(choice)?;
+        }
+        if last {
+            return finish_choice(selected, end, context);
+        }
+        next = end;
+    }
+    None
+}
+
+pub(super) fn evaluate_switch(
+    tokens: &[Token],
+    open: usize,
+    context: &mut Evaluation<'_>,
+) -> Option<(f64, usize)> {
+    const MAX_PAIRS: usize = 126;
+    let (key, mut next, last) = next_argument(tokens, argument_start(tokens, open)?)?;
+    if last {
+        return None;
+    }
+    let key = operand(key, context)?;
+    let mut selected = None;
+    for pairs in 0..=MAX_PAIRS {
+        let (case, after_case, last) = next_argument(tokens, next)?;
+        if last {
+            // A final unpaired argument is the default, after at least one
+            // complete pair. It must be valid even when a case already won.
+            if pairs == 0 {
+                return None;
+            }
+            if selected.is_some() || context.table.is_none() {
+                check(case)?;
+            }
+            return finish_choice(selected.or(Some(case)), after_case, context);
+        }
+        if pairs == MAX_PAIRS {
+            return None;
+        }
+
+        let (result, end, last) = next_argument(tokens, after_case)?;
+        let matches = if selected.is_none() && context.table.is_some() {
+            let case = operand(case, context)?;
+            match (key, case) {
+                // Keep text codes (such as "001") distinct from numbers.
+                (Operand::Text(_), Operand::Number(_)) | (Operand::Number(_), Operand::Text(_)) => {
+                    false
+                }
+                _ => compare_values(key, case, Comparison::Eq)?,
+            }
+        } else {
+            operand(case, &mut Evaluation::default())?;
+            false
+        };
+        if matches {
+            selected = Some(result);
+        } else {
+            check(result)?;
+        }
+        if last {
+            return finish_choice(selected, end, context);
+        }
+        next = end;
+    }
+    None
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Logical {
     And,

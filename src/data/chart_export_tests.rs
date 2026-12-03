@@ -12,6 +12,7 @@ fn prep_lines() -> ChartPrep {
             series: vec![ChartSeries {
                 name: "y".into(),
                 points: vec![[0.0, 1.0], [1.0, 2.0], [2.0, 1.5]],
+                gaps: Vec::new(),
             }],
         },
         total_rows: 3,
@@ -219,6 +220,7 @@ fn a_pareto_export_draws_the_share_line_and_its_percent_scale() {
             series: vec![ChartSeries {
                 name: "revenue".into(),
                 points: vec![[0.0, 75.0], [1.0, 25.0]],
+                gaps: Vec::new(),
             }],
         },
         ..prep_lines()
@@ -244,6 +246,7 @@ fn categorical_chart(scatter: bool, categories: &[&str], points: Vec<[f64; 2]>) 
     let series = vec![ChartSeries {
         name: "Measured".into(),
         points,
+        gaps: Vec::new(),
     }];
     let categories = Some(categories.iter().map(|s| (*s).to_string()).collect());
     let data = if scatter {
@@ -335,4 +338,38 @@ fn datetime_tick_endpoints_anchor_text_inward_without_moving_values() {
             .all(|tick| tick.contains("text-anchor=\"middle\""))
     );
     assert!(ticks[5].contains("00:00:00"), "{}", ticks[5]);
+}
+
+#[test]
+fn an_exported_line_starts_a_new_run_after_a_gap() {
+    let mut prep = prep_lines();
+    prep.data = ChartData::Lines {
+        categories: None,
+        series: vec![ChartSeries {
+            name: "y".into(),
+            points: vec![[0.0, 1.0], [1.0, 2.0], [3.0, 2.0], [4.0, 1.0]],
+            gaps: vec![2],
+        }],
+    };
+    let opts = ExportOptions {
+        title: "T".into(),
+        x_label: "X".into(),
+        y_label: "Y".into(),
+        legend: LegendPosition::Off,
+        series: vec![ResolvedSeries {
+            display_name: "y".into(),
+            color: None,
+        }],
+        pareto: false,
+    };
+    let svg = to_svg(&prep, &opts);
+    let path = svg
+        .lines()
+        .find(|l| l.starts_with("<path d=\"M"))
+        .expect("a line path");
+    assert_eq!(path.matches('M').count(), 2, "{path}");
+    // Without a gap it stays one run.
+    let svg = to_svg(&prep_lines(), &opts);
+    let path = svg.lines().find(|l| l.starts_with("<path d=\"M")).unwrap();
+    assert_eq!(path.matches('M').count(), 1, "{path}");
 }

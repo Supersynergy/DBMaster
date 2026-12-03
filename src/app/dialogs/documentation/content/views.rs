@@ -57,7 +57,7 @@ enabled.
   uses the whole width of its pane, so tables spread out as the window grows.
   A fenced code block marked `mermaid` is drawn as its diagram (flowchart,
   sequence, class, state, entity relationship, Gantt, pie), in light or dark
-  colours to match the theme, inside Octa and without a browser. A block that
+  colours to match the theme, inside DBMaster and without a browser. A block that
   cannot be drawn stays a code block with a line saying so. Export to PDF
   prints a diagram's text, not its picture.
   **File > Export to PDF...** prints the document as the preview shows it.
@@ -124,7 +124,7 @@ the table only its first rows. Save first, then switch.
 
 ## Open as... (a file with a misleading extension)
 
-Which views a file offers depends on how it was parsed, and Octa parses it
+Which views a file offers depends on how it was parsed, and DBMaster parses it
 by extension. A `.log` file that actually contains JSON is read as plain
 text, so the JSON tree is not on offer.
 
@@ -133,7 +133,7 @@ Two entries fix that, depending on whether the file is open yet:
 - **File > Open as...** for a file you have not opened. Pick the format,
   then pick one or more files. The file dialog is deliberately unfiltered
   (every file is shown), since these are exactly the files whose extension
-  Octa would otherwise route somewhere unhelpful. Each opens in its own tab.
+  DBMaster would otherwise route somewhere unhelpful. Each opens in its own tab.
 - **View > Reopen as** for the file already in the current tab, which is
   re-read in place.
 
@@ -142,7 +142,7 @@ text. Pick JSON for that `.log` and it parses as JSON, tree view and all,
 exactly as if the file had been named `.json`. Log files holding one JSON
 object per line want **JSON Lines** instead.
 
-Nothing on disk is renamed or rewritten: this only changes how Octa reads
+Nothing on disk is renamed or rewritten: this only changes how DBMaster reads
 the file. Reopening re-reads from disk, so unsaved edits in that tab are
 discarded. If the content does not parse as the chosen format, the tab is
 left as it was and the status bar reports the error.
@@ -184,8 +184,10 @@ Four sub-modes toggle in the Compare toolbar:
 - **Join (by key)**: match rows by one or more **key columns** you tick
   (e.g. an ID column), then report which rows were added, which were
   removed, and which changed - listing the changed columns for each pair.
-  The same key column name must exist on both sides. This is the
-  "same record, what changed?" comparison, regardless of row order.
+  The same key column name must exist on both sides. Columns are matched
+  by name, so their order may differ: each right-hand row shows its values
+  under the headings of the same name. This is the "same record, what
+  changed?" comparison, regardless of row order.
 
 The Ordered and Join modes share the exact logic used by the command-line
 `octa --diff` and the assistant's diff tool, so all three agree. Their
@@ -346,7 +348,7 @@ Interaction:
 
 The tile URL template, default mode, and "fall back to geometry on tile
 fetch failure" toggle live under **Settings -> Map**. With the fallback on
-(the default), Octa fetches one tile itself when a tab first shows tiles.
+(the default), DBMaster fetches one tile itself when a tab first shows tiles.
 If that fails, the tab switches to **Geometry only** and the status bar
 says why. For production
 deployments please honour the
@@ -497,7 +499,9 @@ The leftmost combo in the control bar picks the chart kind:
   (default 200) distinct categories. The Heatmap shares this cap,
   applied to X and Rows each.
 - **Line**: numeric / Date / DateTime X, one or more numeric Y. One
-  polyline per Y column. Points are auto-sorted by X.
+  polyline per Y column. Points are auto-sorted by X. An empty or
+  non-numeric Y breaks the line there instead of joining across it; a
+  real 0 stays a point.
 - **Scatter**: numeric / Date / DateTime X, one or more numeric Y.
   Disconnected points.
 - **Box**: one or more numeric Y, no X. Tukey 5-number summary per
@@ -663,8 +667,10 @@ scanned where it lies, not the page on screen (see **Large Files**).
   only tidies spacing and keyword case. **Format
   SQL** can be bound to a key under **Settings > Shortcuts**.
 - The editor has line numbers, syntax-aware case conversion (UPPER / lower)
-  via right-click, and a chip-style autocomplete row showing matching column
-  names, table, schema and catalog names and SQL keywords. On a live
+  via right-click, and a chip-style autocomplete row showing the column
+  names, table, schema and catalog names and SQL keywords that contain
+  what you typed, anywhere in the name (`se` finds `session`, `house` and
+  `user_id`), those starting with it first. On a live
   database tab running on the server, the server's catalogs, schemas and
   tables are offered too, and on any tab whose **Run on** points at a
   connection the columns of every server table the query names are
@@ -691,8 +697,8 @@ scanned where it lies, not the page on screen (see **Large Files**).
   caret.
 - **Run on** picks where the query runs: **local DuckDB**, or any saved
   database connection. A connection runs the query straight on that
-  server, where every table is queryable by its real name without
-  attaching anything. A database tab starts on its own connection.
+  server, where every table is queryable by its real name without a
+  library. A database tab starts on its own connection.
 - **Queries run in the background**, local ones included: the result area
   shows a spinner and the time so far, Run turns into **Cancel**, and the
   window keeps responding. `data` (the active table, edits included) is
@@ -779,9 +785,34 @@ scanned where it lies, not the page on screen (see **Large Files**).
 
 Type what you want in plain words ("revenue per country, biggest first")
 and Octa writes the SQL into the editor at your cursor. It is never run
-for you: read it, change it if you like, then press Run. Only a single
-SELECT is ever produced, so Ask cannot hand you a statement that changes
-data.
+for you: read it, change it if you like, then press Run. Only one
+statement that reads is ever produced (a SELECT, WITH, VALUES or
+DuckDB's FROM, with as many UNION ALL parts as it takes), so Ask cannot
+hand you a statement that changes data.
+
+**Your question stays in the box** after the answer, after an error and
+when you pick another assistant. Change it and ask again: the next answer
+takes the place of the query Ask wrote before, as long as you have not
+changed that query, and otherwise goes in at the cursor. **Undo** in the
+line under the box puts the editor back. Ask sees what the editor holds
+and the question before, so "now only 2024" works.
+
+- The **x** button clears the question and the message under it. The
+  editor stays as it is.
+- **Questions** lists what you asked here before. Picking one puts it back
+  into the box and sends nothing. **Clear questions** forgets them. How
+  many are kept is **Questions Ask remembers** under **Settings > Chat /
+  Assistant > Global options** (50, and 0 keeps none).
+- **The line under the box** shows who is asked and for how long, with
+  **Cancel**, and afterwards what came of it. An error stays there, to
+  read and copy, until the next question.
+
+**Checked before you see it.** For a query on your local tables, DuckDB
+checks it against empty copies of them, without running it. A query it
+would refuse goes back to the assistant once. If it still fails, it is
+inserted all the same, with DuckDB's reason under the box. A query for a
+database server is not checked, and neither is one while a library's
+`name.table` tables are part of the workspace.
 
 A dropdown beside the box picks which assistant answers, the same
 control the search bar's Ask has. It is per tab and starts on whatever
@@ -795,8 +826,12 @@ standalone query from your words, with placeholder names to replace, or
 builds the data you ask for with VALUES or generate_series.
 
 With a table in the tab, Ask sends its column names, their types and the row
-count to the chat profile you have configured. It does not send the data
-itself. When the panel is set to run on a server, the query is written
+count to the chat profile you have configured, with the text in the
+editor, the question before and today's date. It does not send the data
+itself, unless **Ask sends example values** is on under **Settings > Chat /
+Assistant > Global options** (off by default): then up to five different
+values of each column go along. Hover the box to see which applies. When
+the panel is set to run on a server, the query is written
 in that database's dialect against the real table name.
 
 On a database tab set to run on the server, Ask also looks up the
@@ -809,16 +844,18 @@ guessing. It reads the catalogue only, never any rows, and only joins
 the pairs the server declared. Databases that accept foreign keys
 without enforcing them (Redshift, Snowflake, Databricks, BigQuery) often
 declare none, and a catalogue you may not read is skipped in silence: in
-either case Ask asks about the one table, as before. A local (DuckDB)
+either case Ask asks about the one table, as before. When the connection
+is busy or slow, Ask waits five seconds for the keys and then goes on
+without them. A local (DuckDB)
 query never gets this, because the neighbouring tables are not there to
 join.
 
 A local query gets the **workspace** instead: every table registered
-from another tab and every attachment's tables, with their columns, so
-Ask can write a join across them and call each one by its real name.
-The list is capped at 12 tables and 40 columns apiece to keep the
-request small, and attachment tables come from the cached listing, so
-no extra query goes to the server. On a server tab the row count sent
+from another tab and every table of a library a query in this editor
+already used, with their columns, so Ask can write a join across them
+and call each one by its real name. The list is capped at 12 tables and
+40 columns apiece to keep the request small. A library no query used yet
+is not reached for this. On a server tab the row count sent
 is the table's own, not the size of the page currently on screen.
 
 On a tab with no table of its own, or one set to run on a connection it has
@@ -851,60 +888,19 @@ queryable:
   again at the first Run after the table changes, so querying an
   unchanged table again costs no copy; **refresh** next to `data` copies
   it at once.
-- **+ Add table...** loads more files as extra tables (any readable
-  format), for cross-file JOINs. They are read in the background; the
-  status bar counts them and its Cancel stops between two files, taking
-  back what was added. Cloud objects from Attach cloud go the same way.
-- **Attach database...** ATTACHes a DuckDB or SQLite file
-  (`alias.schema.table`), in the background. Without the SQLite add-on
-  every table is copied instead (`alias__table`), and Cancel stops that.
-- **Attach connection** ATTACHes a saved live-database connection
-  (PostgreSQL / MySQL read-only via DuckDB extensions; a saved DuckDB or
-  SQLite file connection attaches read-only under the connection's name;
-  SQL Server,
-  Oracle and the warehouses have no extension, so their tables come in
-  as plain workspace tables and their entry opens into the server's
-  tree). A native attachment's alias
-  is the connection name lowercased with punctuation as `_`; the
-  **Attached connections** box next to the Inspector lists each alias
-  with a one-click example query.
-- **Attach cloud** picks objects out of a saved cloud connection and
-  registers each as a workspace table.
-
-**Picking what to attach.** PostgreSQL, MySQL and Redshift attach
-natively: one click takes the whole server and nothing is copied. Every
-other engine has no DuckDB extension, so an attach *fetches* the tables
-it covers - which is why its entry opens into the tree instead. Walk
-down to a single table (the usual answer), stop on a schema, or click
-**Attach everything here** to take the level you are standing on.
-Trino, Snowflake, Databricks and BigQuery put a catalog above the
-schema, so their tree starts there: "the schemas of this server" is not
-a question they can answer, and their root offers no Attach everything
-here. An imported table is named after **itself** (`orders`), joins the
-workspace as an ordinary table rather than an attachment, and carries
-where it came from as its origin (hover the row). A name already in use
-takes a `_2` suffix, and **double-clicking a name renames it**, so a
-`FROM` clause says whatever you want; `data` is the one name that
-cannot change. An import has no limit on the number of tables: it runs
-in the background, the status bar counts the tables done, and its
-**Cancel** stops it. It is all or nothing: a cancelled or failed import
-takes back what it already brought in, so no table is ever silently left
-out. Each table holds at most the maximum rows loaded on open; for more,
-query the server directly with Run on server.
-
-**Cloud objects as workspace tables.** Attach cloud lists your saved
-cloud connections and opens a picker on the one you choose. Browse the
-folders, tick what you want, and Add to workspace downloads each object
-and registers it as a table named after the file. Only files a reader
-can open are offered. Several ticks give several tables; **Combine the
-picked objects into one table** unions them into one instead, and starts
-off on purpose - a union reconciles differing schemas, and Octa does not
-do that to your data unless you ask.
+- **Your libraries**: every database, schema, table, folder, file or
+  cloud folder named under Settings > Libraries, used by that name
+  (`FROM sales.orders`) while the **Libraries** button beside **Run on**
+  is on; off, they are greyed and a query naming one is not run.
+  Opening a library lists its schemas and tables, as the Databases
+  sidebar does, and is the only thing in the list that connects. Each
+  library's row says whether a query used it yet; **+ New library...**
+  opens the form. See **Libraries**.
 
 Clicking any table shows it in the **Inspector** (columns, sample rows,
 Copy / Insert / Run buttons). The SQL panel also opens on an **empty
-tab** (Analyse > SQL): attach connections and query servers without
-opening a file - there is just no `data` table then.
+tab** (Analyse > SQL): query your libraries without opening a file -
+there is just no `data` table then.
 
 ## History and snippets
 
@@ -928,7 +924,7 @@ The SQL toolbar offers two ways to reuse queries:
   text, marked so **Run** runs just that query, the same as History) and
   **x** (delete, after a question you can switch off with **Don't ask
   again** or in Settings > SQL). The window has minimise / maximise / close controls
-  and is resizable. Snippets live in `sql_snippets.json` in Octa's config
+  and is resizable. Snippets live in `sql_snippets.json` in DBMaster's config
   directory.
 
 ## Saving and opening SQL files
@@ -940,11 +936,27 @@ bigger than **Settings > Performance > Raw view size cap** is refused. **Save** 
 without one asks where, like **Save as...**); **Ctrl+S** does the same
 while you type in the editor and saves the table everywhere else. The
 editor shows the file name above the text, with `*` while there are
-unsaved changes. Octa does not ask about unsaved changes on close, so save
+unsaved changes. DBMaster does not ask about unsaved changes on close, so save
 first. With Reopen last session on, the editor comes back with your text and
 its file, showing `*` if the two differ. With Keep earlier versions on, Save keeps the replaced file like any
 other save. Files keep their line endings (CRLF stays CRLF). **Open SQL file...**
 and **Save SQL file as...** can get a key under **Settings > Shortcuts**.
+
+## Queries from DuckDB 1.x
+
+Octa's SQL engine is DuckDB 2.0. A query written for an older version runs the
+same, apart from these:
+
+- `list_transform(l, x -> x + 1)` is an error now. Write `lambda x: x + 1`.
+- `a // b` and `a % b` are an error where `b` is 0, instead of NULL. `TRY(a // b)`
+  gives NULL again. `a / b` still gives infinity there.
+- `text ~ 'pattern'` finds a match anywhere in the text.
+  `regexp_full_match(text, 'pattern')` asks for the whole text, as `~` did before.
+- `X'41'` is bytes instead of text.
+
+A `.duckdb` file Octa makes opens in DuckDB 1.0 and later (1.5 and later when it
+holds a `VARIANT` column), and a file that was there before keeps the format it
+has.
 
 ## CREATE TABLE opens a new tab
 
@@ -956,19 +968,19 @@ rows). The tab you ran it from is untouched, so this works from an empty tab
 with nothing open, and it is not blocked by read-only mode: a new tab is not
 an edit. The table is handed over rather than kept, so `x` is not queryable
 from the original panel afterwards; switch to the new tab and it is `data`
-there. A table created inside an attached database is left alone (and
-attachments are read-only, so DuckDB refuses it anyway).
+there. A table created inside a library is left to its source (libraries
+are read-only, so DuckDB refuses it anyway).
 
 ## Mutation highlight
 
 After a mutation query (`INSERT` / `UPDATE` / `DELETE`) that changes the
-table, Octa briefly marks the changed cells and any new rows in green so
+table, DBMaster briefly marks the changed cells and any new rows in green so
 you can see what the query did. Turn this off, or change how long it stays
 (in seconds), under **Settings -> SQL** (**Highlight SQL changes** /
 **Highlight duration**). The marks clear themselves automatically.
 
-The workspace's DuckDB connection is per tab and persistent: added
-tables and attachments stay across runs and are dropped when the tab
+The workspace's DuckDB connection is per tab and persistent: what a
+query set up there stays across runs and is dropped when the tab
 closes. Mutations change the in-memory table only; save the file to
 persist them.
 
@@ -977,7 +989,7 @@ persist them.
 **Explain** sits beside Run. It shows how the database would carry out a
 query, without running it. It takes the marked text, or the whole editor
 when nothing is marked, and explains one statement at a time. Nothing is
-executed (Octa never uses EXPLAIN ANALYZE), so it is safe on read-only
+executed (DBMaster never uses EXPLAIN ANALYZE), so it is safe on read-only
 connections, and explaining a DELETE deletes nothing. A semicolon anywhere
 but at the end is refused, even inside text or a comment, so nothing after
 it can reach the database.
@@ -1016,6 +1028,199 @@ The shortcut **Explain query plan** ships unbound; bind it under
 pass `explain: true`.
 "#;
 
+pub const LIBRARIES: &str = r#"# Libraries
+
+A library gives a name to something you query often: a whole database, a
+catalog, a schema, a single table, a folder or a file on this computer, or a
+folder or object in a cloud connection. With the SQL panel's **Libraries**
+button on, every editor knows your libraries by that name, so a query uses them
+together with `data` and your other tabs, in joins, UNIONs, subqueries and CTEs:
+
+```sql
+SELECT o.id, c.region FROM sales.orders o JOIN raw.customers c USING (customer_id)
+```
+
+## Making one
+
+The SQL workspace's **+ New library...** opens **Settings > Libraries**,
+where you can also go yourself. **Name** is what a query writes (letters,
+digits and underscores, not a word SQL already uses; Save is greyed with the
+reason).
+**Source** is a database connection and, with **Pick...**, the part of it; a
+folder or file on this computer (**Table in the file** picks one table of a
+workbook or database file); or a cloud connection and a folder or object.
+**Subfolders** says how a folder library reads the folders below it (greyed
+for a database, a file or one cloud object). **Write it as** shows how a
+query names the tables. **Test connection**
+reaches the source and fetches no row, and stays quick however big the source
+is. A database is only logged in to. A cloud folder is asked for its first
+object and a cloud file whether it is there, one request each, so it says
+**Connection OK** without counting tables. A folder or file on this computer
+also says how many tables it maps.
+
+Quicker: **Add as library...** on a connection, catalog, schema or table in
+the Databases sidebar, a folder or object in the Cloud sidebar, or a folder or
+file in the file tree. A Delta, Iceberg or Lance folder starts at **The
+folder is one table**.
+
+**Change the order** of libraries with the `::` handle in front of each one:
+drag it up or down, or click the arrows to move it one place. The SQL
+panel's workspace list shows them in this order once you press **Apply** or
+**Save**.
+
+| The library maps                                   | A query writes      |
+|----------------------------------------------------|---------------------|
+| One table, file or cloud object                    | `orders`            |
+| A schema, folder, cloud folder, SQLite file, MySQL database | `sales.orders` |
+| A database with schemas, a DuckDB file, a catalog  | `shop.sales.orders` |
+
+## Subfolders
+
+A folder library, on this computer or in the cloud, reads the folders below it
+the way **Subfolders** says:
+
+- **Left out** (the default): the files directly in the folder, `raw.customers`.
+- **Each file is a table**: every file at any depth, its folder the middle
+  part of the name, deeper folders joined with `_`: `raw.crm.contacts`,
+  `raw.finance_2026.invoices`. Files at the top keep the short form.
+- **Each folder is a table**: each folder directly below is one table of all
+  the files under it, `lake.orders`. Folder names such as `year=2026` become
+  columns. Files at the top stay tables of their own.
+- **Files of one name are a table**: files with the same name at any depth
+  are one table, `exports.orders`, with a `folder` column saying where each
+  row came from (`folder_2` when the data has a `folder`).
+- **The folder is one table**: the whole folder under the library's name, a
+  Delta, Iceberg or Lance table or all the part files below it.
+
+Columns are matched by name. A file packed with gzip or zstd
+(`orders.csv.gz`) is read like its unpacked twin and named `orders`, here and
+in the cloud. **Each folder is a table** and **The folder is
+one table** read Parquet, CSV and JSON Lines files and leave out the rest
+(the status line counts them). A folder and a file of one name become
+`orders` and `orders_2`. In the cloud, every file of a table is downloaded the
+first time a query names it and kept while the object is unchanged; each
+query lists the folder again.
+
+A cloud folder read with any choice but **Left out** is listed object by
+object, at any depth, and a public bucket can hold millions of objects. The
+listing stops at **Objects listed in a cloud folder at most** (Settings > SQL >
+Libraries, 100,000 by default, or **Unlimited**), and the query and the
+workspace list say the folder holds more. Point the library at
+a folder further down (`csv/by_year/` rather than the whole bucket), or raise
+the limit.
+
+## Delta, Iceberg and Lance tables
+
+Such a folder holds files plus a log of which of them are the table now; the
+others hold deleted or replaced rows. Octa reads the folder as the table,
+never as its files: with **The folder is one table** for a library at the
+folder, and as one table of **Each folder is a table** below. Any other choice
+at such a folder is refused with the reason, and **Each file is a table** and
+**Files of one name** leave such folders below out.
+
+In the cloud DuckDB reads them with the connection's own credentials: Delta
+and Iceberg on S3, S3-compatible storage, Azure, and Google Cloud with the
+connection's **HMAC access ID** and **HMAC secret**; Lance on S3 only; nothing
+over SFTP or WebDAV. The credentials stay in memory, in a DuckDB session of
+Octa's own that runs only Octa's read, so a query can never write to the
+bucket with them. The table is fetched like a database table, only the
+columns and conditions the query needs, and reused while its log is
+unchanged. The first query downloads DuckDB's add-ons for it (`delta`,
+`iceberg`, `lance`, `httpfs`, `azure` or `aws`).
+
+A name one or two letters off a library's (`titanic` typed, the library
+saved as `titantic`) finds no table, and the error starts with **No library
+is called titanic. Did you mean titantic?** The SQL panel, the command line
+and the MCP server all add that line.
+
+A library of several tables named alone (`FROM test` for a workbook whose
+sheets are `test.sheet1` and `test.sheet2`) says so in place of DuckDB's own
+error: **test is a library, not a table. Name one of its tables, for example
+test.sheet1.**
+
+## When a library connects
+
+Starting Octa, reopening the last session, opening the SQL panel and opening
+an editor reach nothing. A library is reached when a query that uses it runs
+(Run or Explain), on **Test connection**, or when you open it in the
+workspace list, and only the tables a query names are fetched.
+
+## Browsing a library
+
+Open a library with its triangle: a database lists its schemas, a schema its
+tables, the way the **Databases** sidebar does, from the same listing, so what
+is open there shows at once. A cloud folder lists through the **Cloud**
+sidebar; a folder, DuckDB, SQLite or workbook file lists from disk. Click a
+table for its columns in the **Inspector**. A failure shows why (selectable)
+and the next try starts again; a connection that needs a browser sign-in
+shows **Sign in**.
+
+## The Libraries button
+
+Library names work only while **Libraries**, beside **Run on**, is on.
+Switching it on sets **Run on** to **Local DuckDB**; picking a server switches
+it off. It starts off in every new SQL tab. Off, the libraries stay listed but
+greyed, and a query naming one is not run: the editor says which library and
+how to switch it on. Run or Insert in the Inspector on a library's table
+switches it on. The command line and MCP always use libraries.
+
+## Two libraries, one source
+
+Before a query uses two or more libraries of one database connection, one
+cloud connection, or folders where one holds the other, Run asks first: each
+table is copied here and joined in Octa, while running the query on that
+server is usually faster. **Run anyway** runs it; **Don't ask again** turns
+the question off (Settings > SQL > Libraries turns it back on).
+
+## Read live, or fetched
+
+PostgreSQL, Redshift and MySQL connections, DuckDB and SQLite files, and local
+Parquet, CSV and JSON files are read live. Every other engine, cloud objects,
+Delta, Iceberg and Lance tables and local formats DuckDB cannot read are
+**fetched** the first time a query
+names a table: only the columns the query uses travel, with the conditions its
+WHERE puts on that table alone (text only for `=`, `IN` and `LIKE`), and a
+LIMIT for a plain read. Octa runs the whole query again on what came back, so
+the answer never changes. A fetch holds at most as many rows as the **Initial-load
+row cap**, and the tab says when a table was cut; **Fetch all rows** on the library
+lifts that.
+
+## Counting and grouping run on the server
+
+A SELECT that only counts and groups one fetched table (`count`, `sum`, `avg`,
+`min`, `max` of its columns, grouped by columns, with a WHERE Octa can send)
+runs on that table's own server, wherever it stands in the query, and only its
+result comes back. HAVING, ORDER BY, LIMIT and window functions then run in
+Octa over the groups, so the answer is the one DuckDB would give. The server
+counts every row, so the row cap does not apply, and a table every SELECT of
+which ran on its server is not fetched at all. The status bar says which
+tables were grouped there; **Explain** shows the plan over their answers.
+
+It stays in Octa wherever a server could answer differently: a sort by text or
+`min`/`max` of text (every server sorts text its own way; a LIMIT goes along
+only after an order by numbers, dates or counts), text on SQL Server (it
+ignores trailing spaces), a comparison of a fixed-width `CHAR` column or of a
+date, any other function around the counts, `FILTER`, `ROLLUP`, `GROUP BY ALL`,
+or a reference to the query around it. A server that refuses the grouped query
+gets the plain fetch instead.
+
+A fetched table is reused when it holds everything the next query needs and
+its source says it has not changed (a Delta, Iceberg or Lance table by its
+log). Where a source cannot tell (Oracle, Trino,
+Athena), **Settings > SQL > Libraries > Keep a fetched table for minutes**
+decides, 0 by default. **Refresh** next to a fetched table drops its copy.
+
+Fetched tables are Parquet files in the **Folder for fetched tables**
+(default `library_cache` in the settings folder), limited to 1 GB by default.
+They are deleted when Octa closes unless **Keep fetched tables when Octa
+closes** (Settings > SQL > Libraries) is on, with or without **Reopen last
+session**. Octa deletes only files it wrote there.
+
+On the command line: `octa --list-libraries`, `--add-library`,
+`--remove-library`, `--test-library`, and `octa --sql -q '...'` with no file.
+Over MCP: `list_libraries`, and `run_sql` knows every library.
+"#;
+
 pub const ARCHIVE_VIEWER: &str = r#"# Archive Viewer
 
 Open `.zip`, `.tar`, or `.tgz` files to see their contents listed as
@@ -1029,7 +1234,7 @@ Columns: `path`, `size_bytes`, `compressed_bytes` (null for tar),
 An action bar above the table shows when the active tab is an
 archive. Select any row and click **Open selected entry**. The entry
 is extracted into a tempfile and opened as a new tab via the normal
-file-open path -- every format reader Octa knows about works (CSV,
+file-open path -- every format reader DBMaster knows about works (CSV,
 JSON, Parquet, ...).
 
 Directory rows can't be opened (the button is greyed for them).
@@ -1088,7 +1293,7 @@ usually the fastest way to see which line is malformed.
 
 pub const PROTECTED_FILES: &str = r#"# Password-Protected Files
 
-A protected file is not a corrupt file, it is a locked one. Octa opens and
+A protected file is not a corrupt file, it is a locked one. DBMaster opens and
 writes **encrypted zips**. It also recognises password-protected workbooks but
 cannot open one yet: see the end of this page.
 
@@ -1103,7 +1308,7 @@ from the environment variable `OCTA_ACCESS_PASSWORD`.
 zip. Pick the file name as in Save as (`report.csv`), then type the
 passphrase twice. Only a zip is written, and the window says so every time:
 the file on disk is `report.csv.zip`, holding `report.csv`, encrypted with
-AES-256. Octa opens it (File > Open); so do 7-Zip (Windows) and Keka (Mac).
+AES-256. DBMaster opens it (File > Open); so do 7-Zip (Windows) and Keka (Mac).
 The zip tools built into Windows and Mac cannot, so a double-click will not
 work. Tick **Remember** to keep the passphrase in this computer's keychain;
 otherwise it is stored nowhere.
@@ -1134,13 +1339,13 @@ forgotten existed.
 
 ## Editing and saving
 
-Edit the table as usual and press **Ctrl+S**: Octa writes your changes
+Edit the table as usual and press **Ctrl+S**: DBMaster writes your changes
 back into the same encrypted zip, with the same passphrase. Any other
 entries in the zip are copied across untouched, still encrypted.
 
-The plain copy Octa works on lives in a private temporary folder only
+The plain copy DBMaster works on lives in a private temporary folder only
 your user account can open. It is removed when you close the tab, when
-Octa exits, and, after a crash, the next time Octa starts.
+DBMaster exits, and, after a crash, the next time DBMaster starts.
 
 **Save As** to another file writes a plain, unprotected file, and the
 tab moves to it: from then on Ctrl+S writes that file, not the zip.
@@ -1155,7 +1360,7 @@ the plain copy.
 ## Where a passphrase is never written
 
 - Not in settings.toml, only the OS keyring, and only if you asked.
-- Not in the tabs Octa reopens at the next start: a protected tab is
+- Not in the tabs DBMaster reopens at the next start: a protected tab is
   remembered as its zip and asks for the passphrase again.
 - Not in any error. The decryption paths report THAT a passphrase was
   rejected, never what was tried.
@@ -1165,7 +1370,7 @@ the plain copy.
 ## Protected workbooks
 
 Opening one says it is password-protected rather than reporting a
-corrupt file, but Octa cannot decrypt it.
+corrupt file, but DBMaster cannot decrypt it.
 
 That is a dependency problem, not a feature one. The one maintained
 pure-Rust crate for ECMA-376 agile encryption pins a version of its XML
@@ -1191,7 +1396,7 @@ private folder.
 
 pub const TAB_MEMORY: &str = r#"# Tab Memory
 
-Octa keeps every open tab's rows in memory, and nothing on screen says
+DBMaster keeps every open tab's rows in memory, and nothing on screen says
 which of eleven tabs is the one holding two gigabytes.
 
 **Data > Tab memory...** lists every open tab with its row count and an
@@ -1241,7 +1446,7 @@ fetches the rest.
 
 ## How it works
 
-1. Octa counts first. For a database it asks the server with one
+1. DBMaster counts first. For a database it asks the server with one
    `SELECT COUNT(*)`, which reads no rows. A file that knows its own size
    (Parquet, for example) says so straight away. A CSV cannot know without
    reading all of it, and the dialog says that instead of guessing.
@@ -1251,7 +1456,7 @@ fetches the rest.
    **Cancel** button. Cancelling keeps every row that already arrived, and the
    tab can still scroll for more later.
 
-While a whole table loads, Octa does not drop rows from the start of the tab
+While a whole table loads, DBMaster does not drop rows from the start of the tab
 to save memory, as it otherwise does past three million rows. You asked for
 all of them.
 
@@ -1365,9 +1570,9 @@ The target can be CSV, TSV, Parquet, JSON or JSON Lines; Save As cannot write
 over the file the tab is reading, and Save does nothing, as nothing in the tab
 can be changed.
 
-## If it freezes or Octa closes
+## If it freezes or DBMaster closes
 
-- **The table shows, then the window stops responding and Octa disappears**
+- **The table shows, then the window stops responding and DBMaster disappears**
   without a crash report: the loaded rows did not fit in memory. On Linux,
   `journalctl -k` shows `Out of memory: Killed process ... (octa)`. Five
   million rows of an 18-column CSV take about 5 GB, so lower the row cap in
@@ -1381,7 +1586,7 @@ can be changed.
 
 ## How the mode works
 
-**When it happens.** Octa decides for you, when you open the file the ordinary
+**When it happens.** DBMaster decides for you, when you open the file the ordinary
 way. There is no separate command for it. The mode kicks in for files of at
 least 2 GB. A Parquet file is measured by the larger of its size on disk and
 the size of its data once decompressed, which its footer states without being
@@ -1449,7 +1654,7 @@ flag.
 
 pub const COMPRESSED_FILES: &str = r#"# Compressed Files
 
-Octa reads gzip (`.gz`) and Zstandard (`.zst`) compressed files
+DBMaster reads gzip (`.gz`) and Zstandard (`.zst`) compressed files
 transparently: open `data.csv.gz` and it decompresses to a temporary file
 and loads as a normal CSV. This works everywhere a file can be opened:
 the GUI, the folder sidebar, the CLI actions, and the MCP tools.
@@ -1470,7 +1675,7 @@ pub const DATASETS: &str = r#"# Datasets (Folder of Parts)
 
 Many tools write a *table* as a *folder*: Spark and friends produce
 `part-00000.parquet`, `part-00001.parquet`, ...; lakehouses store Delta
-Lake, Apache Iceberg or Lance directories. Octa opens all of these as one
+Lake, Apache Iceberg or Lance directories. DBMaster opens all of these as one
 table.
 
 - **File > Open table folder...** picks a directory. Delta Lake
@@ -1485,7 +1690,7 @@ table.
 
 ## Lance datasets
 
-Lance is the one of these Octa also writes: **File -> Save As...** with a name
+Lance is the one of these DBMaster also writes: **File -> Save As...** with a name
 ending in `.lance` creates a dataset, and Save writes back to the one you opened.
 
 - The first use downloads DuckDB's `lance` extension, about 100 MB, which takes
@@ -1493,13 +1698,13 @@ ending in `.lance` creates a dataset, and Save writes back to the one you opened
   afterwards.
 - Every save adds a new version holding the whole table. The version before stays
   in the folder, so a failed save changes nothing, but the folder grows with each
-  save. Auto-save therefore skips these tabs. Octa cannot list the versions yet,
+  save. Auto-save therefore skips these tabs. DBMaster cannot list the versions yet,
   and it rebuilds no index built on the dataset.
 - Column types are kept, including vectors, lists and structs. These show as text
   such as `[0.5, 1.5]`, which you can edit. A value that no longer fits its column
   stops the save with an error.
 - Durations are written as text. Lance refuses a column name holding a dot.
-- Octa will not write over a plain file or a folder holding other files.
+- DBMaster will not write over a plain file or a folder holding other files.
 - A dataset is a folder, so it cannot go into an encrypted zip, be uploaded to
   cloud storage in one piece, or be split by a size limit.
 - A `.lance` file inside the dataset's `data` folder is one piece of the table,
@@ -1524,7 +1729,7 @@ Clicking a picture in the Notebook view opens it here too.
 
 ## What you see
 
-Octa reads the first bytes of the cell, never a file or column name, to tell
+DBMaster reads the first bytes of the cell, never a file or column name, to tell
 what it holds.
 
 - PNG, JPEG, GIF, WebP, SVG: the picture and its size in pixels. A very
@@ -1550,12 +1755,12 @@ back to the hex dump.
   suggested name carries the right extension.
 - **Open in default app** writes a copy to a temporary folder and hands it to
   the program your system uses for that kind of file. The copy is deleted
-  when Octa closes. Octa runs nothing itself.
+  when DBMaster closes. DBMaster runs nothing itself.
 "#;
 
 pub const MAIL_FILES: &str = r#"# Mail, Calendar and Contact Files
 
-Octa opens saved mail and calendars as tables, read only:
+DBMaster opens saved mail and calendars as tables, read only:
 
 - `.eml` one saved mail, `.mbox` a whole mailbox
 - `.msg` / `.oft` one item saved from Outlook, `.pst` a whole Outlook mailbox,
@@ -1605,7 +1810,7 @@ Small (20 px), Medium (32 px) or Large (48 px).
 
 Choose the thumbnail size under **Settings > Table**. Cells containing an image address or a SQLite image attachment show previews as they enter the visible grid. Web previews are cached on disk. For file paths in a sheet, open the image viewer and choose the folder containing the images when prompted.
 
-In a writable SQLite table, right-click a cell and select **Import image...**. Choose a local file or paste an HTTP or HTTPS address and select **Save**. DBviewy opens the **Bildimporte** table. The image and its compressed thumbnail travel with the database. Repeat imports of the same bytes and source reuse the same entry.
+In a writable SQLite table, right-click a cell and select **Import image...**. Choose a local file or paste an HTTP or HTTPS address and select **Save**. DBMaster opens the **Bildimporte** table. The image and its compressed thumbnail travel with the database. Repeat imports of the same bytes and source reuse the same entry.
 
 ## Browse records and pictures
 

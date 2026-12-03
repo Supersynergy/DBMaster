@@ -1111,3 +1111,96 @@ fn incompatible_time_edits_leave_the_original_workbook_and_valid_peer_edit_in_pl
         assert_eq!(std::fs::read(&path).unwrap(), original);
     }
 }
+
+#[test]
+fn original_xlsx_accepts_large_exact_integer_but_aborts_a_lossy_edit() {
+    let (_dir, path, mut table) = fixture();
+    let part = "xl/worksheets/sheet2.xml";
+    let mut old = members(&path);
+    let prior_xml = String::from_utf8(old.remove(part).unwrap()).unwrap();
+    let precise = 4_000_000_000_000_000_000i64;
+    table.set(0, 0, CellValue::Int(precise));
+    save(&path, Some("Costs & sales"), &table).unwrap();
+    let mut new = members(&path);
+    let after_xml = String::from_utf8(new.remove(part).unwrap()).unwrap();
+    let expected_xml = prior_xml.replace(
+        r#"<c r="D4" s="1"><v>12</v></c>"#,
+        r#"<c r="D4" s="1" t="n"><v>4000000000000000000</v></c>"#,
+    );
+    assert_ne!(expected_xml, prior_xml);
+    assert_eq!(after_xml, expected_xml);
+    assert_eq!(new, old, "other workbook parts changed");
+
+    let mut reopened = ExcelReader.read_table(&path, "Costs & sales").unwrap();
+    match reopened.get(0, 0) {
+        Some(CellValue::Int(value)) => assert_eq!(*value, precise),
+        Some(CellValue::Float(value)) => assert_eq!(*value as i128, i128::from(precise)),
+        other => panic!("the exact value became {other:?}"),
+    }
+    assert_eq!(reopened.formulas, table.formulas);
+    assert!(same_value(
+        &CellValue::Int(precise),
+        &CellValue::Float(precise as f64)
+    ));
+    assert!(!same_value(
+        &CellValue::Int(i64::MAX),
+        &CellValue::Float(i64::MAX as f64)
+    ));
+
+    let bytes = std::fs::read(&path).unwrap();
+    reopened.set(0, 0, CellValue::Int(i64::MAX));
+    reopened.set(1, 0, CellValue::Int(77));
+    let err = save(&path, Some("Costs & sales"), &reopened)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("cannot be stored exactly") && err.contains("Export workbook"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(reopened.get(0, 0), Some(&CellValue::Int(i64::MAX)));
+    assert_eq!(reopened.get(1, 0), Some(&CellValue::Int(77)));
+    assert_eq!(reopened.edits.len(), 2);
+}
+
+#[test]
+fn editing_a_template_cell_keeps_its_validation_list_and_defined_names() {
+    use rust_xlsxwriter::DataValidation;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("template.xlsx");
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet().set_name("Orders").unwrap();
+    sheet.write_string(0, 0, "Status").unwrap();
+    sheet.write_string(0, 1, "Amount").unwrap();
+    sheet.write_string(1, 0, "Open").unwrap();
+    sheet.write_number(1, 1, 10.0).unwrap();
+    let list = DataValidation::new()
+        .allow_list_strings(&["Open", "Closed"])
+        .unwrap();
+    sheet.add_data_validation(1, 0, 50, 0, &list).unwrap();
+    book.define_name("Amounts", "=Orders!$B$2:$B$51").unwrap();
+    book.save(&path).unwrap();
+
+    let mut table = ExcelReader.read_table(&path, "Orders").unwrap();
+    let mut before = members(&path);
+    table.edits.insert((0, 1), CellValue::Float(12.5));
+    save(&path, Some("Orders"), &table).unwrap();
+    let mut after = members(&path);
+
+    let sheet_part = "xl/worksheets/sheet1.xml";
+    let old = String::from_utf8(before.remove(sheet_part).unwrap()).unwrap();
+    let new = String::from_utf8(after.remove(sheet_part).unwrap()).unwrap();
+    let block = |xml: &str| {
+        let start = xml.find("<dataValidations").expect("validation kept");
+        let end = xml.find("</dataValidations>").unwrap();
+        xml[start..end].to_string()
+    };
+    assert_eq!(block(&new), block(&old), "the dropdown list is unchanged");
+    assert!(new.contains("<v>12.5</v>"), "{new}");
+    // workbook.xml carries the defined names; it and every other part are
+    // byte for byte the same.
+    assert!(String::from_utf8_lossy(&before["xl/workbook.xml"]).contains("Amounts"));
+    assert_eq!(after, before);
+    let back = ExcelReader.read_table(&path, "Orders").unwrap();
+    assert_eq!(back.get(0, 1), Some(&CellValue::Float(12.5)));
+}

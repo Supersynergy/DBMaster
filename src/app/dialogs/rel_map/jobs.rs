@@ -24,8 +24,7 @@ impl OctaApp {
             tabs: ticked,
             folder: None,
             recursive: false,
-            positions: Vec::new(),
-            chip_offsets: Vec::new(),
+            canvas: layout::Canvas::default(),
             min_score_buf: format!("{:.2}", RelMapOptions::default().min_score),
             min_score: RelMapOptions::default().min_score,
             map: None,
@@ -38,9 +37,11 @@ impl OctaApp {
             db_tables: Vec::new(),
             db_columns: Vec::new(),
             db_fks: Vec::new(),
+            catalog_scope: None,
+            trail: None,
+            native_review: None,
             skipped_edges: 0,
             declared: false,
-            expanded: HashSet::new(),
             export_result: None,
             job: None,
             tab_sources: Vec::new(),
@@ -294,11 +295,11 @@ impl OctaApp {
         st.job = Some((slot.clone(), cancel.clone()));
         st.error = None;
         st.map = None;
-        st.positions.clear();
-        st.chip_offsets.clear();
+        st.canvas = layout::Canvas::default();
         st.db_tables.clear();
         st.db_columns.clear();
         st.db_fks.clear();
+        st.catalog_scope = None;
         st.skipped_edges = 0;
         let min_score = st.min_score;
         let cache = self.db_conn_cache.clone();
@@ -315,16 +316,31 @@ impl OctaApp {
                     let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
                     let ssh_secret =
                         octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
-                    let (columns, fks) =
-                        cache.with_conn(&conn, secret.as_deref(), ssh_secret.as_deref(), |c| {
-                            scan_db(c, catalog.as_deref(), &schemas)
-                        })?;
+                    let ((columns, fks), tag) = cache.with_tagged(
+                        &conn,
+                        secret.as_deref(),
+                        ssh_secret.as_deref(),
+                        |c| scan_db(c, catalog.as_deref(), &schemas),
+                    )?;
                     let built = build_db_map(&columns, &fks, None, DEFAULT_MAX_FILES);
+                    static NEXT_SCAN: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1);
+                    let scan = NEXT_SCAN.fetch_add(1, Ordering::Relaxed);
                     return Ok(RelMapJob::Map(Box::new(ScanResult {
                         map: built.map,
                         truncated: built.truncated,
                         skipped_edges: built.skipped_edges,
-                        db_data: Some((columns, fks)),
+                        db_data: Some((
+                            trail::CatalogScope {
+                                connection: conn.id.clone(),
+                                engine: conn.engine,
+                                tag,
+                                scan,
+                                catalog,
+                            },
+                            columns,
+                            fks,
+                        )),
                     })));
                 }
 

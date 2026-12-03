@@ -56,9 +56,9 @@ The default sub-mode picks itself based on inputs:
 - Two panes: left = active tab's text, right = picked file's text.
 - Line numbers in the gutter for both sides.
 - Diff markers in a centre gutter:
-  - `+` for a line added on the right.
-  - `-` for a line removed (present on the left only).
-  - blank for unchanged.
+    - `+` for a line added on the right.
+    - `-` for a line removed (present on the left only).
+    - blank for unchanged.
 - A **500 ms timeout** kicks in against pathological inputs (the
   diff algorithm has O(n²) worst-case). If the diff doesn't
   complete in time, Octa shows a *"diff too complex"* banner with a
@@ -126,7 +126,7 @@ logical column even if the names differ (`user_id` on the left,
 The numbers next to the columns show which fields are compared: 1 with 1,
 2 with 2, and so on. They follow the order you ticked. An unchecked side
 uses all its columns in file order. If the sides have different numbers
-of fields, pick matching counts before DBviewy shows any results.
+of fields, pick matching counts before DBMaster shows any results.
 
 Once you've picked columns, the diff renders three collapsible
 sections:
@@ -181,7 +181,9 @@ same key, then reports:
 
 The same key column name must exist on both sides; a missing key column
 raises an inline warning. Non-key columns are compared by name, so column
-order may differ between the two files.
+order may differ between the two files. The result keeps the left file's
+column order, and each right-hand row shows its values under the headings of
+the same name; a column the right file lacks stays empty there.
 
 Use Join when you care about "the same record, what changed?" and the
 two files are not necessarily in the same row order.

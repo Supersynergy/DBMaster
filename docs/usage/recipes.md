@@ -86,6 +86,15 @@ choose another one with **Choose folder...** (for example
 It is created the first time a recipe is saved there. **Use default**
 goes back to it. **Save recipe...** also opens in that folder.
 
+### Passing a recipe on without data
+
+**Save without data...** writes the same ticked steps but leaves out
+typed cell values (`set_cells`), which name rows by their IDs and hold
+the values you typed. Every other step keeps only column names and the
+options chosen in its dialog, so the file can go to a colleague without
+the table. The status bar says how many cell edits were left out. The
+button is greyed out while only typed values are ticked.
+
 ## Keeping recipes: one file per job
 
 **Recommended:** once a recipe does what you want, save it with **Save
@@ -116,7 +125,10 @@ of file you receive, and keep it apart from the data.
 ## Replaying
 
 Open next month's file, then **Edit -> Apply recipe...** and pick the
-`.ocp`. Opening a `.ocp` file from **File -> Open**, the folder sidebar
+`.ocp`. After **Run**, each step that ran shows what it did: the row and
+column counts before and after, and how many values changed in the first
+1,000 rows. Every step is measured on the same rows by position, so a
+step that removes or sorts rows also counts the rows that moved. Opening a `.ocp` file from **File -> Open**, the folder sidebar
 or the command line does the same.
 
 The dialog lists the steps before anything runs, and warns under any

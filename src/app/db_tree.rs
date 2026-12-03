@@ -13,6 +13,8 @@ use octa::ui::tree_filter::{self, RowFilter, TreeSearch};
 use super::cloud_browser::SignInState;
 use super::db_browser::{ConnSchema, DbHit, DbListState, join_path, split_path};
 
+use super::db_browser::catalog_match::{Term, leaf_matches, terms_below};
+
 const INDENT_PER_LEVEL: f32 = 14.0;
 
 /// What the user did in the Databases tree this frame.
@@ -37,6 +39,9 @@ pub(crate) struct DbTreeAction {
     pub(crate) sign_in: Option<String>,
     /// Open Settings at the Databases section with a blank form.
     pub(crate) add_connection: bool,
+    /// **Add as library...**: the Settings library form, prefilled with this
+    /// part of a connection: `(name to suggest, what it maps)`.
+    pub(crate) add_library: Option<(String, octa::sql::library::LibrarySource)>,
     /// Hide the Databases section.
     pub(crate) close: bool,
     /// Search every schema of the expanded connections for the query.
@@ -108,7 +113,9 @@ pub(crate) fn render_db_tree(
             draw_hit(ui, hit, &mut hit_action);
         });
     action.open = hit_action.open;
-    let needle = tree_filter::needle(search.query);
+    let needle = tree_filter::needle(search.query).unwrap_or_default();
+    let parsed = Term::parse(&needle);
+    let terms: Vec<_> = parsed.iter().collect();
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -122,7 +129,7 @@ pub(crate) fn render_db_tree(
                     conn,
                     catalog: None,
                     indent: INDENT_PER_LEVEL,
-                    filter: needle.as_deref(),
+                    filter: &terms,
                     sign_in,
                 };
                 draw_connection(ui, cx, &mut action);
@@ -140,7 +147,7 @@ fn draw_hit(ui: &mut egui::Ui, hit: &DbHit, action: &mut DbTreeAction) {
     let resp = ui
         .horizontal(|ui| {
             let resp = ui
-                .add(egui::Label::new(&hit.table).sense(egui::Sense::click()))
+                .add(egui::Button::new(&hit.table).frame(false))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(format!(
                     "{place}\n{}",
@@ -169,7 +176,7 @@ fn subtree_matches(
     listings: &HashMap<ConnSchema, DbListState>,
     conn_id: &str,
     path: &str,
-    needle: &str,
+    terms: &[&Term],
 ) -> bool {
     let child = |name: &str| {
         let mut parts = split_path(path);
@@ -179,16 +186,32 @@ fn subtree_matches(
     match listings.get(&(conn_id.to_string(), path.to_string())) {
         Some(DbListState::Catalogs(names)) | Some(DbListState::Schemas(names)) => {
             names.iter().any(|n| {
-                tree_filter::matches(n, needle)
-                    || subtree_matches(listings, conn_id, &child(n), needle)
+                let rest = terms_below(terms, n);
+                rest.is_empty() || subtree_matches(listings, conn_id, &child(n), &rest)
             })
         }
-        Some(DbListState::Tables(names)) => names.iter().any(|n| tree_filter::matches(n, needle)),
+        Some(DbListState::Tables(names)) => names.iter().any(|n| leaf_matches(terms, n)),
         Some(DbListState::Loading)
         | Some(DbListState::Error(_))
         | Some(DbListState::NeedsSignIn(_))
         | None => false,
     }
+}
+
+fn catalogue_row<'a>(
+    terms: &[&'a Term],
+    name: &str,
+    below: impl FnOnce(&[&Term]) -> bool,
+) -> (RowFilter, Vec<&'a Term>) {
+    let rest = terms_below(terms, name);
+    let row = if rest.is_empty() {
+        RowFilter::Show
+    } else if below(&rest) {
+        RowFilter::OpenForMatch
+    } else {
+        RowFilter::Hide
+    };
+    (row, rest)
 }
 
 /// A connection row and, when open, its root level. `cx` is the root's
@@ -204,7 +227,7 @@ fn draw_connection(ui: &mut egui::Ui, cx: TreeCtx<'_>, action: &mut DbTreeAction
     let root_key = (conn.id.clone(), String::new());
     // Connections always stay listed: they are where a search starts. A
     // match below one opens it.
-    let row = RowFilter::of(filter, &conn.name, |n| {
+    let (row, rest) = catalogue_row(filter, &conn.name, |n| {
         subtree_matches(listings, &conn.id, "", n)
     });
     let is_open = expanded.contains(&root_key) || row == RowFilter::OpenForMatch;
@@ -224,6 +247,9 @@ fn draw_connection(ui: &mut egui::Ui, cx: TreeCtx<'_>, action: &mut DbTreeAction
         if resp.clicked() {
             action.toggle = Some(root_key.clone());
         }
+        resp.context_menu(|ui| {
+            add_library_entry(ui, action, &conn.name, conn, None, None, None);
+        });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let refresh = ui
                 .add_enabled(
@@ -254,7 +280,7 @@ fn draw_connection(ui: &mut egui::Ui, cx: TreeCtx<'_>, action: &mut DbTreeAction
         draw_level(
             ui,
             TreeCtx {
-                filter: row.child_filter(filter),
+                filter: &rest,
                 ..cx
             },
             "",
@@ -279,7 +305,7 @@ struct TreeCtx<'a> {
     catalog: Option<&'a str>,
     indent: f32,
     /// The search box's needle, while it still applies at this depth.
-    filter: Option<&'a str>,
+    filter: &'a [&'a Term],
     /// Browser sign-ins started from the sidebar, by connection id.
     sign_in: &'a HashMap<String, SignInState>,
 }
@@ -305,7 +331,7 @@ fn draw_level(ui: &mut egui::Ui, cx: TreeCtx<'_>, path: &str, action: &mut DbTre
         Some(DbListState::Catalogs(cats)) => {
             for cat in cats {
                 let child = child_key(cat);
-                let row = RowFilter::of(cx.filter, cat, |n| {
+                let (row, rest) = catalogue_row(cx.filter, cat, |n| {
                     subtree_matches(listings, &conn.id, &child, n)
                 });
                 if row == RowFilter::Hide {
@@ -321,13 +347,16 @@ fn draw_level(ui: &mut egui::Ui, cx: TreeCtx<'_>, path: &str, action: &mut DbTre
                 if resp.clicked() {
                     action.toggle = Some(key.clone());
                 }
+                resp.context_menu(|ui| {
+                    add_library_entry(ui, action, cat, conn, Some(cat), None, None);
+                });
                 if is_open {
                     draw_level(
                         ui,
                         TreeCtx {
                             catalog: Some(cat),
                             indent: indent + INDENT_PER_LEVEL,
-                            filter: row.child_filter(cx.filter),
+                            filter: &rest,
                             ..cx
                         },
                         &child,
@@ -339,7 +368,7 @@ fn draw_level(ui: &mut egui::Ui, cx: TreeCtx<'_>, path: &str, action: &mut DbTre
         Some(DbListState::Schemas(schemas)) => {
             for schema in schemas {
                 let child = child_key(schema);
-                let row = RowFilter::of(cx.filter, schema, |n| {
+                let (row, rest) = catalogue_row(cx.filter, schema, |n| {
                     subtree_matches(listings, &conn.id, &child, n)
                 });
                 if row == RowFilter::Hide {
@@ -371,13 +400,14 @@ fn draw_level(ui: &mut egui::Ui, cx: TreeCtx<'_>, path: &str, action: &mut DbTre
                         ));
                         ui.close();
                     }
+                    add_library_entry(ui, action, schema, conn, cx.catalog, Some(schema), None);
                 });
                 if is_open {
                     draw_tables(
                         ui,
                         TreeCtx {
                             indent: indent + INDENT_PER_LEVEL,
-                            filter: row.child_filter(cx.filter),
+                            filter: &rest,
                             ..cx
                         },
                         schema,
@@ -418,7 +448,7 @@ fn draw_tables(
         Some(DbListState::Catalogs(_)) | Some(DbListState::Schemas(_)) => {}
         Some(DbListState::Tables(tables)) => {
             for table in tables {
-                if filter.is_some_and(|n| !tree_filter::matches(table, n)) {
+                if !leaf_matches(filter, table) {
                     continue;
                 }
                 let resp = indented(ui, indent, |ui| {
@@ -470,9 +500,39 @@ fn draw_tables(
                         ));
                         ui.close();
                     }
+                    add_library_entry(ui, action, table, conn, catalog, Some(schema), Some(table));
                 });
             }
         }
+    }
+}
+
+/// **Add as library...** in a node's menu: the library form opens with this
+/// part of the connection in it, and `name` as the suggested name.
+fn add_library_entry(
+    ui: &mut egui::Ui,
+    action: &mut DbTreeAction,
+    name: &str,
+    conn: &DbConnection,
+    catalog: Option<&str>,
+    schema: Option<&str>,
+    table: Option<&str>,
+) {
+    if ui
+        .button(octa::i18n::t("library.add_as"))
+        .on_hover_text(octa::i18n::t("library.add_as_hint"))
+        .clicked()
+    {
+        action.add_library = Some((
+            name.to_string(),
+            octa::sql::library::LibrarySource::Db {
+                connection: conn.id.clone(),
+                catalog: catalog.map(str::to_string),
+                schema: schema.map(str::to_string),
+                table: table.map(str::to_string),
+            },
+        ));
+        ui.close();
     }
 }
 

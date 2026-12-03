@@ -10,15 +10,27 @@
 
 pub const GETTING_STARTED: &str = r#"# Getting Started
 
-## DBviewy start screen
+## DBMaster top bar
 
-Open a file, create a table or choose one of the twelve recent files on the
-start screen. Paths and sizes distinguish similarly named files. Missing files
-are disabled. Shortcuts and the build version appear below the list.
+Search sits in the middle. The DBMaster menu at the left opens Settings,
+About and the command finder. Use the fold button at the right to hide
+the tool menus and ribbon. Focus that button with Tab, then use Enter.
+DBMaster remembers the choice after a restart. The tools remain under
+DBMaster. In a narrow window, Smartchat moves onto the next line.
 
-For local SQLite and DuckDB files, Open all tables (Ctrl+Enter) in the picker
-opens every table in its own tab. Open still selects just one table. Full
-tables are read into memory, so choose one table for very large databases.
+## DBMaster start screen
+
+Open a file, create a table or filter your recent files. Folder names and
+sizes distinguish similarly named files. Unavailable entries are grouped
+separately. **Browse folder** opens the DBMaster sidebar.
+**Open folder in file manager** asks for a folder and opens it in Finder,
+Explorer or your Linux file manager. **Show in file manager** on a recent
+file reveals its location without opening it in DBMaster.
+
+In the local database table picker, type a table or schema name. Literal
+matches appear before close spellings. Use the arrow keys to select a result
+and Enter to open it. All ticks only visible tables; hidden ticks do not open
+while filtered. Ctrl+Enter opens every table only with an empty filter.
 Opening does not write to the source database.
 
 > **Full documentation online:** <https://thorstenfoltz.github.io/octa/>
@@ -34,7 +46,7 @@ Open a file from **File > Open** (or **Ctrl+O**), pick one or more from the
 octa path/to/file.parquet other.csv
 ```
 
-Multiple files open into separate tabs. On macOS, Finder also accepts **Open With > Octa**.
+Multiple files open into separate tabs. On macOS, Finder also accepts **Open With > DBMaster**.
 
 Right-click an entry in **File > Recent files** for **Remove from list**, or
 **Clear all** to empty the list. The files themselves are not touched.
@@ -51,7 +63,7 @@ run a program you install yourself, found on your PATH:
 - `ollama`: the assistant on a local model
 - `claude`, `copilot`, `codex`: the assistant on a plan you already pay for
 
-Install the ones you need first. **Other Programs Octa Works With** has the
+Install the ones you need first. **Other Programs DBMaster Works With** has the
 install commands and what to do when one is not found.
 
 ## Greyed menu entries
@@ -68,7 +80,7 @@ window buttons on the right (with a custom title bar) keep their place and are
 never pushed off the edge.
 
 Drag-and-drop from the OS file manager is **not** wired up. On Linux
-Wayland sessions winit does not deliver drop events, and Octa does not
+Wayland sessions winit does not deliver drop events, and DBMaster does not
 subscribe to them on the other platforms either. Use **File > Open**
 to open files.
 
@@ -77,7 +89,7 @@ to open files.
 - Tabular columnar / data-science: Parquet, Avro, Arrow IPC, ORC and local
   Vortex files (`.vortex`, read-only). Vortex needs the signed DuckDB 1.5.6
   core extension. Run `INSTALL vortex;` in a matching DuckDB first, then open
-  the file in Octa.
+  the file in DBMaster.
 - Plain text / interchange: CSV, TSV, JSON, JSONL, XML, TOML, YAML
 - Office: Excel (`.xlsx`), OpenDocument Spreadsheet (`.ods`)
 - Databases (diff-on-save row edits, no schema changes): SQLite (`.sqlite`,
@@ -98,7 +110,7 @@ to open files.
 ### What a save keeps
 
 Writing a format is not the same as reproducing the file you opened.
-Octa works on a flat table of typed cells, and what a format carries
+DBMaster works on a flat table of typed cells, and what a format carries
 beyond that survives only where reader and writer were built as a pair:
 
 - Excel keeps cell formatting and formulas (both opt-in under
@@ -114,11 +126,11 @@ beyond that survives only where reader and writer were built as a pair:
   stands, or, for JSON and YAML, in the tree view, which keeps the nesting
   and rewrites only the layout.
 - Numbers in YAML and TOML are floating point by those formats' own rules:
-  past about 15 digits they round on reading; such a number Octa saves is
+  past about 15 digits they round on reading; such a number DBMaster saves is
   written as quoted text so no digit is lost. Quote it in the file to keep it
   exact. See **Exact Numbers**.
 - Excel always writes `.xlsx` structure whatever extension it read, and
-  SPSS variable / value labels are not carried into a `.sav` Octa writes.
+  SPSS variable / value labels are not carried into a `.sav` DBMaster writes.
 
 ## Read-only formats
 
@@ -157,7 +169,7 @@ beyond that survives only where reader and writer were built as a pair:
   `mysqldump`, `pg_dump` or `sqlite3 .dump` as its tables, ask for it by name
   with **File > Open as > SQL dump** or **View > Reopen as > SQL dump**;
   opening a `.sql` that turns out to hold CREATE TABLE and INSERT INTO says so
-  in the status bar and points at that entry. Octa
+  in the status bar and points at that entry. DBMaster
   scrubs the dialect off each statement and replays the file into a scratch
   database, then offers the same table picker a database file does. Statements
   no engine but the original could run are skipped quietly; when one carrying
@@ -206,7 +218,7 @@ Exporting writes values, not formulas, by default. Turn on **Settings > Saving f
 Write options > Excel > Keep Excel formulas when saving** to write the formula back
 instead. It is off by default for a reason worth knowing: Excel recalculates a
 formula when it opens the file, so the number in the saved workbook can end up
-different from the one Octa showed you.
+different from the one DBMaster showed you.
 
 Two things retract a formula, whatever the setting says, because keeping them
 would put a wrong answer in the file:
@@ -214,7 +226,7 @@ would put a wrong answer in the file:
 - **A cell you edited.** Your value is what you meant; a formula that would
   recompute over it is no longer true.
 - **A table whose rows or columns you moved, added or deleted.** A formula says
-  `=B2*C2`, and inserting a row changes what `B2` points at. Octa cannot
+  `=B2*C2`, and inserting a row changes what `B2` points at. DBMaster cannot
   rewrite the references, so it drops every formula rather than keep ones that
   now mean something else.
 
@@ -223,9 +235,10 @@ would put a wrong answer in the file:
 Turn on **Settings > Opening files > Offer repair on malformed files** and,
 when a CSV/TSV reads but looks malformed (bad encoding, stray control
 characters, a delimiter that disagrees with the extension, or rows with
-uneven column counts), Octa offers to clean it up on open. A UTF-8 byte
+uneven column counts), DBMaster offers to clean it up on open. A UTF-8 byte
 order mark at the start is fine and never asks for a repair. It lists
-what it found, shows a preview, and lets you **Repair and open**, **Open
+what it found (for uneven rows, the expected number of fields and the
+first line numbers to look at), shows a preview, and lets you **Repair and open**, **Open
 without repair**, or **Cancel**. When some rows have *more* fields than the
 header, a **Keep extra values (add columns)** option widens the table so the
 extra fields keep their own columns (named `column_4`, `column_5`, ...) instead
@@ -304,16 +317,12 @@ its existing shortcut.
 
 The zoom level always shows at the right end of the status bar, 100%
 included, between a **-** and a **+** button. Click either to zoom out or in
-by one step, or click the percentage to go back to 100%. The zoom section
-under **View** names the table as the target and includes **Reset (100%)**.
-Screen readers get an action name for each zoom button. **Ctrl+Plus**
+by one step, or click the percentage to go back to 100%. **View > Zoom** has
+the same buttons, plus **Reset (100%)** once it is not at 100%. **Ctrl+Plus**
 and **Ctrl+Minus** step between 25% and 500%, and **Ctrl+0** goes back to
 100%. A step is 5% unless you change it under **Settings > Appearance > Zoom
-step**, anywhere from 1% to 25%. Only the table zooms. Menus, the ribbon,
-tabs and the status bar keep their size. Each pane keeps its visible
-row when you zoom. The table zoom is remembered when you restart.
-To resize app text as well, change **Font size** under
-**Settings > Appearance**.
+step**, anywhere from 1% to 25%. Zoom scales the whole window and DBMaster starts at the
+zoom you last used; the size it scales is **Font size** under **Settings > Appearance**.
 
 ## Resizing rows and columns
 
@@ -337,6 +346,20 @@ when it first comes into view and counts as one line until then, so on a long
 table the scrollbar settles as you scroll. Dragging a row taller by hand does not
 change that setting: with line breaks off the extra space simply stays
 empty, the same as a column dragged wider than its content.
+
+## Named views
+
+Choose **View > Named views...** in a complete local table. Give the current
+view a name and save it. After restarting DBMaster, reopen the same file and
+sheet, then click the view's name. It restores column value, comparison and
+colour filters, row sort order and hidden columns without changing the file.
+When a reopened file has no colour marks or rules, the filter uses the
+matching rows saved with the view. It does not repaint cells.
+
+Views are stored locally for this file and sheet, independently of whether
+DBMaster reopens the previous session. If the column layout changes, the view
+won't be applied. Search, individually hidden rows and temporary mark or
+duplicate filters aren't saved in a named view.
 
 ## Focus cell guides
 
@@ -481,6 +504,18 @@ A visible gap in a free selection stays blank. **Ctrl+X** cuts only
 the cells it copies. One Ctrl+Z restores the whole cut. Paste does not
 skip hidden cells at the destination.
 
+A copy takes the rows the table shows. Rows the current filter or search
+hides and rows you hid stay behind, so a selected column copies only the rows
+on screen, and a block of cells across a filtered table comes out without
+blank lines for the rows in between. Hidden columns come along, as in a
+spreadsheet, unless you switch off **Copy hidden columns** under **Settings >
+Table View**. **Ctrl+X** empties exactly the cells it copied, and one Ctrl+Z
+puts them all back. The same rule holds for every **Copy as** format below.
+
+A cell holding a tab or a line break is copied in quotes, the way a
+spreadsheet copies it, so it pastes back as one cell, in Octa or in a
+spreadsheet. Pasting reads such quoted cells too.
+
 **Ctrl+V** pastes tab-separated text starting at the selected cell, and one
 Ctrl+Z takes the whole paste back. When the block has more rows or columns
 than the table, the table grows to fit it, as a spreadsheet does: new rows
@@ -534,11 +569,11 @@ step) and is movable/resizable. Type the number of **Decimals** (empty =
 Auto; a negative count rounds before the decimal point, e.g. -2 = nearest
 100) and pick a rounding mode (Normal / Up / Down). Fixed decimals pad
 with trailing zeros. Formats are display-only and per-tab; on **Save**
-Octa asks whether to write rounded values or full precision.
+DBMaster asks whether to write rounded values or full precision.
 
 ## Write options
 
-**Settings > Saving files > Write options** controls how Octa writes files, as
+**Settings > Saving files > Write options** controls how DBMaster writes files, as
 opposed to what it writes. It holds one expander per format, since no
 control in it applies to more than one: **Parquet** gets compression,
 rows per row group, dictionary encoding and column statistics; **CSV /
@@ -572,7 +607,7 @@ existing file was written, including whether it is compressed at all.
 
 ## Whitespace trimming on load
 
-With **Trim whitespace on load** on, Octa strips leading/trailing
+With **Trim whitespace on load** on, DBMaster strips leading/trailing
 whitespace from string cells **and column titles** when a file opens
 (interior spaces are kept), and shows a banner listing which columns
 changed. Both the trimming and the banner are under
@@ -604,7 +639,7 @@ column and one of amounts of time (`30:15:00`) as a Duration column. See
 
 ## European numbers on load
 
-A German or French export writes amounts as `1.234,56`. Octa recognises
+A German or French export writes amounts as `1.234,56`. DBMaster recognises
 both that and the English `1,234.56` when a file opens, and reads such
 columns as real numbers, so they sort by size, sum, chart and take part
 in SQL arithmetic instead of sitting there as text.
@@ -622,6 +657,11 @@ four in a European file and one point two three four in an English one.
 Groups after the first must be exactly three digits, which is why
 `31.12.2024` is never read as a number: it stays text, or becomes a
 date with **Detect dates on load** on.
+
+A whole number written with a leading zero, such as the postcode `01067` or
+the part number `0007`, is a code, not a number: its column stays text, so
+the zeros survive a save or a conversion to Parquet or Excel. A lone `0` and
+`0.5` are still numbers.
 
 Saving an edited file is described under **Saving**.
 "#;
@@ -669,16 +709,24 @@ pub const FORMULAS: &str = r#"# Formulas
 
 Cells support simple Excel-like formulas starting with **=**.
 
+Filter the formula examples by topic, for example **Rounding and maths**
+or **Dates**. The function name search applies within the topic. Switch
+back to **All topics** to search everything.
+
 In Insert Column, open **Formula examples...** to start from a working
 formula. You can also open it from **Find a command**. Choose a column
 and search for the English or German function name. Use the arrow keys
 and Enter from the search field to put the example into your draft.
 Esc keeps the old draft. The table changes only when you choose Add.
 
-In the ribbon's formula bar, press **Enter** or click the check mark to
-apply a draft. **Esc** or the cross cancels. Switching cells or tabs
-discards the draft. The name box uses the row numbers shown in the grid;
-formulas count from the first loaded row.
+To update a relationship lookup, count or sum in the current session,
+switch to its destination tab. In **Find a command**, open **Check
+relationship changes...**, select the output, then choose **Check changes**.
+The preview shows old and new values with their status. **Apply** updates
+only checked, unprotected rows. If either cell has changed since the last
+calculation, the result and status both stay as they are. One Undo reverses
+the update. The original tabs, destination key order and result
+columns must still match. Renamed or re-created outputs need a new calculation. Nothing is saved to disk by applying.
 
 - **Cell references**: A1, B2, AA1, etc. (column letter + 1-based row number;
   the column letter appears in each header).
@@ -704,7 +752,7 @@ formulas count from the first loaded row.
   `=STABW.S(A$1:A1)` measures the spread so far without rereading rows.
 - **`ZAHLENWERT(A1;",";".")`** turns text such as 2.500,27 into a number.
   The arguments after the source are its decimal and grouping separators.
-  Use NUMBERVALUE in English. DBviewy uses stable defaults, not the display
+  Use NUMBERVALUE in English. DBMaster uses stable defaults, not the display
   language. An empty source gives zero. A grouping mark after the decimal
   or other unexpected text gives no result.
 - **`PERCENTILE.INC(A1:A100,95%)`** finds the 95th percentile, for
@@ -724,6 +772,21 @@ formulas count from the first loaded row.
 - **`TRUNC(A1)`** drops the fractional part, so -8.9 becomes -8.
   Give it a second argument to keep a specific number of places.
   In German use KÜRZEN. Find all three in **Examples** in **Insert Column**.
+- **`CEILING.MATH(A1,12)`** rounds up to a multiple of 12 for orders
+  shipped in full cartons. **`FLOOR.MATH(A1,12)`** rounds down.
+  A nonzero third argument reverses the direction for negative values.
+- **`MROUND(A1,12)`** takes the nearest multiple, with halfway values
+  away from zero. Use a negative step with a negative number. Open
+  **Examples** to find OBERGRENZE.MATHEMATIK, UNTERGRENZE.MATHEMATIK or
+  VRUNDEN, then replace the sample step of 12.
+- **`PMT(5%/12,36,A1)`** calculates the monthly payment for the loan in A1.
+  **`PV(5%/12,36,-A1)`** calculates the balance needed to fund withdrawals.
+  **`FV(5%/12,36,-A1)`** grows regular deposits. Paid amounts are negative.
+  The fourth argument is an optional target balance (PMT or PV) or starting
+  balance (FV). A fifth argument of 1 pays at the beginning of each period;
+  omit it or use 0 to pay at the end. The formulas do not include fees.
+  In **Find a command** type PMT, PV, FV, RMZ, BW or ZW, or browse
+  **Payments** in the formula examples. Check the sample rate and term.
 - **`NPV(10%,A1:A4)`** discounts regular payments from the end of
   period one. Add payments made today separately. Enter zero to keep
   a period with no payment; blank and non-numeric cells are skipped.
@@ -832,6 +895,15 @@ XOR return 1 or 0. `=IFS(A1>=500,20,A1>=100,10,TRUE,0)` takes the
 first matching tier; TRUE supplies the default. German names: UND,
 ODER, NICHT, XODER and WENNS, with WAHR or FALSCH as constants.
 
+Use `=SWITCH(A1,"Paid",10,"Open",5,0)` to assign a number to a
+status. The first match wins; 0 is the default here. Case does not
+matter, but a text code remains distinct from a number. Use
+`=CHOOSE(B1,10,20,30)` to choose a number by its position, starting
+at 1. An index of 2.9 selects the second number. Both return a
+numeric value and calculate only the chosen result. Their German
+names are ERSTERWERT and WAHL. Find the drafts in the Logic topic,
+then replace the sample labels and amounts.
+
 **Lookups**: `=XLOOKUP(D1,A1:A20,B1:B20,-1)` finds D1 in A and returns
 the matching number from B; it uses -1 only if no key matches.
 `=XMATCH(D1,A1:A20)` returns the position starting at 1. Exact matching
@@ -889,24 +961,238 @@ the holidays; `"0000110"` makes Friday and Saturday days off.
 German names are NETTOARBEITSTAGE and ARBEITSTAG.
 
 When inserting a column via **Columns > Insert column**, you can type a formula
-into the **Formula** field. Open **Preview (sample)** to see results for
-up to the first three loaded rows without changing the table. **Add**
-recalculates the formula for all loaded rows, even if some are filtered out.
+into the **Formula** field. **Formula row scope** chooses which rows get
+results: selected visible rows, visible filtered rows, the current loaded
+page (including hidden rows), or the whole loaded table. Find this control
+through **Find a command** as well. **Preview (sample)** shows the scope,
+output row count and up to three results without changing your data.
+If the target selection or filter changes, preview again before adding.
+A partial or server-filtered view cannot claim whole-table coverage; its
+results open in a separate tab with row positions from the loaded view.
+On a complete local table, unselected output cells stay blank and one Undo
+removes the column and its values.
 
-The formula is treated as a row-1 template and
-applied to every row (e.g. `=SUM(A1:C1)` becomes `=SUM(A3:C3)` on row 3).
+The formula is treated as a row-1 template relative to the loaded page and
+applied to each target row without renumbering (e.g. `=SUM(A1:C1)` becomes `=SUM(A3:C3)` on row 3).
 Put `$` before a row number to keep it fixed: `=ROUND(A1*$B$1,2)` uses
 B1 on every row, and `=SUM(A$1:A1)` creates a running total. A dollar
 sign before a column letter alone does not fix the row. References use
 the original columns even if you insert the result in the first position.
 The calculated values do not automatically update when you edit an input later.
-With a fixed start and a moving end in the same column, DBviewy reads
+With a fixed start and a moving end in the same column, DBMaster reads
 only new cells. Try `SUM(A$1:A1)` for a running total,
 `AVERAGE(B$1:B1)` for a running mean, or `COUNTBLANK(C$1:C1)` for missing
 entries so far. `COUNT` and `COUNTA` use the same approach.
 
 Division by zero yields no numeric result. Inline editing keeps the input
 as text; Insert Column leaves that result empty.
+
+### Calculate an aggregate on a full DuckDB table
+
+Open a local DuckDB base table and use **DuckDB full-table formula** in
+**Find a command**. Choose COUNT(*), COUNT, COUNT(DISTINCT), SUM, AVG, MIN
+or MAX and a column when required. COUNT(DISTINCT) counts each different
+non-NULL value once, according to the column's DuckDB comparison rules.
+It has a memory limit and does not use temporary disk storage.
+If the count exceeds that limit, compatible text and integer columns are
+checked in several passes. DBMaster never shows an unfinished count.
+For paged DuckDB tables you can also use every row
+kept by the filters that DuckDB has applied. A pending or unsupported
+filter is not silently dropped. The result shows the source, scope, SQL
+function, matching row count and native result type. DuckDB runs locally
+and read-only; the source stays unchanged and only the result opens in a
+new tab. This does not run Excel formulas or send queries to servers.
+
+### Find the historical record for an event
+
+Open the event and history tables, then choose **Time-valid relationship**
+in the Relationship map or in **Find a command**. Pick the exact key
+pairs, event date, validity start and validity end. The start date is
+included and the end date is excluded. A NULL end leaves a period open.
+Use date columns, not text or timestamps with time zones.
+
+The report distinguishes a unique match, a gap, overlapping periods
+and an invalid source value. For each event it shows both tables and the
+row numbers and bounds of up to two witnesses. An optional history
+column is copied only for a unique match. Both source tabs must be
+fully loaded. The report is detached and never edits them.
+
+### Review source priority before merging
+
+Open **Review source priority** from **Find a command**, or enable the
+verified mode when merging versions. Choose complete sources and unique
+typed key columns. Assign priorities to the sources; 1 is highest.
+Preview the cell suggestions, then confirm the current ranking. When
+equally ranked sources disagree, the conflict stays open. Decisions
+about deleting a whole row are always manual. A separate evidence tab
+keeps the original conflicting values and identifies their sources.
+The merged result opens separately; source tabs and files are unchanged.
+
+### Read values in a relationship formula preview
+
+After renaming or moving an input column, **Check changes** follows it
+only when the edit history still identifies the original. The preview
+shows old and current names and the type. A replacement with the same
+name is not the original. Output columns must still have their original
+names. Model packages use the current names of the verified inputs and
+need their own bindings on import.
+
+A lookup, refresh or model preview labels values by type. The text "0",
+the number 0, an empty string and NULL are different values. No matching
+reference row is also distinct from a matched row containing NULL. Lookup
+results keep their date, timestamp or boolean type when applied or refreshed,
+including when a model package calculates the lookup on its bound tabs.
+
+For sums, the evidence gives counts and example reference rows for NULL,
+empty text, zero amounts and invalid amounts. A group with only missing
+amounts gives NULL; a group of zero amounts gives zero. Numeric text is
+included only when it can be read as an exact amount.
+
+Use **Find a command > AND/OR groups for related rows...** to open a
+grouped count for the active table. It opens a draft only. You still
+choose the keys, check the relationship and confirm the new columns.
+
+For counts and sums, **AND/OR groups** combines up to six typed
+conditions in four group levels. Use **Text: contains** for a
+non-empty literal substring, or `<`, `<=`, `>` and `>=` for whole
+numbers. Text matching preserves case and accents. Text and fractional
+values are not converted to whole numbers. For example, count open leads in
+Germany or Austria once per row. The preview shows the conditions that
+admitted each sample row. Grouped formulas cannot be exported in model
+packages.
+
+Choose the filter column first. The comparison menu only offers typed
+comparisons supported by its declared type. Switching columns does not
+replace a comparison you already chose.
+
+Use **Timestamp threshold** for timestamps without a time zone, for example
+`2026-03-01 09:30`. Date, time and fractional seconds are compared together.
+Text, dates without a time, and zoned timestamps are not converted.
+Find the grouped editor by searching for **Timestamp threshold**.
+
+Use **Clock threshold** to compare declared time-of-day columns, for
+example to count open requests before `09:30`. A night shift can combine
+`>= 22:00` and `< 06:00` in an OR group. Durations, dates, timestamps and
+text are not converted. Fractional seconds are compared without rounding.
+Find the grouped editor by searching for **Clock threshold**.
+
+Use **Date threshold** for a typed date column. For example, count open
+invoices on or after `2026-03-01`. Use a date in year-month-day order.
+Text and timestamp columns are not converted to dates. Find the grouped
+editor by searching for **Date threshold** in Find a command.
+
+Use **Decimal threshold** for a Decimal128 reference column. For example,
+count open invoices where the amount is greater than `10.05`. Use a point
+or comma, without thousands separators. DBMaster compares without rounding,
+even if the threshold has more fractional digits than the column. It does
+not convert a text or floating-point column into a decimal column.
+
+### See dependencies before applying a relationship formula
+
+Select **Show formula dependencies** in the relating formula form before
+adding or refreshing. An arrow leads from the formula to a column it
+reads. The details list the exact source and reference binding, including
+key, value and filter columns. Verified formulas appear in dependency
+order. A cyclic group or an unverified binding blocks the calculation;
+a replaced column is not accepted just because its name matches.
+Through **Find a command > Formula dependencies**, you can inspect a
+tracked relationship formula without changing either table. This graph
+does not validate Excel formulas, scripts or SQL.
+
+### Compare and restore formula versions
+
+Open **Find a command > Formula versions** and save the active stand before
+trying a different value column or aggregation filter. Create the variant
+under a new name. The preview shows formula changes, calculation order and
+changed row counts. Apply the previous named stand to roll back the group.
+A stand uses current data across all open tracked relationship formulas for
+this session. It does not keep or restore old rows. A manual change to a
+result, an unverified input, a read-only output, or a cycle stops the apply.
+Versions are available until DBMaster closes.
+
+### Check expected formula results
+
+Select a destination row and open **Formula test cases** in the dialog
+for refreshing a tracked relationship formula. Name the case and select
+an expected value and status. You can take the saved result or specify a
+typed value. The refresh or formula-version preview checks the newly
+calculated result. A mismatch, a lost or ambiguous row binding, or a
+manual edit to that result prevents the whole apply. Cases stay in the
+current session and belong to the formula, across all its named versions.
+
+### Export portable search and formula definitions
+
+Open **Find a command > Export model package** and choose the current
+lead search and/or tracked relationship formulas. The preview shows the
+exact JSON. Column metadata, source roles, rule structure and dependency
+links are retained. Search terms and formula filter values become empty
+typed parameters. No row, file path, connection detail, case value or
+historical result is included. Saving creates a new local JSON file.
+
+To keep reusable names, enable **Named parameters (V2)** and make a
+preview. The proposed names come from each input's role, not the
+current value. Edit them and preview again before saving. Names
+must start with a lowercase ASCII letter, be unique and use up to 40
+lowercase letters, digits or underscores. Do not put customer data in
+names. Values still have to be provided on import. Leave the option
+off to export the older V1 format.
+
+### Preview an import before applying
+
+Through **Find a command > Import model package**, select the destination
+for each source role, then match the columns and fill in the parameters.
+Both V1 and V2 open; the fields show their purpose and type.
+Review the calculated values, search scope and any conflicts. The same
+lookup runs against current mappings and planned outputs. The preview uses the lead view's grouping, result filter and sort
+order, so Review shows only ambiguous rows. The comparison lists position changes separately from added or removed evidence, with up to three examples for unambiguously matched cards. The comparison also shows when the verified
+company or city context changes, without repeating the values. Whole files and larger open
+tabs are compared in the background. Clean CSV and TSV tabs also use the
+whole file if the model adds no calculated columns to those tabs.
+Cancel stops the
+preview without applying the model. Incomplete runs name the affected
+files or tabs instead of showing an unreliable change count.
+Sources beyond the loaded-table safety limit are listed separately. A missing binding,
+a collision or a change after the preview blocks the whole apply.
+Acceptance adds new formula columns in memory and loads the search model
+without running the search or writing to sources.
+
+### Find a company by a different known name
+
+In Lead search, choose **Company aliases**. Save the current company name
+and alternate or former names as a named group. A single company lookup can
+match other known names in the group. It still shows the name from the
+source, with an alias match reason. A name used by different companies is
+not expanded automatically. Named groups are local and do not write to the
+source tables.
+
+### Search only people, companies or locations
+
+Choose a **Result type** in the single Lead search and then run the
+search. The specified fields are matched before ranking or applying the
+result limit. Locations must match after normalization. Choose **All**
+to include exact emails and IDs as usual. Saved searches and exported
+lead models retain the type.
+
+### Show the sources of a calculated result
+
+Select a row in the result tab. Open **Find a command** and choose
+**Show formula lineage**, then select the saved result and press
+**Show formula lineage** in the dialog. The evidence opens in a separate
+tab and also works in read-only mode. It shows the result and status, the
+input key, the matched reference rows, and the value and filter cells
+that were read. A row excluded by a filter does not supply a value. A
+duplicate lookup key shows candidates without choosing one.
+
+If an input is itself a tracked relationship formula, the report steps
+into its confirmed inputs. It does not substitute a different relationship
+or infer missing history. Changed snapshots, superseded formulas, manual
+overrides and missing tabs are marked as unproven, even if a recalculation
+would return the same value. A refresh with changed inputs confirms only the
+rows it actually rewrote. Re-created input columns and restructured rows
+do not inherit proof. The report uses current session evidence, not saved
+formulas from arbitrary workbooks. Long paths and large groups show
+explicitly limited evidence rather than claiming every row was shown.
+
 "#;
 
 pub const SORTING: &str = r#"# Sorting
@@ -969,7 +1255,7 @@ by default; switch to the right under **Settings > Directory Tree**). Click
 any file in the tree to open it in a new tab. **File > Close directory**
 hides the sidebar without touching the open tabs.
 
-By default the sidebar lists only sub-folders and files Octa can open, so a
+By default the sidebar lists only sub-folders and files DBMaster can open, so a
 folder full of unrelated files stays readable. Turn off **Show only openable
 files** under **Settings > Directory Tree** to list every file instead.
 Files without an extension are hidden while the filter is on.
@@ -993,17 +1279,25 @@ on window focus and every ten seconds while the sidebar is visible (a
 setting; 0 leaves only open and save), always on a worker thread.
 
 For multi-table databases (SQLite, DuckDB), a picker dialog lists tables and
-their row counts before any data loads.
+their row counts before any data loads. Click a table to see its columns.
+**Open table** or a double-click on its name opens that one; tick several (or
+press **All**) and **Open ticked tables** opens each in its own tab.
 
-## Files opened from outside Octa
+## Files opened from outside DBMaster
 
-While Octa is open, double-clicking a file in Explorer, Finder or your file
-manager, or running `octa sales.csv` in a terminal, adds a tab to that Octa
+While DBMaster is open, double-clicking a file in Explorer, Finder or your file
+manager, or running `octa sales.csv` in a terminal, adds a tab to that DBMaster
 and brings its window forward. If the system will not let a window jump in
 front of what you are doing (Windows and Wayland sometimes refuse), its
-taskbar entry flashes instead. Starting Octa without a file still opens a
-second window. **Settings > Window > Open files in the running Octa** turns
+taskbar entry flashes instead. Starting DBMaster without a file still opens a
+second window. **Settings > Window > Open files in the running DBMaster** turns
 this off; it takes effect at the next start.
+
+On macOS, Finder lists Octa under **Open With** for the data formats it
+reads, without making it the default app. Opening a file from there, double
+clicking one Octa is the default for, or dropping one on Octa's Dock icon
+opens it in a tab, also when Octa was not running yet. Finder always hands
+the file to the Octa already open, whatever the setting says.
 "#;
 
 pub const REFRESH_TAB: &str = r#"# Refresh a Tab
@@ -1012,7 +1306,7 @@ pub const REFRESH_TAB: &str = r#"# Refresh a Tab
 the cloud object or the API endpoint the tab came from. Press Ctrl+R for the
 active tab, or right-click any tab and choose **Refresh**.
 
-By default Octa asks where the fresh data goes:
+By default DBMaster asks where the fresh data goes:
 
 - **Refresh this tab** replaces the tab's contents. The tab keeps its place,
   its pin and its name.
@@ -1025,7 +1319,7 @@ those changes away.
 
 A tab with one sheet of a workbook, or one table of a database file, reads just
 that sheet or table. A cloud tab downloads the object again rather than
-rereading the old copy. Result tabs worked out inside Octa (SQL results,
+rereading the old copy. Result tabs worked out inside DBMaster (SQL results,
 summaries) have no source, so **Refresh** is greyed out for them.
 
 The read runs in the background; the tab only changes once the data has
@@ -1040,7 +1334,7 @@ watched live. Open the file, then choose **View > Follow file**.
   computer. Where it does not apply, the entry is greyed out and its tooltip
   says why: not a local file, another format, large-file mode, or a tab that
   holds only part of the file (load the whole table first).
-- Octa checks the file every second and adds only the new rows. A half-written
+- DBMaster checks the file every second and adds only the new rows. A half-written
   last line waits until its line break arrives, so only complete lines appear.
 - New rows are highlighted with the same colour and duration as the SQL change
   highlight (**Highlight SQL changes** and **Highlight duration (seconds)** in
@@ -1074,13 +1368,13 @@ In the dialog, type the number of seconds into **Every (seconds)** and click
   BigQuery, Athena and Snowflake bill every read, so they use **Minimum on
   billed engines (seconds)** (60 by default). For those engines the dialog also
   warns once per session that every read is billed.
-- Changed rows are highlighted, using the same setting as above. Octa matches
+- Changed rows are highlighted, using the same setting as above. DBMaster matches
   rows by the connection's key columns when it has them, and by position
   otherwise.
 - While the tab has unsaved edits, auto-refresh pauses, and a result that
   arrives after you started editing is dropped with a message. Your edits are
   never overwritten.
-- If a read fails, Octa simply waits for the next one.
+- If a read fails, DBMaster simply waits for the next one.
 - The status bar always says where the tab stands. A filled dot and
   **Auto-refresh N s** while it runs, or a paused message while edits are
   pending: click to stop. A hollow dot and **Auto-refresh off** otherwise: click
@@ -1101,13 +1395,80 @@ any case. A schema or folder with a match below it opens by itself; one whose
 own name matches shows everything inside it. Connections always stay listed.
 This only covers what the tree has already loaded, so it is instant.
 
+In Databases, words can match different levels on the same path. Type
+`orders finance west` for orders in finance on West, in any word order.
+Try `muenchen rechunng` for the table Rechnung on München. Literal
+matches come before spelling variants and typos. Four letters allow one
+edit, eight allow two. Use double quotes for a literal phrase. Short
+terms, dates and codes containing digits are never typo-corrected.
+The result opens the original table. Cell values are not searched.
+
+In **Lead lookup** (F6), a repeated simple name or company search can reuse
+recent DuckDB matches in memory, even if only case, accents or punctuation
+changed in the query. IDs and emails are checked anew. DBMaster checks the
+DuckDB file and its write-ahead log before reusing matches. Detailed filters,
+rules and edited tabs are searched anew. No index file is written.
+
+For several IDs or emails, choose **Lead batch search** in **F6 > Lead
+lookup** or in **Find a command**. A company or person query with an explicit
+type carries over into an empty batch form, with the same source scope.
+Nothing runs until you start it. An existing batch is kept.
+Enter one item per line (up to 500) and select
+**Search**. Select a result to see which source and field matched. A row
+can show one match, ambiguity, no match, or an incomplete check. Use
+**Original row** to locate a verified ID or exact email in an open tab,
+including addresses with non-ASCII characters, even after sorting. Text IDs such as `001` stay distinct from integer `1`. A mixed-alphabet batch can skip unrelated ASCII addresses in open tables and file scans without weakening the exact check.
+Name batches can show a separate **ß/ss spelling variant** from an original
+source. It is not a ranked result or proof that two identities match.
+If the row changed or identical rows cannot be distinguished, the jump stops.
+File-only CSV and TSV batches continue reading without waiting for the search
+panel to redraw. Edited tables are searched as loaded.
+Partially loaded tabs cannot prove that a value is absent. A local SQLite file can
+be searched across its ordinary tables, including tables not open as tabs.
+If a tab has unsaved changes, the search uses the open tabs for that file.
+XLSX and XLSM can search worksheets that are not open as tabs. Select a
+sheet with **Table/sheet**. Stored formula results can match, but the
+search does not recalculate formulas. Unsaved workbook edits keep the
+search on the open tabs.
+An eligible local CSV, TSV or Parquet file can be searched past the
+loaded page. Parquet checks the required fields across its row groups.
+DBMaster verifies the file version and keeps unsaved edits separate.
+The search does not edit tabs, source files or contacts.
+The **Company names** and **Person names**
+modes take up to 32 names, allow typos, and show suggestions with their
+character distance. Repeated raw spellings in compatible DuckDB tables
+can be processed together without merging their original rows. The text
+filter runs after grouping for DuckDB scans that use a name dictionary,
+including eligible nested names. Use
+**Original row** for a supported source or a
+verifiable open-tab match. Company and city appear when the source row
+and fields still agree with the result. The suggestion does not confirm identity. When the first two hits share one
+spelling, the best different spelling is shown separately if available.
+The original two witnesses remain visible.
+
+**Filter by status** narrows the batch list without running a new search.
+Choose one result, needs review, not found or an incomplete check. A
+partially checked line is not a confirmed miss. Line numbers and duplicates
+stay intact. The default export includes the entire batch. To export only
+the filtered input lines and their evidence, choose **Preview visible batch
+rows**. Source coverage describes the whole search.
+
+**Lead review export.** Open a preview tab from a completed single or batch
+search. The report keeps the visible results or the batch input order,
+with match reasons and coverage. An additional spelling is exported as a
+witness without a rank, after the two ranked witnesses. Inputs, values and source details are
+hidden unless you choose **Include private values**. The preview does not
+write a file or change the source. Use **Save As** to keep it. Choose Excel
+to preserve leading zeroes in IDs.
+
 **Search all.** Press Enter or click **Search all** to look through the parts
 you have not opened yet, in the background:
 
-- Databases: every table of every expanded connection. Most engines answer
-  this with one catalogue query per connection (or per catalog), so it takes
-  seconds. BigQuery, Athena and catalogs without an `information_schema`
-  are walked schema by schema instead, stopping after 500 schemas.
+- Databases: schema and table names of expanded connections, not table rows.
+  SQL Server, Trino, Snowflake, Databricks, BigQuery and Athena walk the
+  connector's own listings. Failed catalogue queries also fall
+  back to that walk, which stops after 500 schemas. Trino can also
+  cap a list of names at the initial row limit.
 - Cloud: every file and folder below every expanded connection (inside the
   opened buckets, for a whole-account connection), stopping after 10,000
   objects. Type a `/` to match the whole path instead of the name, for
@@ -1173,7 +1534,7 @@ A coloured chip with the group's name sits before its tabs, and each member is
 underlined in the same colour. Hovering a member names its group.
 
 - **Click the chip** to fold or unfold the group. Folding while a member is
-  active moves to the nearest tab outside the group. Octa refuses to fold when
+  active moves to the nearest tab outside the group. DBMaster refuses to fold when
   every tab is in the group.
 - **Right-click the chip** for **Rename and colour...**, **Tile group** (the
   three layouts), **Untile**, **Ungroup** and **Close group**. Close group asks
@@ -1232,36 +1593,39 @@ Files that no longer exist on disk are silently dropped from the
 list. Scratch tabs (no source path) cannot be pinned; the menu
 entry is greyed out for them.
 
-## Unsaved changes are NOT auto-saved
+## Pinning does not save a tab
 
 Pinning does not change save semantics in any way. Closing the
 application or closing the tab with unsaved changes still runs the
 standard Save / Don't Save / Cancel dialog. The pinned tab reopens
-on next launch with whatever is on disk - any unsaved edits from
+on next launch with whatever is on disk, so any unsaved edits from
 the previous session are gone if you didn't save them. Save with
-Ctrl+S (or Save as) before quitting.
+Ctrl+S (or Save as) before quitting, or turn on Auto-save (see
+Saving).
 
 ## Reopen last session
 
 **Settings > Opening files > Reopen last session** (off by default) opens the files
-again that were open when you closed Octa, like a browser restoring its tabs.
+again that were open when you closed DBMaster, like a browser restoring its tabs.
 Moved or deleted files are skipped, and tabs without a file behind them
 (results, charts) are not reopened. Unsaved changes are not kept.
 
 SQL editors come back too, with their text whether it was saved or not and
 their `.sql` file, on the tab they were on, or on a blank tab when that tab
 stays closed. Bringing an editor back connects to nothing and fetches nothing,
-so results, attached databases and the **Run on** choice stay behind. A SQL
+so results, libraries a query set up and the **Run on** choice stay behind. A SQL
 panel you closed first does not come back, and with **Settings > SQL > Keep the SQL
-editor open** off the editors end with Octa.
+editor open** off the editors end with DBMaster.
 
 Cloud objects and database / API tabs need their own switch on top:
 **Also reopen cloud objects** downloads each object again at every start
 (time, and possibly data transfer costs), and **Also reopen database and API
 tabs** queries each server again at every start, which can wake a warehouse
-and cost money, or ask you to sign in again. The list and the editors' text
-are kept in `session.toml` in the settings folder, readable only by your user;
-turning the setting off deletes it.
+and cost money, or ask you to sign in again. Fetched library tables are kept
+by a switch of their own, **Keep fetched tables when Octa closes** under
+**Settings > SQL > Libraries**, which needs no Reopen last session. The list
+and the editors' text are kept in `session.toml` in the settings folder,
+readable only by your user; turning the setting off deletes it.
 "#;
 
 pub const PDF_EXPORT: &str = r#"# Export to PDF
@@ -1324,7 +1688,7 @@ view the file prints as the table you see there.
 
 ## Fonts
 
-The PDF carries Octa's own fonts (Roboto for text, JetBrains Mono for code), so
+The PDF carries DBMaster's own fonts (Roboto for text, JetBrains Mono for code), so
 it looks the same on every machine. Characters those fonts lack, such as
 Chinese or Arabic, come from your system's fonts. Colour emoji cannot be
 embedded in a PDF, so an emoji only prints where a plain font has it.
@@ -1346,15 +1710,15 @@ pub const SAVING: &str = r#"# Saving
   as: the questions** below).
 - **File > Save with password** writes the table into a password-protected
   zip (AES-256). Only a zip is written: `report.csv` becomes `report.csv.zip`.
-  Octa opens it (File > Open); so do 7-Zip (Windows) and Keka (Mac). The zip
+  DBMaster opens it (File > Open); so do 7-Zip (Windows) and Keka (Mac). The zip
   tools built into Windows and Mac cannot, so a double-click will not work.
   See **Password-Protected Files**.
 - Closing a tab or quitting with unsaved changes prompts a confirmation
   dialog (**Save / Don't Save / Cancel**). Quitting asks about every modified
-  tab in turn and shows each one while it asks; **Cancel** keeps Octa open.
+  tab in turn and shows each one while it asks; **Cancel** keeps DBMaster open.
 - **A big table saves in the background** (more than about half a million
   cells): the window stays usable, the status bar says which file is being
-  saved, and that tab is read-only until it is done. Octa hands the rows to
+  saved, and that tab is read-only until it is done. DBMaster hands the rows to
   the writer a slice at a time; for CSV, TSV and Parquet that is all the
   extra memory needed, while Excel, JSON and the other formats are written
   from a copy put together in the background, about as much memory again as
@@ -1363,16 +1727,16 @@ pub const SAVING: &str = r#"# Saving
   replaced only once every row is written; if the table changes before
   then, or you close the tab, the save stops and the file stays as it was.
   **Save** in the close or quit question saves in the background too, and
-  the tab closes, or Octa quits, once the save worked. Saves into a SQLite,
+  the tab closes, or DBMaster quits, once the save worked. Saves into a SQLite,
   DuckDB or GeoPackage file are written while the window waits.
 - **If something else changed the file** after you opened it, Save stops and
   asks instead of overwriting it: **Save anyway** writes your version over
   it, **Reload** rereads the file and drops your unsaved edits (as Ctrl+R
   does), **Cancel** touches nothing so you can Save as elsewhere and compare.
-  Octa notices by remembering the file's modification time and size. Only
+  DBMaster notices by remembering the file's modification time and size. Only
   Save is guarded; Save as writes where you point it. Auto-save skips such a
   tab rather than raising the prompt.
-- **If only part of the file is loaded** (Octa stops at the maximum rows
+- **If only part of the file is loaded** (DBMaster stops at the maximum rows
   loaded on open and reads the rest as you scroll), Save and Save as both ask
   first, naming the numbers. **Load all rows** reads the whole file, then you
   save again. **Save anyway** writes only the loaded rows: over the file for
@@ -1384,6 +1748,15 @@ pub const SAVING: &str = r#"# Saving
   or `{'x': 1}`, also in SQL results. You can edit them there, and a value that
   no longer fits its column stops the save. Saved to another format, they are
   written as that text.
+- A DuckDB `VARIANT` column, where every value has a type of its own, shows as
+  text too, but can only be read. The text does not say which type a value had,
+  so a save never writes the column: the values stay exactly as they are, and a
+  new row has none. If one of its cells was changed all the same, for example
+  by a paste, the save stops and says so. To edit such a column in a DuckDB
+  file, change its type to Text first. On a connection it stays read-only.
+  Saved to another format, it is written as its text. A `VARIANT` column of a
+  Parquet file reads the same way and can be edited, and saving the file stores
+  it as text.
 - Decimal columns keep every digit, and sort and sum as numbers. Parquet and
   Arrow files get a real decimal column, and the other formats hold the digits
   as they are. A value that does not fit the column stops a save to Parquet or
@@ -1433,13 +1806,13 @@ other. A CSV that was opened from a file starts at that file's own choices;
 anything else starts at what is usual for your language.
 
 A plain **Save** writes a CSV back the way it came: its separator, its decimal
-commas when Octa read its numbers the European way (`1.234,56`), and its byte
+commas when DBMaster read its numbers the European way (`1.234,56`), and its byte
 order mark when it had one. The defaults for files written elsewhere (the
 command line, batch convert, the SQL panel's export) are under **Settings >
 Saving files > Write options > CSV**.
 
 **Timestamps that carry a timezone.** Parquet, Arrow IPC and ORC put the
-timezone on the column *type*, not in the value, and Octa keeps it. A column
+timezone on the column *type*, not in the value, and DBMaster keeps it. A column
 typed `Timestamp(us, "Europe/Brussels")` shows its values on the Brussels
 clock, which is the zone the column header names, and follows the daylight
 change (UTC+2 in June, UTC+1 in January). Saving converts back out of that
@@ -1452,7 +1825,7 @@ rather than guessed at.
 
 DuckDB puts the zone somewhere else: a `TIMESTAMPTZ` is a UTC instant, and the
 clock it is shown on comes from the connection's `TimeZone` setting, which
-defaults to the machine's zone. Octa asks DuckDB for that setting and shows the
+defaults to the machine's zone. DBMaster asks DuckDB for that setting and shows the
 column on the same clock the DuckDB CLI would, naming the zone in the column
 header. Typing into such a cell works on that clock as well, and the value is
 written back with an explicit `+00:00` offset so the stored instant never
@@ -1460,6 +1833,11 @@ depends on which zone the connection happened to have applied at the time. A
 plain `TIMESTAMP` has no zone and is never shifted. This covers DuckDB files,
 Delta, Iceberg and Lance tables, large-file mode and the SQL panel's results, which
 all read through DuckDB.
+
+**Large DuckDB files.** Above the large-file threshold (2 GiB by default),
+DBMaster opens each selected table read-only and loads 100 rows at a time
+from the original file. Search, filters and sorting query the full table
+without converting it or loading every row into memory.
 
 **Saving an opened workbook.** Save updates or clears text, numbers and
 booleans, or fills blanks in existing rows within the loaded data area.
@@ -1472,11 +1850,11 @@ the file keeps its Finder tags. Clearing a value is not secure redaction:
 shared strings and formula caches can retain old values.
 
 **Only the rows you see** exports the filtered table. **File > Export workbook**
-exports the tabs you select, including structural changes and Octa formatting.
+exports the tabs you select, including structural changes and DBMaster formatting.
 Use it to export formula edits, protected sheets or a manually calculated
 workbook. For ODS, Save As with a new name exports the active sheet.
 
-**Exporting an Excel file.** Four things go into every new `.xlsx` Octa
+**Exporting an Excel file.** Four things go into every new `.xlsx` DBMaster
 writes, whatever the formatting switch below says. **Dates** are written as
 real Excel dates, so they sort and filter as dates rather than as text; a value
 that will not parse falls back to text instead of failing the save. **Column
@@ -1489,18 +1867,23 @@ a **clickable link**, up to Excel's ceiling of 65,530 links per sheet, past
 which the rest stay plain text because a file over the limit will not open at
 all.
 
+When exporting values to a new workbook, DBMaster writes integers as text
+if Excel would round them.
+The original-workbook save refuses such a numeric edit rather than changing
+the cell type. Use **File > Export workbook** to keep all the digits.
+
 **Data-validation rules** cross over as real Excel validation, so the workbook
-rejects bad input instead of only colouring it red in Octa. In range, Not empty
+rejects bad input instead of only colouring it red in DBMaster. In range, Not empty
 and Max length have Excel equivalents; Matches pattern and Unique do not, and
 are skipped rather than approximated by a check that means something else.
 
 Two more Excel switches, both off by default, sit under **Settings > Saving files >
 Write options > Excel**. **Document properties** stamps the workbook with a
-title (the file name) and Octa as the author; off because it writes the file
+title (the file name) and DBMaster as the author; off because it writes the file
 name into the file's own metadata, which travels with the file. **Write as an
 Excel table** writes a real Excel table object instead of a plain range with a
 filter row; off because a table style paints its own row banding, which fights
-a conditional-format colour carried over from Octa.
+a conditional-format colour carried over from DBMaster.
 
 **Formatting in Excel files.** Colour marks, conditional-formatting colours,
 frozen columns and per-column number formats are display-only everywhere else,
@@ -1510,25 +1893,30 @@ Excel files**. Saving a tab that carries any of the four to `.xlsx` asks once
 anyway: **Include formatting**, or **Plain data** for the values alone. Tick **Do not
 ask again** to store the answer as the Settings default. No other format,
 `.ods` included, is affected. This travels one way: opening the saved workbook
-back in Octa reads the values alone, so a round-trip loses the formatting.
+back in DBMaster reads the values alone, so a round-trip loses the formatting.
+
+Manual cell, row and column marks keep their colour ahead of live rules.
+Excel's rule manager shows a Stop If True entry for the marked ranges;
+that entry leaves the fill itself editable. With very many separate marks,
+the export saves the current conditional colours as fixed fills instead.
 
 Most conditional rules cross over as live Excel rules and keep working when you
 edit the sheet there. Three kinds cannot, and are painted onto the cells
 matching at save time instead, so their colours stay put when the cell changes
 in Excel: ordering comparisons over text (Excel orders text by locale
-collation, Octa by plain character order), case-sensitive equality or contains
+collation, DBMaster by plain character order), case-sensitive equality or contains
 rules (Excel's own are always case-insensitive), and every rule after the first
 painted one (a live Excel rule always beats a cell's own fill regardless of
 order, so painting the remainder is what keeps the file agreeing with the
 screen). One accepted difference: an equality rule whose value looks like a
-number exports as a numeric comparison, while Octa compares equality as text,
+number exports as a numeric comparison, while DBMaster compares equality as text,
 so a cell holding 42.0 against a rule value of 42 can colour in Excel but not
-in Octa.
+in DBMaster.
 
 **Auto-save.** Turn on **Settings > Saving files > Auto-save** and set an interval in
-minutes (minimum 1). Every interval, Octa writes each open tab that has unsaved
+minutes (minimum 1). Every interval, DBMaster writes each open tab that has unsaved
 changes and already lives as a file on disk. It is off by default. It never
-interrupts you: tabs never saved to disk, cloud tabs when cloud writing is off,
+interrupts you: tabs never saved to disk, cloud tabs whose connection does not allow writes,
 and saves that would normally ask a question (a rounding format, an `.xlsx` tab
 carrying formatting, or a database schema change) are skipped quietly. When it writes something, the status bar
 shows a brief "Auto-saved N files" note.
@@ -1543,12 +1931,12 @@ Press **Ctrl+K** to **Find a command** by name or menu. The menu or dialog
 appears below the command name, and its shortcut appears on the right.
 Use Up and Down to move, Enter to run, or Escape to return to your work.
 
-Click **Record** on a row and press the combination you want. While Octa is
+Click **Record** on a row and press the combination you want. While DBMaster is
 waiting for that press, the keys do nothing else: recording Ctrl+S records
 Ctrl+S, it does not save the file. Esc stops recording.
 
 Two actions can never share a combination. If the one you press is already
-taken, Octa says which action holds it and offers **Take it over**: the key
+taken, DBMaster says which action holds it and offers **Take it over**: the key
 moves to the action you are recording and the previous owner is left unbound.
 Nothing is written until you click Apply.
 "#;
@@ -1608,6 +1996,17 @@ as an underlined link. **Ctrl+click** opens it in your browser; a plain click
 still selects the cell. Turn this off with **Settings > Table View > Clickable
 web links**.
 
+**Email and phone cells.** Cmd+click on Mac, or Ctrl+click elsewhere,
+hands one address or phone number to the associated app. Right-click on
+a list in a contact column such as emails_found or phones_found and
+choose an entry. Plain clicks only select the cell. DBMaster does not
+send mail, dial or alter the source on its own. Right-click the row
+number to find the same lead's contact addresses and website without
+scrolling to those columns. The menu identifies the source column.
+With row numbers hidden, select any cell in the lead's row, open
+**Find a command** (Cmd+K on Mac, Ctrl+K elsewhere) and search for
+**Lead contacts**. Tab to a target and press Enter, or press Escape to close.
+
 **File paths in cells.** When a cell's whole text is a local file path - an
 absolute path, a `~/` home path, a `file://` address, or a name relative to
 the folder of the file you opened (like `images/photo.png` in a CSV) - its
@@ -1617,4 +2016,25 @@ file manager** selects it there, **Open in new tab...** loads it as a table
 when a reader claims it, and **Copy path** puts the resolved path on the
 clipboard. Entries grey out with the reason when the file is gone or no
 table reader applies.
+**File paths in cells.** When a cell's whole text is the path of a file or
+folder on this computer, right-click it and choose **File**:
+
+- **Open file** hands it to the app your system uses for that kind of file (a
+  picture to the image viewer, a folder to the file manager).
+- **Show in file manager** shows it in its folder, selected. On Linux that
+  needs a file manager that offers the freedesktop interface for it (Files,
+  Dolphin, Nemo, Thunar, Caja and others); with none, the folder opens.
+- **Open file in new tab...** reads it into Octa, like any file you open.
+- **Copy file path** puts the full path on the clipboard.
+
+A path counts when it is absolute (`/data/report.pdf`, `C:\data\sales.csv`),
+starts with `~/` or `file://`, or is a name relative to the folder of the file
+the table came from: a CSV that lists `images/photo.png` finds the picture
+beside it. A path in quotes, as Windows' **Copy as path** puts it, counts too.
+The cell's whole text must be the path, so a sentence that mentions one or a
+number such as `3.14` never counts, and a relative name in a table read from
+cloud storage or a web address names no file. When the cell names no file, the
+**File** entry is greyed and says so; when the file is missing, everything but
+**Copy file path** is greyed. Each entry also has a shortcut, unbound until you
+give it one under **Settings > Shortcuts**, that acts on the selected cell.
 "#;

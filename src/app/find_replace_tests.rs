@@ -38,3 +38,57 @@ fn the_box_finds_every_visible_column_of_the_rows_on_screen() {
     let cells = box_cells(&tab, &find_box::matcher(&input));
     assert_eq!(cells, vec![(2, 0), (0, 0), (0, 1)]);
 }
+
+#[test]
+fn related_column_changes_move_the_colour_filter_or_drop_it_when_deleted() {
+    use octa::data::{MarkColor, MarkKey};
+    let mut tab = tab();
+    tab.sync_column_keys();
+    tab.table.set_mark(MarkKey::Cell(1, 0), MarkColor::Red);
+    tab.colour_filters.insert(0, MarkColor::Red);
+    tab.table.move_column(0, 2);
+    assert!(tab.sync_column_keys());
+    assert_eq!(tab.colour_filters.get(&2), Some(&MarkColor::Red));
+    assert!(data::mark_filter::row_passes_colours(
+        &tab.table,
+        &[],
+        &tab.colour_filters,
+        1
+    ));
+    tab.table.delete_column(2);
+    assert!(tab.sync_column_keys());
+    assert!(tab.colour_filters.is_empty());
+}
+
+#[test]
+fn incomplete_source_refuses_colour_filter_and_clears_an_existing_one() {
+    use octa::data::{MarkColor, MarkKey};
+    let mut app = OctaApp::new(
+        vec![],
+        Default::default(),
+        octa::ui::settings::IconVariant::Rose,
+    );
+    app.tabs[0] = tab();
+    app.tabs[0].table.set_mark(MarkKey::Row(0), MarkColor::Red);
+    app.tabs[0].table_state.selected_cell = Some((0, 0));
+    app.tabs[0].table.total_rows = Some(1000);
+    assert_eq!(
+        app.selected_cell_colour_filter(),
+        Err("facet.colour_full_table")
+    );
+    app.filter_to_selected_cell_colour();
+    assert!(app.tabs[0].colour_filters.is_empty());
+    app.tabs[0].table.total_rows = None;
+    app.filter_to_selected_cell_colour();
+    app.recompute_filter();
+    assert_eq!(app.tabs[0].filtered_rows, [0]);
+
+    app.tabs[0].table.total_rows = Some(1000);
+    app.recompute_filter();
+    assert!(app.tabs[0].colour_filters.is_empty());
+    assert_eq!(app.tabs[0].filtered_rows, [0, 1, 2]);
+    assert_eq!(
+        app.status_message.as_ref().unwrap().0,
+        octa::i18n::t("facet.colour_full_table")
+    );
+}

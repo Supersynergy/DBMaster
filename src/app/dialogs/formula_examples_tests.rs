@@ -1,6 +1,10 @@
 use super::*;
 use octa::data::{CellValue, ColumnInfo, DataTable, evaluate_formula};
 
+fn matching(query: &str) -> Vec<Recipe> {
+    super::matching(query, None)
+}
+
 #[test]
 fn every_example_evaluates_in_both_languages_with_wide_column_references() {
     let table = DataTable {
@@ -330,12 +334,20 @@ fn picker_frame(
     id: egui::Id,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(360.0, 600.0));
+    picker_frame_at(ctx, tab, id, screen, events)
+}
+
+fn picker_frame_at(
+    ctx: &egui::Context,
+    tab: &mut TabState,
+    id: egui::Id,
+    screen: egui::Rect,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
     let mut out = ctx.run_ui(
         egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(360.0, 600.0),
-            )),
+            screen_rect: Some(screen),
             events,
             ..Default::default()
         },
@@ -667,4 +679,289 @@ fn squared_error_picker_keyboard_accepts_a_draft_without_changing_the_table() {
     assert!(ctx.memory(|m| m.has_focus(draft)));
     assert_eq!(tab.table.col_count(), 3);
     assert!(tab.table.undo_stack.is_empty() && tab.table.edits.is_empty());
+}
+
+#[test]
+fn localized_multiple_rounding_examples_fill_quantities_in_both_languages() {
+    let mut table = DataTable::empty();
+    table.columns = vec![ColumnInfo {
+        name: "Quantity".into(),
+        data_type: "Int64".into(),
+    }];
+    table.rows = [13, 19, 24].map(|value| vec![CellValue::Int(value)]).to_vec();
+    for (de, en, expected) in [
+        ("OBERGRENZE.MATHEMATIK", "CEILING.MATH", [24.0, 24.0, 24.0]),
+        ("UNTERGRENZE.MATHEMATIK", "FLOOR.MATH", [12.0, 12.0, 24.0]),
+        ("VRUNDEN", "MROUND", [12.0, 24.0, 24.0]),
+    ] {
+        for (name, german, sep) in [(de, true, ';'), (en, false, ',')] {
+            let recipe = matching(name)[0];
+            assert_eq!((recipe.german, recipe.english), (de, en));
+            let draft = recipe
+                .expression(0, None, table.row_count(), german)
+                .unwrap();
+            assert_eq!(draft, format!("={name}(A1{sep}12)"));
+            let (rows, bad) = super::super::fill_formula_template(&draft[1..], &table);
+            assert!(bad.is_none(), "{draft}");
+            assert_eq!(
+                rows,
+                expected.into_iter().enumerate().collect::<Vec<_>>(),
+                "{draft}"
+            );
+        }
+    }
+    assert_eq!(table.get(0, 0), Some(&CellValue::Int(13)));
+    assert!(table.undo_stack.is_empty());
+}
+
+#[test]
+fn topic_scope_partitions_recipes_without_changing_bilingual_search() {
+    let mut partition = std::collections::BTreeSet::new();
+    for topic in Topic::ALL {
+        let recipes = super::matching("", Some(topic));
+        assert!(!recipes.is_empty());
+        for recipe in recipes {
+            assert_eq!(recipe.topic, topic);
+            assert!(partition.insert(recipe.english));
+        }
+    }
+    assert_eq!(partition.len(), RECIPES.len());
+    for (query, expected) in [
+        ("ceiling.math", "CEILING.MATH"),
+        ("obergrenze", "CEILING.MATH"),
+        ("=VRUNDEN", "MROUND"),
+    ] {
+        let hits = super::matching(query, Some(Topic::Maths));
+        assert_eq!(hits.first().map(|r| r.english), Some(expected));
+        assert!(super::matching(query, Some(Topic::Dates)).is_empty());
+    }
+    assert_eq!(matching("").len(), RECIPES.len());
+    assert_eq!(
+        examples_app().tabs[0]
+            .new_col_examples
+            .as_ref()
+            .unwrap()
+            .topic,
+        None
+    );
+}
+
+fn painted_rect(output: &egui::FullOutput, text: &str) -> egui::Rect {
+    fn find(shape: &egui::Shape, clip: egui::Rect, text: &str) -> Option<egui::Rect> {
+        match shape {
+            egui::Shape::Text(shape) if shape.galley.text() == text => {
+                let rect = shape.visual_bounding_rect();
+                clip.intersects(rect).then_some(rect)
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, clip, text)),
+            _ => None,
+        }
+    }
+    output
+        .shapes
+        .iter()
+        .find_map(|item| find(&item.shape, item.clip_rect, text))
+        .unwrap_or_else(|| panic!("missing painted label {text:?}"))
+}
+
+fn picker_click(frame: &mut impl FnMut(Vec<egui::Event>) -> egui::FullOutput, at: egui::Pos2) {
+    frame(vec![egui::Event::PointerMoved(at)]);
+    for pressed in [true, false] {
+        frame(vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+}
+
+fn select_topic(
+    frame: &mut impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
+    current: &str,
+    next: &str,
+) -> egui::FullOutput {
+    let position = painted_rect(&frame(vec![]), current).center();
+    picker_click(frame, position);
+    frame(vec![]);
+    let position = painted_rect(&frame(vec![]), next).center();
+    picker_click(frame, position);
+    frame(vec![])
+}
+
+#[test]
+fn topic_picker_restores_search_focus_and_enter_changes_only_the_draft() {
+    let mut app = examples_app();
+    let tab = &mut app.tabs[0];
+    let ctx = egui::Context::default();
+    let draft = egui::Id::new("topic-formula-draft");
+    let query = egui::Id::new(("dbviewy_formula_examples", tab.id)).with("query");
+    picker_frame(&ctx, tab, draft, vec![]);
+    let mut frame = |events| picker_frame(&ctx, tab, draft, events);
+    select_topic(
+        &mut frame,
+        &t("dialog.formula_topic_all"),
+        &t(Topic::Text.key()),
+    );
+    assert_eq!(
+        tab.new_col_examples.as_ref().unwrap().topic,
+        Some(Topic::Text)
+    );
+    assert!(ctx.memory(|m| m.has_focus(query)));
+    assert_eq!(tab.new_col_formula, "=11");
+
+    picker_frame(&ctx, tab, draft, vec![key(egui::Key::ArrowDown)]);
+    picker_frame(&ctx, tab, draft, vec![key(egui::Key::Enter)]);
+    let expected = if current_language() == "de" {
+        r#"=IDENTISCH(C1;"SKU-01")"#
+    } else {
+        r#"=EXACT(C1,"SKU-01")"#
+    };
+    assert_eq!(tab.new_col_formula, expected);
+    assert!(tab.new_col_examples.is_none());
+    assert!(ctx.memory(|m| m.has_focus(draft)));
+    assert_eq!(tab.table.col_count(), 3);
+    assert_eq!(tab.table.get(0, 0), Some(&CellValue::Int(1)));
+    assert!(tab.table.undo_stack.is_empty());
+}
+
+#[test]
+fn incompatible_topic_keeps_query_and_prevents_stale_apply_in_small_window() {
+    let mut app = examples_app();
+    let tab = &mut app.tabs[0];
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let draft = egui::Id::new("small-topic-draft");
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
+    let mut frame = |events| picker_frame_at(&ctx, tab, draft, screen, events);
+
+    frame(vec![]);
+    frame(vec![egui::Event::Text("search".into())]);
+    let output = select_topic(
+        &mut frame,
+        &t("dialog.formula_topic_all"),
+        &t(Topic::Dates.key()),
+    );
+    let names = [
+        t("search.no_matches"),
+        t("dialog.formula_examples_use"),
+        t("common.cancel"),
+    ];
+    for label in &names {
+        assert!(
+            screen.contains_rect(painted_rect(&output, label)),
+            "{label}"
+        );
+    }
+    let apply = &names[1];
+    assert!(
+        output
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(apply.as_str()) && node.is_disabled())
+    );
+    frame(vec![key(egui::Key::Enter)]);
+    let state = tab.new_col_examples.as_ref().unwrap();
+    assert_eq!(state.query, "search");
+    assert_eq!(state.topic, Some(Topic::Dates));
+    assert_eq!(tab.new_col_formula, "=11");
+
+    picker_frame_at(&ctx, tab, draft, screen, vec![key(egui::Key::Escape)]);
+    assert!(tab.new_col_examples.is_none());
+    assert_eq!(tab.new_col_formula, "=11");
+    assert!(ctx.memory(|m| m.has_focus(draft)));
+}
+
+#[test]
+fn annuity_examples_translate_and_use_the_chosen_amount_column() {
+    let app = examples_app();
+    let tab = &app.tabs[0];
+    for (en, de, outgoing) in [
+        ("PMT", "RMZ", false),
+        ("PV", "BW", true),
+        ("FV", "ZW", true),
+    ] {
+        let recipe = super::matching(de, Some(Topic::Payments))[0];
+        assert_eq!((recipe.english, recipe.german), (en, de));
+        assert!(super::matching(de, Some(Topic::Dates)).is_empty());
+        let sign = if outgoing { "-" } else { "" };
+        for (german, name, sep) in [(false, en, ','), (true, de, ';')] {
+            let sample = recipe.expression(2, None, 4, german).unwrap();
+            assert_eq!(sample, format!("={name}(5%/12{sep}36{sep}{sign}C1)"));
+            let result = evaluate_formula(sample.trim_start_matches('='), &tab.table).unwrap();
+            // C2 contains 1; C1 contains 0. The amount follows the filled row.
+            let next = sample.replace("C1", "C2");
+            let shifted = evaluate_formula(next.trim_start_matches('='), &tab.table).unwrap();
+            assert_eq!(result, 0.0);
+            assert!(if outgoing {
+                shifted > 0.0
+            } else {
+                shifted < 0.0
+            });
+        }
+    }
+}
+
+#[test]
+fn logic_topic_search_by_either_name_preserves_the_grid_and_applies_a_localised_draft() {
+    let mut app = examples_app();
+    let tab = &mut app.tabs[0];
+    let german = current_language() == "de";
+    tab.table.columns[2].data_type = "Utf8".into();
+    tab.table.rows[0][2] = CellValue::String(if german { "BEZAHLT" } else { "PAID" }.into());
+    let ctx = egui::Context::default();
+    let draft = egui::Id::new("logic-example-draft");
+    let picker = egui::Id::new(("dbviewy_formula_examples", tab.id));
+    picker_frame(&ctx, tab, draft, vec![]);
+    let mut frame = |events| picker_frame(&ctx, tab, draft, events);
+    select_topic(
+        &mut frame,
+        &t("dialog.formula_topic_all"),
+        &t(Topic::Logic.key()),
+    );
+    assert_eq!(
+        tab.new_col_examples.as_ref().unwrap().topic,
+        Some(Topic::Logic)
+    );
+    assert_eq!(super::matching("", Some(Topic::Logic)).len(), 5);
+    assert!(ctx.memory(|m| m.has_focus(picker.with("query"))));
+    for (query, english) in [
+        ("WAHL", "CHOOSE"),
+        ("switch", "SWITCH"),
+        ("ersterwert", "SWITCH"),
+    ] {
+        assert_eq!(
+            super::matching(query, Some(Topic::Logic))[0].english,
+            english
+        );
+        assert!(super::matching(query, Some(Topic::Payments)).is_empty());
+        assert_eq!(FormulaExamples::command_example(query).unwrap().0, english);
+    }
+    let out = picker_frame(
+        &ctx,
+        tab,
+        draft,
+        vec![egui::Event::Text("ersterwert".into())],
+    );
+    let expected = if german {
+        r#"=ERSTERWERT(C1;"Bezahlt";10;"Offen";5;0)"#
+    } else {
+        r#"=SWITCH(C1,"Paid",10,"Open",5,0)"#
+    };
+    assert!(painted_rect(&out, expected).is_positive());
+    assert_eq!(tab.new_col_formula, "=11");
+    picker_frame(&ctx, tab, draft, vec![key(egui::Key::Enter)]);
+    assert_eq!(tab.new_col_formula, expected);
+    assert!(ctx.memory(|m| m.has_focus(draft)));
+    assert_eq!(
+        evaluate_formula(expected.trim_start_matches('='), &tab.table),
+        Some(10.0)
+    );
+    assert_eq!(tab.table.col_count(), 3);
+    assert!(tab.table.edits.is_empty());
+    assert!(tab.table.undo_stack.is_empty());
+    assert!(tab.new_col_examples.is_none());
 }

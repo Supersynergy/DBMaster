@@ -243,7 +243,7 @@ fn handshake_advertises_a_wellformed_tool_surface() {
         init["instructions"]
             .as_str()
             .unwrap_or_default()
-            .contains("Octa MCP server"),
+            .contains("DBMaster MCP server"),
         "instructions missing: {init}"
     );
 
@@ -2243,4 +2243,349 @@ fn an_answer_from_part_of_a_file_says_so_on_the_wire() {
 
     let columns = call(5, "schema", json!({ "path": csv }));
     assert!(columns.get("initial_load_note").is_none(), "{columns}");
+}
+
+#[test]
+fn write_workbook_marks_rows_over_stdio_and_respects_the_read_only_server() {
+    use std::io::Read as _;
+    let fx = fixture_dir();
+    let source = fx.path().join("a.csv");
+    let before = std::fs::read(&source).unwrap();
+    let out = fx.path().join("exceptions.xlsx");
+    let args = json!({
+        "out_path": out,
+        "sheets": [
+            { "path": source, "name": "Review", "marks": [
+                { "column": "city", "equals": "Tokyo", "colour": "red" },
+                { "column": "city", "equals": "Helsinki", "colour": "yellow" }
+            ]},
+            { "path": source, "name": "Plain" }
+        ]
+    });
+
+    let mut server = Server::start(fx.path(), &[]);
+    server.handshake();
+    let call = |a| json!({ "name": "write_workbook", "arguments": a });
+    let result = call_payload(&server.ok_request(2, "tools/call", call(args.clone())));
+    assert_eq!(result["sheets"], json!(["Review", "Plain"]));
+    assert_eq!(result["rows"], json!([3, 3]));
+    assert_eq!(result["marked_rows"], json!([3, 0]));
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let mut styles = String::new();
+    zip.by_name("xl/styles.xml")
+        .unwrap()
+        .read_to_string(&mut styles)
+        .unwrap();
+    assert!(styles.to_lowercase().contains("dc2626"));
+    assert!(styles.to_lowercase().contains("facc15"));
+    drop(zip);
+
+    let mut wrong = args.clone();
+    let failed = fx.path().join("failed.xlsx");
+    wrong["out_path"] = json!(failed);
+    wrong["sheets"][0]["marks"][1]["column"] = json!("missing");
+    assert_call_failed(
+        &server.request(3, "tools/call", call(wrong)),
+        "invalid mark rule",
+    );
+    assert!(!failed.exists());
+    let written = std::fs::read(&out).unwrap();
+    assert_call_failed(
+        &server.request(4, "tools/call", call(args.clone())),
+        "existing report destination",
+    );
+    assert_eq!(std::fs::read(&out).unwrap(), written);
+    assert_eq!(std::fs::read(&source).unwrap(), before);
+
+    let mut ro = Server::start(fx.path(), &["--mcp-read-only"]);
+    ro.handshake();
+    let mut denied = args;
+    denied["out_path"] = json!(failed);
+    assert_call_failed(
+        &ro.request(2, "tools/call", call(denied)),
+        "read-only workbook mark",
+    );
+    assert!(!failed.exists());
+}
+
+#[path = "common/xlsx_row_rules.rs"]
+mod xlsx_row_rules;
+
+#[test]
+fn write_workbook_compound_rules_match_cli_and_preview_per_sheet_over_stdio() {
+    let fx = fixture_dir();
+    let source = fx.path().join("invoices.csv");
+    std::fs::write(&source, xlsx_row_rules::INVOICES).unwrap();
+    let plain = fx.path().join("a.csv");
+    let out = fx.path().join("exceptions.xlsx");
+    let mut args = json!({
+        "out_path": out,
+        "dry_run": true,
+        "sheets": [
+            {"path": source, "name": "Invoices", "row_rules": xlsx_row_rules::groups()},
+            {"path": plain, "name": "Plain"}
+        ],
+    });
+    let call = |a| json!({"name": "write_workbook", "arguments": a});
+    let mut server = Server::start(fx.path(), &[]);
+    server.handshake();
+    let report = call_payload(&server.ok_request(2, "tools/call", call(args.clone())));
+    assert_eq!(report["written"], json!(false));
+    assert_eq!(report["sheets"], json!(["Invoices", "Plain"]));
+    assert_eq!(report["rows"], json!([6, 3]));
+    assert_eq!(report["matched_rows"], json!([2, 0]));
+    assert_eq!(report["rule_hits"], json!([[1, 1], []]));
+    assert!(!out.exists());
+
+    let mut wrong = args.clone();
+    wrong["sheets"][1]["row_rules"] = json!([]);
+    assert_call_failed(
+        &server.request(3, "tools/call", call(wrong)),
+        "empty second sheet rule list",
+    );
+    assert!(!out.exists());
+    let mut wrong = args.clone();
+    wrong["sheets"][0]["marks"] = json!([{"column":"Status","equals":"Open","colour":"red"}]);
+    assert_call_failed(
+        &server.request(4, "tools/call", call(wrong)),
+        "mixed rule formats",
+    );
+    assert!(!out.exists());
+    args["dry_run"] = json!(false);
+    let report = call_payload(&server.ok_request(5, "tools/call", call(args.clone())));
+    assert_eq!(report["sheets"], json!(["Invoices", "Plain"]));
+    assert!(
+        report.get("marked_rows").is_none(),
+        "legacy counts do not describe grouped rules"
+    );
+    xlsx_row_rules::assert_invoice_fills(&out, 1);
+    assert_eq!(
+        std::fs::read_to_string(&source).unwrap(),
+        xlsx_row_rules::INVOICES
+    );
+
+    let mut read_only = Server::start(fx.path(), &["--mcp-read-only"]);
+    read_only.handshake();
+    args["dry_run"] = json!(true);
+    assert_call_failed(
+        &read_only.request(2, "tools/call", call(args)),
+        "read-only server exposes no write tool",
+    );
+}
+
+#[path = "common/join_preflight.rs"]
+mod join_preflight;
+
+#[test]
+fn mcp_join_preflight_matches_the_cli_contract_on_a_read_only_server() {
+    let fx = fixture_dir();
+    join_preflight::seed(fx.path());
+    let mut server = Server::start(fx.path(), &["--mcp-read-only"]);
+    server.handshake();
+    let mut args = json!({
+        "sources": join_preflight::SOURCES.iter().map(|(name, _)| json!({"path":fx.path().join(name)})).collect::<Vec<_>>(),
+        "on": ["SKU", "Market"], "dry_run": true, "limit": 1,
+    });
+    let call = |a| json!({"name":"join_tables","arguments":a});
+    let report = call_payload(&server.ok_request(2, "tools/call", call(args.clone())));
+    assert_eq!(report, join_preflight::expected());
+
+    let mut bad = args.clone();
+    bad["how"] = json!("asof");
+    assert_call_failed(&server.request(3, "tools/call", call(bad)), "asof preview");
+
+    args["dry_run"] = json!(false);
+    let result = call_payload(&server.ok_request(4, "tools/call", call(args)));
+    assert_eq!(result["row_count"], json!(1), "{result}");
+    assert_eq!(result["total_rows_available"], json!(15));
+    assert_eq!(result["truncated"], true);
+    join_preflight::assert_untouched(fx.path());
+}
+
+#[test]
+fn the_call_log_records_tools_and_sources_but_no_cells_or_paths() {
+    let dir = fixture_dir();
+    let log = dir.path().join("calls.log");
+    let csv = dir.path().join("a.csv").display().to_string();
+    let mut server = Server::start(
+        &dir.path().join("config"),
+        &["--mcp-log", &log.display().to_string()],
+    );
+    server.handshake();
+    server.ok_request(
+        2,
+        "tools/call",
+        json!({ "name": "read_table", "arguments": { "path": csv } }),
+    );
+    let failed = server.request(
+        3,
+        "tools/call",
+        json!({ "name": "read_table", "arguments": { "path": dir.path().join("missing.csv") } }),
+    );
+    drop(server);
+    let text = std::fs::read_to_string(&log).unwrap();
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert_eq!(lines[0]["tool"], "read_table");
+    assert_eq!(lines[0]["sources"], json!(["a.csv"]));
+    assert_eq!(lines[0]["outcome"], "ok");
+    assert!(lines[0]["ms"].is_u64());
+    assert_ne!(lines[1]["outcome"], "ok", "{failed}");
+    // Neither a cell value nor the temp directory reaches the log.
+    for secret in ["Tokyo", "Helsinki", dir.path().to_str().unwrap()] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+}
+
+#[test]
+fn an_unwritable_call_log_stops_the_server() {
+    let dir = fixture_dir();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_octa"))
+        .args(["--mcp", "--mcp-log"])
+        .arg(dir.path().join("no-such-dir").join("calls.log"))
+        .env("OCTA_CONFIG_DIR", dir.path().join("config"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--mcp-log"));
+}
+
+#[test]
+fn write_workbook_summary_sheet_over_stdio_names_sheets_not_paths() {
+    use octa::formats::FormatReader;
+    use octa::formats::excel_reader::ExcelReader;
+    let fx = fixture_dir();
+    let source = fx.path().join("a.csv");
+    let out = fx.path().join("report.xlsx");
+    let mut server = Server::start(fx.path(), &[]);
+    server.handshake();
+    let args = json!({
+        "out_path": out,
+        "summary": true,
+        "sheets": [
+            { "path": source, "name": "Review", "marks": [
+                { "column": "city", "equals": "Tokyo", "colour": "red" }
+            ]}
+        ]
+    });
+    let result = call_payload(&server.ok_request(
+        2,
+        "tools/call",
+        json!({ "name": "write_workbook", "arguments": args }),
+    ));
+    assert_eq!(result["sheets"], json!(["Summary", "Review"]), "{result}");
+    let summary = ExcelReader.read_table(&out, "Summary").unwrap();
+    let cell = |r: usize, c: usize| summary.get(r, c).map(|v| v.to_string()).unwrap_or_default();
+    assert_eq!(cell(0, 0), "Review");
+    assert_eq!(cell(0, 2).trim_end_matches(".0"), "2", "two Tokyo rows");
+    let dir = fx.path().to_string_lossy().to_string();
+    assert!((0..summary.col_count()).all(|c| !cell(0, c).contains(&dir)));
+
+    // Without marks there is nothing to summarise.
+    let plain = json!({
+        "out_path": fx.path().join("plain.xlsx"),
+        "summary": true,
+        "sheets": [{ "path": source }]
+    });
+    assert_call_failed(
+        &server.request(
+            3,
+            "tools/call",
+            json!({ "name": "write_workbook", "arguments": plain }),
+        ),
+        "summary without marks",
+    );
+}
+
+/// Libraries over the wire: listed, queried together with no `path`, and on
+/// a read-only server still readable while any other file stays shut.
+#[test]
+fn saved_libraries_are_listed_and_queried_and_stay_sealed() {
+    let dir = tempfile::tempdir().unwrap();
+    let raw = dir.path().join("raw");
+    std::fs::create_dir_all(&raw).unwrap();
+    std::fs::write(raw.join("orders.csv"), "id,amount\n1,10\n2,20\n").unwrap();
+    let other = dir.path().join("other.csv");
+    std::fs::write(&other, "secret\n42\n").unwrap();
+    let db = dir.path().join("shop.duckdb");
+    duckdb::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE items (id INTEGER, name VARCHAR); \
+             INSERT INTO items VALUES (1, 'pen'), (2, 'ink');",
+        )
+        .unwrap();
+    let config = dir.path().join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("settings.toml"),
+        format!(
+            "[[db_connections]]\nid = \"db-file\"\nname = \"shop\"\nengine = \"DuckDb\"\n\
+             host = \"\"\nport = 0\ndatabase = {db:?}\nusername = \"\"\n\n\
+             [[libraries]]\nid = \"lib-raw\"\nname = \"raw\"\n\
+             [libraries.source]\nkind = \"local\"\npath = {raw:?}\n\n\
+             [[libraries]]\nid = \"lib-shop\"\nname = \"shop\"\n\
+             [libraries.source]\nkind = \"db\"\nconnection = \"db-file\"\n",
+            db = db.to_string_lossy(),
+            raw = raw.to_string_lossy(),
+        ),
+    )
+    .unwrap();
+    let query =
+        "SELECT i.name, o.amount FROM raw.orders o JOIN shop.main.items i USING (id) ORDER BY 1";
+
+    let mut server = Server::start(&config, &[]);
+    server.handshake();
+    let listed = call_payload(&server.ok_request(
+        2,
+        "tools/call",
+        json!({ "name": "list_libraries", "arguments": {} }),
+    ));
+    assert_eq!(listed["count"], 2, "{listed}");
+    assert_eq!(
+        listed["libraries"][0]["write_as"], "raw.<table>",
+        "{listed}"
+    );
+    assert_eq!(listed["libraries"][0]["subfolders"], "off", "{listed}");
+    let joined = call_payload(&server.ok_request(
+        3,
+        "tools/call",
+        json!({ "name": "run_sql", "arguments": { "query": query } }),
+    ));
+    assert_eq!(joined["result"]["rows"][0], json!(["ink", 20]), "{joined}");
+    drop(server);
+
+    let mut sealed = Server::start(&config, &["--mcp-read-only"]);
+    sealed.handshake();
+    let read = call_payload(&sealed.ok_request(
+        2,
+        "tools/call",
+        json!({ "name": "run_sql", "arguments": { "query": query } }),
+    ));
+    assert_eq!(
+        read["result"]["rows"].as_array().unwrap().len(),
+        2,
+        "{read}"
+    );
+    let refused = sealed.request(
+        3,
+        "tools/call",
+        json!({
+            "name": "run_sql",
+            "arguments": {
+                "query": format!(
+                    "SELECT * FROM raw.orders, read_csv('{}')",
+                    other.to_string_lossy()
+                )
+            }
+        }),
+    );
+    assert_call_failed(
+        &refused,
+        "a file outside the libraries on a read-only server",
+    );
 }

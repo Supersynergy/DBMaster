@@ -2,8 +2,8 @@
 //!
 //! The ranking, the orphan counts and the folder walk are all
 //! `octa::data::rel_map`, the same engine behind `--relationships` and the
-//! `suggest_join_keys` tool, so a line drawn here and a row printed there carry
-//! the same numbers. This module is the picker, the worker and the drawing.
+//! `suggest_join_keys` tool. Declared keys can combine several column pairs
+//! into one visual link without assigning their individual scores to the tuple.
 //!
 //! The diagram is hand-drawn into one allocated painter, and every box is
 //! interacted with through `ui.interact(rect, ..)`. Deliberately **not**
@@ -53,7 +53,7 @@ struct ScanResult {
     skipped_edges: usize,
     /// Everything the database scan read, kept so re-ticking a table redraws
     /// without another round trip.
-    db_data: Option<(Vec<ColumnRow>, Vec<ForeignKey>)>,
+    db_data: Option<(trail::CatalogScope, Vec<ColumnRow>, Vec<ForeignKey>)>,
 }
 
 /// One worker, three answers: the catalog/schema listing that fills the
@@ -85,15 +85,7 @@ pub(crate) struct RelMapState {
     pub(crate) tabs: Vec<usize>,
     pub(crate) folder: Option<PathBuf>,
     pub(crate) recursive: bool,
-    /// Top-left of each node, in canvas coordinates. Seeded as a grid on the
-    /// first result, then owned by the user's dragging.
-    pub(crate) positions: Vec<Pos2>,
-    /// How far each edge is bent away from straight, as the offset of its
-    /// score chip from the line's midpoint. Index-parallel to `map.edges`;
-    /// `ZERO` is a straight line. The chip is the curve's handle: dragging it
-    /// bends the whole connection to follow, rather than sliding a label
-    /// along a line that stays put.
-    pub(crate) chip_offsets: Vec<Vec2>,
+    canvas: layout::Canvas,
     /// Text buffer for the threshold, so any value in 0..1 can be typed
     /// exactly rather than picked off a stepped slider.
     pub(crate) min_score_buf: String,
@@ -119,14 +111,13 @@ pub(crate) struct RelMapState {
     /// redraw when the table ticks change.
     db_columns: Vec<ColumnRow>,
     db_fks: Vec<ForeignKey>,
+    catalog_scope: Option<trail::CatalogScope>,
+    trail: Option<trail::Draft>,
+    native_review: Option<native_review::Panel>,
     /// Declared keys with no box on one end.
     pub(crate) skipped_edges: usize,
     /// The map on screen came from declared keys rather than from values.
     pub(crate) declared: bool,
-    /// Node indices whose box lists every column instead of the first
-    /// `MAX_LISTED_COLS`. Session-only, and cleared whenever the map is
-    /// rebuilt, since the indices belong to that map.
-    pub(crate) expanded: HashSet<usize>,
     /// Outcome of the last export, `(ok, message)`.
     pub(crate) export_result: Option<(bool, String)>,
     job: Option<(ScanSlot, Arc<AtomicBool>)>,
@@ -158,9 +149,18 @@ impl RelMapState {
     }
 }
 
+mod display_edges;
 mod draw;
 mod jobs;
 mod layout;
+mod native_binding;
+mod native_review;
+mod native_review_engine;
+pub(crate) mod temporal;
+mod trail;
+mod trail_eval;
+mod unassigned;
+mod verified_map;
 
 use draw::draw_map;
 use layout::{apply_map, build_layout, export_map, parse_score};
@@ -179,8 +179,12 @@ pub(crate) fn render_rel_map_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     let mut score = false;
     let mut redraw = false;
     let mut export = false;
+    let mut verified_export = None;
     let mut format = app.settings.rel_map_export_format;
     let mut use_edge: Option<usize> = None;
+    let mut trail_action = None;
+    let mut native_jump = None;
+    let mut open_temporal = false;
     let mut st = app.rel_map_dialog.take().unwrap();
     let connections: Vec<(String, String, octa::db::DbEngine)> = app
         .settings
@@ -218,7 +222,8 @@ pub(crate) fn render_rel_map_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 st.truncated = out.truncated;
                 st.skipped_edges = out.skipped_edges;
                 st.declared = out.db_data.is_some();
-                if let Some((columns, fks)) = out.db_data {
+                if let Some((scope, columns, fks)) = out.db_data {
+                    st.catalog_scope = Some(scope);
                     // Every table in the scanned schemas, ticked when the map
                     // drew it. Adding an unlinked one is then a redraw, not a
                     // second round trip.
@@ -319,6 +324,14 @@ pub(crate) fn render_rel_map_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("rel_map_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
+                if st.trail.is_some() || st.native_review.is_some() {
+                    octa::ui::control_row::control_line(ui, |ui| {
+                        if ui.button(t("common.close")).clicked() {
+                            close = true;
+                        }
+                    });
+                    return;
+                }
                 // The Measure outcome sits above the buttons: a refusal or a
                 // Cancel with Run on loaded rows (a declared map only, whose
                 // fallback is the sample), else what the numbers cover.
@@ -436,6 +449,82 @@ pub(crate) fn render_rel_map_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
+            let metadata = st
+                .catalog_scope
+                .as_ref()
+                .filter(|scope| {
+                    scope.matches(st.conn_id.as_deref(), st.catalog.as_deref()) && scope.live(app)
+                })
+                .map(|scope| trail::Metadata {
+                    scope,
+                    keys: &st.db_fks,
+                });
+            let native_open = st.native_review.is_some();
+            let native_available = native_open || (!running && native_review::available(app));
+            if native_open {
+                if ui
+                    .button(t("relmap_unassigned.back"))
+                    .on_hover_text(t("relmap_unassigned.back_hint"))
+                    .clicked()
+                {
+                    st.native_review = None;
+                } else if let Some(panel) = &mut st.native_review {
+                    ui.separator();
+                    native_jump = panel.render(app, ui);
+                }
+                return;
+            }
+            let has_trail = st.trail.is_some();
+            let available = has_trail || (!running && trail::can_start(app));
+            octa::ui::control_row::control_row(ui, |ui| {
+                if ui
+                    .add_enabled(available, egui::Button::new(t("relmap.trail")))
+                    .on_hover_text(t("relmap.trail_hint"))
+                    .on_disabled_hover_text(t("relmap.trail_scope"))
+                    .clicked()
+                {
+                    st.trail = if has_trail {
+                        None
+                    } else {
+                        trail::Draft::from_selection(app)
+                    };
+                }
+                if ui
+                    .add_enabled(
+                        native_available,
+                        egui::Button::new(t("relmap_native.title")),
+                    )
+                    .on_hover_text(t("relmap_native.title_hint"))
+                    .on_disabled_hover_text(if running {
+                        t("relmap.scanning")
+                    } else {
+                        t("relmap_native.need_tabs")
+                    })
+                    .clicked()
+                {
+                    st.native_review = Some(native_review::Panel::new(app));
+                    ui.ctx().request_repaint();
+                }
+                let unavailable = app.temporal_relationship_unavailable();
+                open_temporal = ui
+                    .add_enabled(
+                        !running && unavailable.is_none(),
+                        egui::Button::new(t("temporal_rel.command")),
+                    )
+                    .on_hover_text(t("temporal_rel.command_hint"))
+                    .on_disabled_hover_text(unavailable.unwrap_or_else(|| t("relmap.scanning")))
+                    .clicked();
+            });
+            if let Some(trail) = st.trail.as_mut() {
+                ui.separator();
+                if trail.diagram_open() {
+                    (verified_export, trail_action) =
+                        trail.render_diagram(app, metadata, ui, &mut format);
+                } else {
+                    trail_action = trail.render(app, metadata, ui);
+                }
+                return;
+            }
             ui.label(t("relmap.hint"));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -704,10 +793,22 @@ pub(crate) fn render_rel_map_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     ui.add_space(8.0);
                     ui.label(t("relmap.no_links"));
                 }
+                let edges = display_edges::edges(&map, &st.db_fks);
+                if edges.iter().any(display_edges::DisplayEdge::compound) {
+                    ui.weak(t("relmap_composite.no_score"));
+                }
+                if let Some(edge) = st
+                    .canvas
+                    .inspected_edge
+                    .and_then(|i| edges.iter().find(|e| e.index == i))
+                    && draw::inspect_edge(ui, &map, edge)
+                {
+                    st.canvas.inspected_edge = None;
+                }
                 egui::ScrollArea::both()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        use_edge = draw_map(ui, &mut st, &map);
+                        use_edge = draw_map(ui, &mut st.canvas, &map, &edges);
                     });
                 st.map = Some(map);
             }
@@ -736,6 +837,12 @@ pub(crate) fn render_rel_map_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     if format != app.settings.rel_map_export_format {
         app.settings.rel_map_export_format = format;
         app.settings.save();
+    }
+    if let Some(layout) = verified_export
+        && let Some(result) = export_map(&layout, format)
+        && let Some(trail) = st.trail.as_mut()
+    {
+        trail.set_diagram_export(result);
     }
     if export && let Some(map) = &st.map {
         // Built before the file dialog opens, so what is written is the map
@@ -796,6 +903,7 @@ pub(crate) fn render_rel_map_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             }],
             join_type: JoinType::Left,
             spatial: None,
+            preview: Default::default(),
             error: None,
             size: DialogSize::default(),
         });
@@ -803,6 +911,32 @@ pub(crate) fn render_rel_map_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     }
 
     if !close {
+        if let Some(rowid) = native_jump
+            && let Some(panel) = &mut st.native_review
+            && panel.open_original(app, rowid)
+        {
+            st.size = DialogSize::Minimized;
+        }
+        if open_temporal {
+            app.open_temporal_relationship();
+        }
+        if let Some(action) = trail_action {
+            let metadata = st
+                .catalog_scope
+                .as_ref()
+                .filter(|scope| {
+                    scope.matches(st.conn_id.as_deref(), st.catalog.as_deref()) && scope.live(app)
+                })
+                .map(|scope| trail::Metadata {
+                    scope,
+                    keys: &st.db_fks,
+                });
+            if let Some(trail) = st.trail.as_mut()
+                && trail.perform(app, metadata, action)
+            {
+                st.size = DialogSize::Minimized;
+            }
+        }
         app.rel_map_dialog = Some(st);
     }
 }

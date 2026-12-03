@@ -22,7 +22,7 @@
 
 use anyhow::{Context, bail};
 
-use crate::data::{CellValue, ColumnInfo, DataTable};
+use crate::data::{CellValue, ColumnInfo, DataTable, is_variant_type};
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -95,6 +95,96 @@ impl DbWriteBackPlan {
             && self.inserts.is_empty()
             && self.added_columns.is_empty()
     }
+}
+
+/// The concrete changes of a plan as short lines for the confirmation
+/// dialog, updates first: `~ id=2: name: b -> B`, `+ id=4, name=d`,
+/// `- id=3`. Returns at most `limit` lines and the total number of changes.
+/// `columns` is the tab's column layout, the one `updates` and `inserts` use.
+pub fn change_preview(
+    plan: &DbWriteBackPlan,
+    columns: &[String],
+    identity: &RowIdentity,
+    limit: usize,
+) -> (Vec<String>, usize) {
+    fn cell(v: &CellValue) -> String {
+        let text = match v {
+            CellValue::Null => "NULL".to_string(),
+            other => other.to_string(),
+        };
+        let mut short: String = text.chars().take(40).collect();
+        if short.len() < text.len() {
+            short.push_str("...");
+        }
+        short
+    }
+    fn pairs<'a>(
+        names: impl Iterator<Item = &'a String>,
+        values: &[CellValue],
+        max: usize,
+    ) -> String {
+        let all: Vec<String> = names
+            .zip(values)
+            .map(|(n, v)| format!("{n}={}", cell(v)))
+            .collect();
+        let mut text = all.iter().take(max).cloned().collect::<Vec<_>>().join(", ");
+        if all.len() > max {
+            text.push_str(", ...");
+        }
+        text
+    }
+    let key_cols = identity.columns();
+    let total = plan.updates.len() + plan.inserts.len() + plan.deletes.len();
+    let mut lines = Vec::new();
+    for (i, (key, row)) in plan.updates.iter().enumerate() {
+        if lines.len() == limit {
+            return (lines, total);
+        }
+        let mut line = format!("~ {}", pairs(key_cols.iter(), key, 3));
+        if let Some((info, (_, base))) = plan
+            .merge
+            .as_ref()
+            .and_then(|m| m.update_bases.get(i).map(|b| (m, b)))
+        {
+            let changes: Vec<String> = columns
+                .iter()
+                .zip(row)
+                .filter_map(|(name, new)| {
+                    let at = info.base_columns.iter().position(|b| b == name)?;
+                    let old = base.get(at)?;
+                    (old != new).then(|| format!("{name}: {} -> {}", cell(old), cell(new)))
+                })
+                .collect();
+            if !changes.is_empty() {
+                line.push_str(": ");
+                line.push_str(
+                    &changes
+                        .iter()
+                        .take(4)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                );
+                if changes.len() > 4 {
+                    line.push_str("; ...");
+                }
+            }
+        }
+        lines.push(line);
+    }
+    for row in &plan.inserts {
+        if lines.len() == limit {
+            return (lines, total);
+        }
+        lines.push(format!("+ {}", pairs(columns.iter(), row, 4)));
+    }
+    for key in &plan.deletes {
+        if lines.len() == limit {
+            return (lines, total);
+        }
+        lines.push(format!("- {}", pairs(key_cols.iter(), key, 3)));
+    }
+    (lines, total)
 }
 
 /// What a conflict check needs about each planned row, by index parallel to
@@ -196,6 +286,8 @@ pub const CONFLICT_READ_BATCH: usize = 100;
 #[derive(Debug, Clone, PartialEq)]
 pub struct WriteConflicts {
     pub conflicts: Vec<RowConflict>,
+    /// The layout of every conflict's `base` and `theirs`.
+    pub base_columns: Vec<String>,
     /// The conflict was found in the check after the `ALTER TABLE ADD`s on an
     /// engine whose DDL commits (see [`rechecks_after_alter`]): the plan's
     /// added columns are already on the server, so the tab's baseline must
@@ -221,33 +313,45 @@ impl std::fmt::Display for WriteConflicts {
 impl std::error::Error for WriteConflicts {}
 
 impl WriteConflicts {
+    /// Lay the conflicts out like `table`'s baseline, so [`apply_resolutions`]
+    /// recognises each row. The baseline may hold columns the save left out
+    /// ([`drop_columns`]), which keep the value last read from the server.
+    ///
     /// After a `columns_added` conflict the plan's `added` columns are on the
-    /// server already, NULL in every row: take them into `table`'s baseline
-    /// and into each conflict's baseline and server row. The next save then
-    /// does not add them a second time, and [`apply_resolutions`] still
-    /// recognises every baseline. A no-op unless `columns_added`.
-    pub fn adopt_added_columns(&mut self, table: &mut DataTable, added: &[String]) {
-        let Some(meta) = table.db_meta.as_mut().filter(|_| self.columns_added) else {
+    /// server already, NULL in every row. The baseline takes them in here, so
+    /// the next save does not add them a second time.
+    pub fn fit_to(&mut self, table: &mut DataTable, added: &[String]) {
+        let Some(meta) = table.db_meta.as_mut() else {
             return;
         };
-        let new: Vec<String> = added
-            .iter()
-            .filter(|c| !meta.original_columns.contains(c))
-            .cloned()
-            .collect();
-        let pad = |row: &mut Vec<CellValue>| row.resize(row.len() + new.len(), CellValue::Null);
-        for row in meta.original.values_mut() {
-            pad(row);
+        for name in added.iter().filter(|_| self.columns_added) {
+            if !meta.original_columns.contains(name) {
+                meta.original_columns.push(name.clone());
+                for row in meta.original.values_mut() {
+                    row.push(CellValue::Null);
+                }
+            }
         }
+        let at: Vec<Option<usize>> = (meta.original_columns.iter())
+            .map(|name| self.base_columns.iter().position(|c| c == name))
+            .collect();
         for c in &mut self.conflicts {
-            pad(&mut c.base);
+            let Some(baseline) = meta.original.get(&c.tag) else {
+                continue;
+            };
+            let fit = |row: &mut Vec<CellValue>| {
+                *row = (at.iter().zip(baseline))
+                    .map(|(i, last_read)| i.and_then(|i| row.get(i)).unwrap_or(last_read).clone())
+                    .collect();
+            };
+            fit(&mut c.base);
             if let ConflictKind::Cells { theirs, .. } | ConflictKind::ChangedOnServer { theirs } =
                 &mut c.kind
             {
-                pad(theirs);
+                fit(theirs);
             }
         }
-        meta.original_columns.extend(new);
+        self.base_columns = meta.original_columns.clone();
     }
 }
 
@@ -309,6 +413,34 @@ pub fn drop_columns(table: &mut DataTable, names: &[String]) {
             }
         }
     }
+}
+
+/// Get `table` (edits applied) ready for a plan around `locked`, the server's
+/// `VARIANT` columns, which Octa can only read. Refuses when one was changed, and
+/// gives each its type back (the tab may have retyped it), by which [`update_sql`]
+/// and [`insert_sql`] leave it out. The plan keeps whole rows, as the conflict
+/// check and its dialog compare those.
+pub fn leave_out_locked(
+    table: &mut DataTable,
+    identity: RowIdentity,
+    locked: &[String],
+) -> anyhow::Result<RowIdentity> {
+    table.refuse_variant_changes(locked)?;
+    for column in &mut table.columns {
+        if locked.contains(&column.name) {
+            column.data_type = "VARIANT".to_string();
+        }
+    }
+    Ok(match identity {
+        // Matching on their text would match no row.
+        RowIdentity::FullRow(columns) => RowIdentity::FullRow(
+            columns
+                .into_iter()
+                .filter(|c| !locked.contains(c))
+                .collect(),
+        ),
+        key => key,
+    })
 }
 
 /// Build the plan from a table whose edits are applied (`apply_edits()` done
@@ -899,6 +1031,7 @@ fn update_sql(
     let assignments: Vec<String> = columns
         .iter()
         .zip(row)
+        .filter(|(c, _)| !is_variant_type(&c.data_type))
         .map(|(c, v)| {
             format!(
                 "{} = {}",
@@ -922,20 +1055,22 @@ fn insert_sql(
     columns: &[ColumnInfo],
     row: &[CellValue],
 ) -> String {
-    let col_list = columns
+    let (names, values): (Vec<String>, Vec<String>) = columns
         .iter()
-        .map(|c| engine.quote_ident(&c.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let values = row
-        .iter()
-        .zip(columns)
-        .map(|(v, c)| super::sql_builders::sql_literal_in(engine, v, &c.data_type))
-        .collect::<Vec<_>>()
-        .join(", ");
+        .zip(row)
+        .filter(|(c, _)| !is_variant_type(&c.data_type))
+        .map(|(c, v)| {
+            (
+                engine.quote_ident(&c.name),
+                super::sql_builders::sql_literal_in(engine, v, &c.data_type),
+            )
+        })
+        .unzip();
     format!(
-        "INSERT INTO {} ({col_list}) VALUES ({values})",
-        target_sql(engine, schema, table)
+        "INSERT INTO {} ({}) VALUES ({})",
+        target_sql(engine, schema, table),
+        names.join(", "),
+        values.join(", ")
     )
 }
 
@@ -1000,6 +1135,18 @@ pub fn plan_from_comparison(
     result: &crate::data::compare::CompareResult,
     keys: &[String],
 ) -> anyhow::Result<SyncPlan> {
+    // A connection's query types such a column by name (`sql::query_table`).
+    if let Some(variant) = server
+        .columns
+        .iter()
+        .find(|c| is_variant_type(&c.data_type) && desired.columns.iter().any(|d| d.name == c.name))
+    {
+        bail!(
+            "column '{}' is a VARIANT, which Octa can only read; leave it out of the file to sync \
+             the other columns",
+            variant.name
+        );
+    }
     let key_idx: Vec<usize> = keys
         .iter()
         .map(|k| {
@@ -1277,6 +1424,7 @@ fn check_against_server(
     if !out.conflicts.is_empty() {
         return Err(WriteConflicts {
             conflicts: out.conflicts,
+            base_columns: info.base_columns.clone(),
             columns_added,
         }
         .into());

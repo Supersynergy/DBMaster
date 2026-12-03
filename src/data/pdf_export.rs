@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use pdf_writer::{Chunk, Content, Finish, Name, Pdf, Rect, Ref};
 
 use super::chart_export::escape_xml;
-use super::conditional_format::{CondRule, match_color};
+use super::conditional_format::{CondRule, FormatRow};
 use super::{DataTable, MarkColor};
 
 /// Paper size. Brand names, never translated.
@@ -213,14 +213,6 @@ fn cell_text(view: &PdfTable<'_>, row: usize, col: usize) -> String {
         .replace(['\n', '\r'], " ")
 }
 
-/// Background colour for a cell, matching what the grid paints: a colour mark
-/// wins over a conditional-format rule, exactly as in the table view.
-fn cell_fill(view: &PdfTable<'_>, row: usize, col: usize, text: &str) -> Option<MarkColor> {
-    view.table
-        .get_mark_color(row, col)
-        .or_else(|| match_color(view.rules, col, text))
-}
-
 /// The mark palette as CSS, kept identical to `ui::theme`'s `mark_color` so a
 /// printed page and the screen agree.
 fn mark_css(c: MarkColor) -> String {
@@ -396,6 +388,7 @@ fn page_svg(view: &PdfTable<'_>, opts: &PdfOptions, job: PageJob<'_>) -> String 
 
     // Data rows.
     for (n, &row) in rows.iter().enumerate() {
+        let format = FormatRow::new(view.rules, view.table, row);
         if n % 2 == 1 {
             let _ = write!(
                 svg,
@@ -406,7 +399,11 @@ fn page_svg(view: &PdfTable<'_>, opts: &PdfOptions, job: PageJob<'_>) -> String 
         for &i in block {
             let col = view.cols[i];
             let text = cell_text(view, row, col);
-            if let Some(mark) = cell_fill(view, row, col, &text) {
+            if let Some(mark) = view
+                .table
+                .get_mark_color(row, col)
+                .or_else(|| format.colour(col, || view.table.get(row, col)))
+            {
                 let _ = write!(
                     svg,
                     r##"<rect x="{x:.1}" y="{y:.1}" width="{w:.1}" height="{ROW_H:.1}" fill="{c}" fill-opacity="0.35"/>"##,

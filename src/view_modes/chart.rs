@@ -1356,27 +1356,44 @@ fn draw_plot_items(
                 if ser.points.is_empty() {
                     continue;
                 }
-                let pts: Vec<[f64; 2]> = if log_y {
-                    log_transform_points(&ser.points)
-                } else {
-                    ser.points.clone()
-                };
-                if pts.is_empty() {
-                    continue;
-                }
                 let is_target = Some(si) == target_slot;
                 let label = if is_target {
                     ser.name.clone()
                 } else {
                     series_display_name(cfg, si, &ser.name)
                 };
-                let mut line = Line::new(label, PlotPoints::from(pts));
-                if is_target {
-                    line = line.color(target::color()).width(2.0);
-                } else if let Some(color) = series_color_override(cfg, si) {
-                    line = line.color(color);
+                // A line with missing values is drawn in runs. They share one
+                // explicit colour (the export palette unless the user chose
+                // one), or egui_plot would give each run its own.
+                let runs = octa::data::chart::line_runs(&ser.points, &ser.gaps);
+                let color = if is_target {
+                    Some(target::color())
+                } else {
+                    series_color_override(cfg, si).or_else(|| {
+                        (runs.len() > 1).then(|| {
+                            let [r, g, b, a] = octa::data::chart_export::palette_color(si);
+                            egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+                        })
+                    })
+                };
+                for run in runs {
+                    let pts: Vec<[f64; 2]> = if log_y {
+                        log_transform_points(run)
+                    } else {
+                        run.to_vec()
+                    };
+                    if pts.is_empty() {
+                        continue;
+                    }
+                    let mut line = Line::new(label.clone(), PlotPoints::from(pts));
+                    if let Some(color) = color {
+                        line = line.color(color);
+                    }
+                    if is_target {
+                        line = line.width(2.0);
+                    }
+                    plot_ui.line(line);
                 }
-                plot_ui.line(line);
             }
         }
         ChartData::Scatter { series, .. } => {

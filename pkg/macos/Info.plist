@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>DBviewy</string>
+	<string>DBMaster</string>
 	<key>CFBundleExecutable</key>
 	<string>octa</string>
 	<key>CFBundleIconFile</key>
@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>DBviewy</string>
+	<string>DBMaster</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -48,8 +48,17 @@
 			<array>
 				<string>org.openxmlformats.spreadsheetml.sheet</string>
 				<string>com.microsoft.excel.xls</string>
-				<string>org.openxmlformats.spreadsheetml.sheet.macroenabled</string>
+				<string>com.microsoft.excel.xls.biff2</string>
+				<string>com.microsoft.excel.xls.biff3</string>
+				<string>com.microsoft.excel.xls.biff4</string>
+				<string>com.microsoft.excel.xls.biff5</string>
+				<string>com.microsoft.excel.xls.stationery.biff3</string>
+				<string>com.microsoft.excel.xls.stationery.biff4</string>
+				<string>com.microsoft.excel.xls.stationery.biff5</string>
+				<string>com.microsoft.excel.sheet.binary.macroenabled</string>
 				<string>com.microsoft.excel.xlsb</string>
+				<string>com.microsoft.excel.openxmlformats.spreadsheetml.sheet.macroenabled</string>
+				<string>org.openxmlformats.spreadsheetml.sheet.macroenabled</string>
 			</array>
 		</dict>
 		<dict>
@@ -79,11 +88,14 @@
 			<array>
 				<string>csv</string>
 				<string>tsv</string>
+				<string>tab</string>
 			</array>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>public.comma-separated-values-text</string>
 				<string>public.tab-separated-values-text</string>
+				<string>org.libreoffice.csv-document</string>
+				<string>dev.octa.tabular-tab</string>
 			</array>
 		</dict>
 		<dict>
@@ -96,13 +108,10 @@
 			<key>CFBundleTypeExtensions</key>
 			<array>
 				<string>json</string>
-				<string>jsonl</string>
-				<string>ndjson</string>
 			</array>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>public.json</string>
-				<string>dev.octa.json-lines</string>
 			</array>
 		</dict>
 		<dict>
@@ -115,10 +124,14 @@
 			<key>CFBundleTypeExtensions</key>
 			<array>
 				<string>parquet</string>
+				<string>pq</string>
+				<string>parq</string>
 			</array>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>dev.octa.parquet</string>
+				<string>org.apache.parquet</string>
+				<string>dev.octa.parquet-alias</string>
 			</array>
 		</dict>
 		<dict>
@@ -166,11 +179,120 @@
 			<key>CFBundleTypeExtensions</key>
 			<array>
 				<string>arrow</string>
+				<string>ipc</string>
 				<string>feather</string>
 			</array>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>dev.octa.arrow</string>
+				<string>dev.octa.arrow-ipc</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>jsonl</string>
+				<string>ndjson</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>JSON Lines</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>dev.octa.json-lines</string>
+				<string>org.jsonlines</string>
+				<string>public.ndjson</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>duckdb</string>
+				<string>ddb</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>DuckDB database</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.duckdb.database</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>orc</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>Apache ORC data</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.apache.orc</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>avro</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>Apache Avro data</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.apache.avro</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>dbf</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>dBASE table</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.libreoffice.dbf-document</string>
+				<string>softmaker.planmakernx.dbf</string>
+				<string>softmaker.textmakernx.dbf</string>
+				<string>dev.octa.dbf</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>mdb</string>
+				<string>accdb</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>Microsoft Access database</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.microsoft.access.mdb</string>
+				<string>com.microsoft.access.accdb</string>
+				<string>dev.octa.access-mdb</string>
+				<string>dev.octa.access-accdb</string>
 			</array>
 		</dict>
 	</array>
@@ -265,8 +387,197 @@
 				</array>
 			</dict>
 		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.octa.tabular-tab</string>
+			<key>UTTypeDescription</key>
+			<string>Delimited text</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.tab-separated-values-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>tab</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.duckdb.database</string>
+			<key>UTTypeDescription</key>
+			<string>DuckDB database</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.database</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>duckdb</string>
+					<string>ddb</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.apache.orc</string>
+			<key>UTTypeDescription</key>
+			<string>Apache ORC data</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>orc</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.apache.avro</string>
+			<key>UTTypeDescription</key>
+			<string>Apache Avro data</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>avro</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.microsoft.access.mdb</string>
+			<key>UTTypeDescription</key>
+			<string>Microsoft Access database</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.database</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>mdb</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.microsoft.access.accdb</string>
+			<key>UTTypeDescription</key>
+			<string>Microsoft Access database</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.database</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>accdb</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.octa.dbf</string>
+			<key>UTTypeDescription</key>
+			<string>dBASE table</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>dbf</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.octa.arrow-ipc</string>
+			<key>UTTypeDescription</key>
+			<string>Arrow data</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>dev.octa.arrow</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ipc</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.octa.parquet-alias</string>
+			<key>UTTypeDescription</key>
+			<string>Parquet data</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>dev.octa.parquet</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>pq</string>
+					<string>parq</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.octa.access-mdb</string>
+			<key>UTTypeDescription</key>
+			<string>Microsoft Access database</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>mdb</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.octa.access-accdb</string>
+			<key>UTTypeDescription</key>
+			<string>Microsoft Access database</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>accdb</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>DBviewy uses the microphone when you dictate a message in the assistant.</string>
+	<string>DBMaster uses the microphone when you dictate a message in the assistant.</string>
 </dict>
 </plist>

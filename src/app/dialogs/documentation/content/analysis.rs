@@ -271,7 +271,7 @@ largest values as you'd expect. For **text** columns the comparison is
   `"9"`). Numbers stored as text do not sort numerically.
 
 If a column should sort numerically or by date, give it a numeric or
-date type (Octa's date inference and the SQL view's `CAST` can help)
+date type (DBMaster's date inference and the SQL view's `CAST` can help)
 rather than leaving it as text.
 
 ## Choosing which statistics show
@@ -327,7 +327,7 @@ The grid has one row per column per row group:
 
 Up to three plain-language hints appear when the layout looks poor: very
 small row groups, missing column statistics, or no compression. All
-three are fixable from Octa via the write options in Save as and Batch
+three are fixable from DBMaster via the write options in Save as and Batch
 convert.
 
 Parquet reports full detail. Other formats report their size and say
@@ -423,7 +423,7 @@ unsaved edits, exactly as the Summary tab does.
 Nothing here is calculated a second time. The statistics come from the same
 engine as the Summary tab, the top values from Value frequency, the matrix
 from Correlation, and the pictures from the Chart tab's own SVG export, so the
-report cannot disagree with what Octa shows on screen.
+report cannot disagree with what DBMaster shows on screen.
 
 Distributions draws at most 50 columns and then says how many it left out.
 Correlation needs at least two numeric columns; below that the section is left
@@ -435,7 +435,7 @@ The document then states how many rows it looked at and how many there were,
 so nobody mistakes approximate numbers for exact ones. Under an active filter
 the sample is drawn from the rows the filter leaves visible.
 
-**When it is done.** Building runs in the background, so Octa stays usable,
+**When it is done.** Building runs in the background, so DBMaster stays usable,
 and **Cancel** stops it. When it finishes the dialog shows where the file went
 and offers **Open in browser**. A tab that holds only part of its source gets a
 banner saying how many rows the report covers, and **Load whole table...** gets the
@@ -613,7 +613,7 @@ path, with more of the path added when two end the same way.
 **Compare these files...** Right-click a row to open both copies of that file
 in the row-by-row Compare view. With three or more folders holding it, the
 entry lists the folder pairs. It is greyed out for a file in one folder only,
-and Octa says so when the file is not a table or text file it can read. Cloud
+and DBMaster says so when the file is not a table or text file it can read. Cloud
 copies are downloaded first.
 
 **The file limit.** Each folder is listed up to **Settings > Performance >
@@ -701,15 +701,15 @@ version, an open tab or a file (the active tab starts out as version 1);
 keyboard shortcut; assign one under **Settings > Shortcuts** if you want it.
 
 **The original.** If you still have the table the versions were all edited
-from, mark it with its **Original** radio. Then Octa knows who changed what: a
+from, mark it with its **Original** radio. Then DBMaster knows who changed what: a
 change made in one version is taken over, the same change in several versions
 is taken once, and only different changes to the same cell ask you. A row
 deleted in some versions and untouched in the rest is deleted; deleted in some
-and edited in another, it asks. **Without an original** Octa cannot tell a
+and edited in another, it asks. **Without an original** DBMaster cannot tell a
 change from the old value, so every cell where the versions differ asks, and
 rows from any version are kept.
 
-**Matching rows.** Rows are matched by **key columns**, usually an ID. Octa
+**Matching rows.** Rows are matched by **key columns**, usually an ID. DBMaster
 ticks the most likely one; tick another and the merge is redone at once. With
 none ticked, rows are matched by position.
 
@@ -724,7 +724,7 @@ clear them first if you save to xlsx and do not want them.
 **Git merge conflicts.** When the active tab's file is in a git merge conflict,
 the three versions are filled in from git, the first marked as original. The
 result tab then points at the conflicted file, without colours, so **Save**
-writes the resolution in place; run `git add` afterwards. Octa can also be
+writes the resolution in place; run `git add` afterwards. DBMaster can also be
 git's merge driver; the mkdocs page has the two lines of setup.
 
 **Elsewhere.** `octa --merge A B C --merge-original O --merge-key id` merges
@@ -739,7 +739,7 @@ salaries or patients. **Data > Generate test data...** makes new rows shaped
 like the real ones: the same columns, the same kind of values, nothing real.
 No default keyboard shortcut; assign one under **Settings > Shortcuts**.
 
-**What each column becomes.** Octa looks at every column and picks how to make
+**What each column becomes.** DBMaster looks at every column and picks how to make
 it, shown in a dropdown you can change: an ID becomes a running number;
 numbers, dates and datetimes are drawn from the real percentiles, so a skewed
 column stays skewed; names, emails, phones, IBANs and card numbers (found like
@@ -776,7 +776,7 @@ those steps once and replays them on the next file. Recipes are saved as `.ocp`
 files, short for **O**cta re**C**i**P**e. It is plain TOML, so any text editor
 can open it.
 
-**Recording.** Nothing to switch on: Octa records while you work.
+**Recording.** Nothing to switch on: DBMaster records while you work.
 **Edit > Recipe panel** shows the list for the active tab. Recorded are renames,
 deleted columns, type changes, sorts, removed duplicates, filled missing values,
 every Transform column operation, and values you type, paste or replace in
@@ -787,7 +787,7 @@ it back.
 
 **Typed values.** A typed value cannot be stored as "row 5", because next
 month's file has other rows in another order. It is stored as "price = 9.99 in
-the row where id = 1042" and found by that ID on replay. Octa picks the ID
+the row where id = 1042" and found by that ID on replay. DBMaster picks the ID
 column itself when one plainly is one (named like an ID and unique, or a
 unique first column). When none is, the edit is marked **needs an ID column**
 and **Choose ID column...** asks you, explaining why; Save recipe asks first
@@ -797,12 +797,22 @@ too. An edit whose row is missing in the new file is reported as skipped.
 with the small x. **Clear** forgets the whole list. None of this changes the
 table.
 
+**Replaying.** After **Run** in Apply recipe, each step that ran shows the
+row and column counts before and after and how many values changed in the
+first 1,000 rows, so you can see which step did what.
+
 **Saving.** **Save recipe...** writes the ticked steps to a `.ocp` file. That
 is the only way by default. To save automatically, tick **Save recipes
 automatically** under **Settings > Saving files**: after every step the tab's recipe is
 written into the recipe folder, named after the data file. That folder is
-`recipes` inside Octa's settings folder, created on first use, unless you choose
+`recipes` inside DBMaster's settings folder, created on first use, unless you choose
 another one there (**Use default** goes back to it).
+
+**Passing a recipe on.** **Save without data...** saves the ticked steps
+but leaves out typed cell values, which carry row IDs and the values you
+typed. The other steps hold only column names and their options, so the
+file can be shared without the table. The status bar says how many cell
+edits were left out.
 
 **Keep each recipe in its own file (recommended).** Once a recipe works, save
 it with **Save recipe...** under a lasting name, one recipe per kind of file
@@ -833,7 +843,7 @@ pub const LOG_FILES: &str = r#"# Log Files
 A `.log` file (or `syslog`, `messages`, `access_log`, a rotated
 `access.log.1`) opens as a table: one row per entry, with a sortable
 **timestamp**, a normalised **level** and the format's own fields as columns.
-Octa picks the format that fits most of the first 500 lines:
+DBMaster picks the format that fits most of the first 500 lines:
 
 - Apache / nginx access logs, common and combined
 - syslog, classic (RFC 3164) and structured (RFC 5424)
@@ -855,20 +865,20 @@ before. **View > Reopen as > Log** uses the best format anyway.
 
 pub const PDF_TABLES: &str = r#"# Tables from PDFs
 
-Open a PDF like any other file and Octa finds the tables inside: invoices, bank
+Open a PDF like any other file and DBMaster finds the tables inside: invoices, bank
 statements, reports. One table opens straight away; with several, the table
 picker lists them as `Page 1, table 1`, `Page 2, table 1` and so on. From there
 it is an ordinary tab to filter, fix and save as xlsx or csv. The first row
 becomes the column names.
 
-**What counts as a table.** A PDF holds only text placed on a page. Octa groups
+**What counts as a table.** A PDF holds only text placed on a page. DBMaster groups
 it into lines, splits a line where there is a wide gap, and treats lines that
 line up into two or more columns as a table. Titles and paragraphs are left
 out. A header spanning two columns merges them, and a cell that wraps onto a
 second line ends the table.
 
 **Scanned pages are pictures.** A scanned page has no text, only pixels, and
-Octa does no OCR, so a table on it cannot be read. Octa says so instead of
+DBMaster does no OCR, so a table on it cannot be read. DBMaster says so instead of
 showing nothing: a PDF made only of scans reports that its tables are pictures
 and need OCR first; in a PDF where only some pages are scanned, the other
 tables open and a note names the pages that were not read. Most scanner and PDF
@@ -894,6 +904,40 @@ chip is the curve's handle and the whole connection follows it, so two lines
 running through the same space can be pulled apart instead of overlapping. A
 chip you have not touched leaves its line straight. No default keyboard
 shortcut; assign one under **Settings > Shortcuts** if you want it.
+
+**Check keys in large files.** Open two large DuckDB tables in separate tabs.
+In the Relationship map, choose **Check keys in large files**. Pick the left
+and right table (they can be in separate files) and choose the matching
+columns in order. **Check keys** starts with a page of rows that have no
+exact counterpart. Switch sides or select **Null or blank key** to see a
+different set. **Count all rows** requests exact totals for that side.
+**Open original** rechecks both source files and opens the row in a new
+read-only tab. The check covers the stored tables, not any tab filters.
+Corresponding key types must match; text compares exactly and is not
+normalised. This does not declare or edit a relationship.
+
+**Save checked relationship...** writes a new JSON file with the exact key
+pairs, their native types and opaque identities for both original local
+source files. It contains no database path, row identifier or row value.
+Keep the file for use with those same sources on this machine. Reopen
+both original DuckDB tables, choose **Open saved relationship...** and
+then **Check keys**. A renamed or missing key, changed type or different
+file is refused. When the same files have new data, a fresh check uses
+that data rather than restoring old results. This does not certify key
+uniqueness. An existing JSON file is not overwritten.
+
+**Measure key uniqueness** checks both complete tables, without applying
+tab filters. Each distinct non-blank key tuple is counted once; the
+result shows how many distinct keys occur more than once and the
+largest group size. A tuple with a null or blank part is counted
+separately. When you save a new relationship file after measuring,
+DBMaster includes the aggregate measurements as a baseline. To
+compare it with fresh data, open that saved relationship, check its
+keys and measure again. Matching counts do not prove that the
+individual keys are unchanged. Older files without a measurement
+remain usable, but have no numbers to compare.
+
+
 
 **What decides a line.** The same ranking as the Join key finder, whose help
 section sets the arithmetic out in full with a worked example. Column names
@@ -991,10 +1035,10 @@ lists open as far as you opened them. The picker beside it chooses the format
 and remembers the choice, so "always SVG" is set once. **PDF** (the default)
 and **SVG** are vector and stay sharp at any size, **PNG** is rendered at 2x
 for pasting into a slide or a chat, and **HTML** is a self-contained page for
-someone who does not have Octa: it fetches nothing, works offline, and still
+someone who does not have DBMaster: it fetches nothing, works offline, and still
 pans, zooms and lets the boxes be dragged anywhere on screen with the lines
 re-routing live.
-Bending a line, clicking through to Join and Measure need Octa. Nothing is a
+Bending a line, clicking through to Join and Measure need DBMaster. Nothing is a
 screenshot: all four go through one hand-emitted SVG, so the export does not
 depend on your window size, your zoom or your screen's DPI.
 
@@ -1012,6 +1056,63 @@ drawn is counted and reported rather than drawn into nowhere.
 
 **Elsewhere.** `octa --relationships DIR` prints the same ranking with its
 orphan counts, and `suggest_join_keys` carries them to the Assistant.
+
+## Follow one row through a relationship path
+
+Select the starting row in an open, fully loaded table. In **Relationship
+map**, choose **Follow relationship path**. Add a step for each table you
+want to reach. For every step, choose both key columns, adding more pairs
+when the relationship uses a composite key. You can, for example, follow
+a person to their company and then to a location. A line suggested by the
+map's sample does not select or confirm a key.
+
+After a **Database** map scan, declared foreign keys are offered between
+loaded PostgreSQL and MySQL tabs from the same connector. If the connection
+changed or reconnected, reopen the tabs and scan again. Other sources, including
+local DuckDB and SQLite files, use explicit manual pairs. All columns of a
+declared key are used together. The arrow shows the direction of your path, including
+the reverse direction of a declared key if selected. Other open tabs use
+manually chosen pairs. **Check and follow** confirms the choice for this run;
+it does not save a relationship or modify any source.
+
+Text keys compare exactly (including case, spaces and leading zeroes).
+Whole numbers and booleans are not converted to text. NULLs and blank keys
+do not match. Multiple target rows remain separate paths, including paths
+that reach the same final row. An incomplete tab or server-filtered view
+cannot stand in for the whole table. A limit stops the run instead of claiming
+that further paths do not exist. You can trace up to eight steps; at most 128
+example paths are shown per step.
+
+**Open row** rechecks the path and the chosen record, then selects the row
+in its original tab. If the record changed, check again. If a local filter
+hides it, change that filter yourself; the map does not clear it.
+
+
+## Compare two paths, then calculate from one
+
+Start with the same selected row throughout. Set up the first route and
+choose **Check and keep as path A**. Change the step sequence or key pairs
+for path B, then choose **Compare relationship paths**. **Edit a copy of
+path A** restores its steps for editing without replacing the confirmed
+definition until you save A again.
+
+The comparison keeps the two routes and their key pairs visible. For a
+shared destination tab it reports the rows reached by both, only A or
+only B. Equal field values in different tabs do not identify the same
+record. A route stopped at a limit, with an invalid input key or with an
+unavailable source cannot prove that the other path's results are absent.
+Different routes to the same destination row stay distinct when counting
+paths.
+
+Choose **Confirm path A** or **Confirm path B** before calculating. Only a
+fully checked choice is eligible. You can count distinct destination rows,
+count paths to those rows, or sum a selected column once per destination
+row. The sum uses exact decimal arithmetic and skips blank amounts;
+invalid amounts are reported rather than silently discarded. A replaced
+tab or changed source blocks a stale confirmation. The calculation is for
+the starting row, belongs to the current session, and writes nothing back
+to any table.
+
 "#;
 
 pub const JOIN_DIAG: &str = r#"# Join Diagnostics
@@ -1068,7 +1169,7 @@ For every column pair across every ticked table pair it measures:
 
 ## How the score is calculated
 
-**Step 1, each column becomes a set.** Octa reads the first 10,000 rows
+**Step 1, each column becomes a set.** DBMaster reads the first 10,000 rows
 (the Sample rows per table box) and keeps that column's distinct values,
 plus how many non-empty values it saw. Cells are turned into text and
 trimmed, and empty cells are skipped entirely, counting towards neither
@@ -1224,6 +1325,14 @@ full table.
 
 Powered by DuckDB's `PIVOT` / `UNPIVOT`, so it works on any open table.
 
+## Show the rows behind a value
+
+Right-click a value in a pivot result and choose **Show source rows...**.
+A new tab opens with the source rows that make up that value. DBMaster
+first computes the value again from them; if the result cell was edited
+and no longer matches, nothing opens. The entry is greyed out on row
+labels and on pivots computed by a database server.
+
 On a database tab that holds only part of its table, Pivot runs on the
 database and Unpivot on the loaded rows; see Analyses on Live Databases.
 "#;
@@ -1368,7 +1477,7 @@ Buttons in the footer:
 
 Type mapping:
 
-- Octa stores types as Arrow strings ("Int64", "Utf8", "Float64",
+- DBMaster stores types as Arrow strings ("Int64", "Utf8", "Float64",
   "Date32", "Timestamp(...)", ...). Each target maps them to its
   closest native type.
 - Unknown Arrow types fall back to each target's TEXT-equivalent
@@ -1434,7 +1543,7 @@ the verdict is telling you, and what it is not.
 That matters most for the values that are not verdicts at all. Every one of
 them starts **not tested:** and names the gate it tripped, and the hover says
 why that gate exists. **not tested: narrow range** is not a complaint about the
-column; it is Octa declining to judge a percentage by a law percentages have no
+column; it is DBMaster declining to judge a percentage by a law percentages have no
 reason to follow.
 
 The column header keeps its own tooltip describing the column as a whole, so
@@ -1473,7 +1582,7 @@ A verdict is evidence to look further, never a finding on its own.
 
 The **calendar_verdict** column walks a time column's calendar. A daily series
 with four days missing in March looks healthy in every other statistic here,
-and the only way to see it is to check the dates one by one. Octa infers the
+and the only way to see it is to check the dates one by one. DBMaster infers the
 step from the most common distance between timestamps, then looks for holes:
 **complete**, **weekdays only**, **complete (clock change)** or **gaps**.
 
@@ -1483,7 +1592,7 @@ would make the check useless:
 - **A weekday-only series is not broken.** Business data skips Saturdays and
   Sundays on purpose. Both ends have to line up, so a Friday-to-Monday hole is
   a weekend and a Friday-to-Wednesday hole is still missing data.
-- **A daylight-saving change is not missing data.** Octa's timestamps carry no
+- **A daylight-saving change is not missing data.** DBMaster's timestamps carry no
   timezone, so a spring-forward reads as a one-hour hole. The shape is used
   instead: one step missing, on a Sunday, in the small hours, in a series finer
   than a day. It gets its own verdict because it is a guess; the same hole on a
@@ -1568,7 +1677,7 @@ written once, so `Anna Schmidt` is `Aa Aa`, `anna@x.de` is `a@a.a` and
 is harder to read but tells `DE` from `DEU`. Digits keep their count either
 way (`D-80331` is `A-99999` in both), since that is what tells a postcode or
 an invoice number apart. The **Words / Exact** switch sits under **Values /
-Shapes** in the funnel and in the column filter window; Octa remembers the
+Shapes** in the funnel and in the column filter window; DBMaster remembers the
 choice, and the Quality Report uses it too.
 
 ## Switching the funnel to Shapes
@@ -1693,6 +1802,29 @@ distinct values; the counts stay exact however many there are.
   map and the join key finder use. That is what makes 1 match 1 when one side
   came from a CSV and the other from a database.
 
+## Comparing two snapshots
+
+Open the two versions of the parent and child tables. In **Referential
+integrity**, turn on **Compare relationship snapshots**, then choose the
+parent and child key for both **Before** and **After**. A parent or child
+table can stay the same if only its counterpart changed. Select **Check**
+or press Command+Enter (Ctrl+Enter on Windows and Linux).
+
+The detached result lists new and persistent orphans, restored parents,
+orphaned keys removed from the child, and orphans that now match multiple
+parents. New, continuing and resolved duplicate parent keys are separate
+findings, including duplicates with no child rows. The report counts NULL
+and blank text separately. Each finding shows the before and after parent and child row
+counts. Totals cover all keys; the examples show up to 500 distinct keys
+per finding, in key order. Sources and columns appear in the result banner.
+
+You need fully loaded, unambiguous columns of text or exact whole numbers.
+Whole-number Excel cells up to 15 digits can be keys too. A server-filtered
+view cannot serve as a full snapshot. The comparison uses the current in-memory rows (including cell edits), not
+a fresh read from disk or a server, and ignores local display filters. Keys
+are case-sensitive after trimming surrounding whitespace; `001` is not `1`.
+Neither snapshot is modified.
+
 On the command line the same check is `--check-references`, where it exits 1
 when orphans exist so it can gate a build.
 "#;
@@ -1705,7 +1837,7 @@ new table, like appending several exports of the same shape. Open it via
 
 ## How it works
 
-Tick the tabs to combine. Octa builds a **reconciliation plan**: the
+Tick the tabs to combine. DBMaster builds a **reconciliation plan**: the
 result has the union of all their columns. For each merged column you can
 keep or drop it and choose its target type. Columns that appear in only
 some tables are filled with empty cells for the rest. Mixed numeric types
@@ -1748,7 +1880,7 @@ Selected rows stay highlighted and an "N selected" bar appears at the top
 of the sidebar; click **Union...** there, or right-click a selected file
 and choose **Union selected files...**.
 
-Octa reads the files and shows the same reconciliation plan, with one
+DBMaster reads the files and shows the same reconciliation plan, with one
 checkbox per file instead of per tab. This is the quick way to stack a
 folder of partitioned exports: forty part-*.parquet files become one table
 without forty tabs. The files need not share a format, since the columns
@@ -1766,7 +1898,7 @@ status bar shows a spinner and a running count (`Reading files for union:
 The same works in the cloud sidebar. **Ctrl-click** the objects you want,
 then click **Union...** in the selection bar at the top of the cloud
 section, or right-click a selected object and choose **Union** from the
-context menu. Octa downloads them in the background and opens the same
+context menu. DBMaster downloads them in the background and opens the same
 reconciliation dialog, so a folder of partitioned parquet parts in S3,
 Azure Blob or GCS becomes one table without a tab per object.
 
@@ -1775,7 +1907,7 @@ the reading count - so a slow bucket never looks like a freeze.
 
 Whole folders go in one action, with no object-by-object ticking: right-click
 a folder in the cloud tree and choose **Union tables in this folder...**, or
-**Union tables in this folder and subfolders...** for a recursive sweep. Octa
+**Union tables in this folder and subfolders...** for a recursive sweep. DBMaster
 lists the prefix, keeps the objects it can read, and unions those.
 
 A folder union reads every file fully into memory, so it stops after 500 files
@@ -1823,7 +1955,7 @@ column of the right table through an operator:
   `>=` greater or equal.
 
 The columns do **not** need the same name, and their **types do not need to
-match** - Octa converts both sides to a common type before comparing
+match** - DBMaster converts both sides to a common type before comparing
 (numbers when both are numeric, otherwise text). So you can join a numeric
 `id` against a text `ref`, or match rows where one table's date is `>=`
 another's. Add several conditions to require all of them (an AND join).
@@ -1869,9 +2001,26 @@ join on shared **column names** (`--join-on`) and know every join type.
 For as-of there, the **last** key column is matched to the nearest earlier
 value: `--join-on ticker,time --join-type asof`. The in-app dialog is the
 place for different column names, other operators, or a nearest later row.
+For an automated preview across two or more complete sources, pass
+`--join-dry-run` in the CLI or `dry_run: true` to MCP `join_tables`.
+Both count each equality-join step as JSON without producing joined rows.
 The key types need not agree there either: numbers match by value, and a
 number against text is compared as text, so text that is no number simply
 finds no partner.
+
+## Check the result size first
+
+Choose **Join preview** before **Apply**. For fully loaded tables and
+equals conditions, it reports expected output rows, unmatched rows and
+repeated keys per side. Keys repeated on both sides can multiply rows:
+two copies on the left and three on the right produce six matches.
+
+The preview opens no tab and changes nothing. It counts all rows in both
+tabs, not just the rows kept by grid filters, and includes unsaved key
+edits. Null key parts do not match. Two integer columns retain exact
+values when compared. A displayed result is before any result loading
+limit. If the keys change, run the preview again. Range, As-of and Spatial
+joins do not support this preview.
 "#;
 
 pub const BATCH_CONVERT: &str = r#"# Batch Convert
@@ -1890,7 +2039,7 @@ into Parquet, a pile of JSON exports into Excel.
 ## The dialog
 
 It shows how many inputs there are, a **Convert to** dropdown listing
-only formats Octa can actually write, an output folder, and a **Replace
+only formats DBMaster can actually write, an output folder, and a **Replace
 files that already exist** checkbox, off by default.
 
 Conversion runs in the background with a live "Converting 3 of 12"
@@ -1955,7 +2104,7 @@ four work with the Time and Duration types (see **Times and Durations**).
   paste **Holidays**, one per line or separated by commas. With **Count
   the first and the last day** on, Monday to Friday is 5, as NETWORKDAYS
   counts in a spreadsheet. Off, it is 4. An end before its start gives a
-  negative number. The choices stay for the next calculation until Octa
+  negative number. The choices stay for the next calculation until DBMaster
   closes.
   For example, with Saturday and Sunday off and `2026-12-25` as a holiday,
   Monday 2026-12-21 to Thursday 2026-12-31 is 8: nine weekdays, less
@@ -1978,7 +2127,7 @@ Choose a **From zone** and a **To zone** from the full IANA list. The
 **Filter zones** box narrows both lists at once, so typing `Berlin` or
 `America/` avoids scrolling 597 entries.
 
-You have to state the source zone because Octa cannot detect it: it
+You have to state the source zone because DBMaster cannot detect it: it
 stores datetimes without a timezone, so `2024-01-15 12:00:00` carries no
 evidence of where it belongs.
 
@@ -1987,7 +2136,7 @@ counted**. Every zone with daylight saving has two such moments a year:
 the clocks jump forward and an hour is skipped, then jump back and an
 hour repeats. In `Europe/Berlin`, `2024-03-31 02:30` does not exist and
 `2024-10-27 02:30` happens twice. Neither has a single right answer, so
-Octa refuses to guess and reports how many cells it left empty.
+DBMaster refuses to guess and reports how many cells it left empty.
 
 ## When a cell cannot be computed
 
@@ -2001,7 +2150,7 @@ text.
 
 pub const EXACT_NUMBERS: &str = r#"# Exact Numbers
 
-Octa keeps every digit of a number and adds numbers up without rounding.
+DBMaster keeps every digit of a number and adds numbers up without rounding.
 `12345678901234567890.12` keeps all its digits, and 0.1 + 0.2 + 0.3 is 0.6,
 not 0.6000000000000001.
 
@@ -2012,7 +2161,7 @@ column of numbers with a fraction is read as an exact decimal, as wide as its
 longest value. **Change column type** shows it as `Decimal128(p, s)`, SQL and
 **Summary** as `DECIMAL(p,s)`: `p` digits in all, `s` of them after the point.
 Whole numbers stay whole numbers (`Int64`). European numbers such as
-`1.234,56` are read the same way once Octa has settled on the column's
+`1.234,56` are read the same way once DBMaster has settled on the column's
 convention. Large-file mode reads such columns as decimals too, at the cost of
 one extra pass over the file.
 
@@ -2039,7 +2188,7 @@ column holding `NaN` opens as text.
 
 ## Adding up
 
-Every sum Octa calculates adds each value by the digits it shows: the
+Every sum DBMaster calculates adds each value by the digits it shows: the
 selection summary in the status bar, **Summary**, **Pivot**, **Time series**,
 **Cohorts**, chart Sum, and the running total and difference of **Calculated
 columns**. SQL on a text file's decimal columns is exact as well, your own
@@ -2086,7 +2235,7 @@ arithmetic:
 - On Oracle the floating-point step is a `NUMBER` instead, so every
   `NUMBER` column adds exactly.
 
-The status bar's selection summary adds the loaded rows in Octa, exactly. A
+The status bar's selection summary adds the loaded rows in DBMaster, exactly. A
 SQLite connection runs nothing on the database, so its tab adds like a file.
 
 ## Saving
@@ -2098,7 +2247,7 @@ SQLite connection runs nothing on the database, so its tab adds like a file.
 - ORC gets a double when every value is exact as one, else text.
 - YAML and TOML get a float, or quoted text when it has more digits than a
   float holds (see Known limits).
-- A database gets the digits, into a `DECIMAL(p, s)` column when Octa creates
+- A database gets the digits, into a `DECIMAL(p, s)` column when DBMaster creates
   the table.
 
 Converting a CSV file to Parquet used to store such columns as `DOUBLE`; it
@@ -2140,7 +2289,7 @@ Duration column. Switch it off under **Settings > Opening files > Detect
 times and durations on open**. **Change type** and **Insert column** offer
 **Time of day** and **Duration** too.
 
-Octa reads `14:30`, `9:05 AM` and `14:30:00.25` as clock times, and
+DBMaster reads `14:30`, `9:05 AM` and `14:30:00.25` as clock times, and
 `30:15:00`, `1 day 06:15:00`, `2 days`, `PT30H15M` and database interval
 text as durations. Text that does not read as one stays text.
 
@@ -2154,7 +2303,7 @@ interval's days apart from its hours, and a save must not change which.
 
 **Settings > Table View > Duration format**: Clock `30:15:00` (default),
 Days `1 day 06:15:00`, or ISO `PT30H15M`. Text files are written in this
-format and Octa reads all three back. Chart axes always use Clock.
+format and DBMaster reads all three back. Chart axes always use Clock.
 
 ## Saving
 
@@ -2176,7 +2325,7 @@ microsecond. Digits below the column's unit are cut on save.
 
 `TIME` and day-to-second intervals open as Time and Duration on every
 connection except Oracle, whose intervals stay text. MySQL's `TIME` is a
-duration. A table Octa creates gets the engine's matching column type, or
+duration. A table DBMaster creates gets the engine's matching column type, or
 text where the engine has none. A MySQL `TIME` outside -838:59:59 to
 838:59:59 is refused before anything is sent, since MySQL would cut it
 short without a word.
@@ -2317,7 +2466,7 @@ cells the fix would touch.
 
 A column where every row says EU separates nothing: a filter over it
 answers the same thing every time, and a group-by returns one group.
-Octa suggests dropping it.
+DBMaster suggests dropping it.
 
 **Nulls do not count as the value.** A column of 900 active and 100
 empties is a column with missing values, not a constant one, and dropping
@@ -2329,7 +2478,7 @@ by accident.
 
 1.2k, EUR 4,00, 12 kg and 45% are text to every reader, so they sort
 alphabetically, refuse to sum, and quietly poison any average taken over
-them. Octa reports a column when at least 80% of its values split this
+them. DBMaster reports a column when at least 80% of its values split this
 way, and at least three of them do.
 
 Clicking the suggestion opens **Split numbers from units**, which changes
@@ -2442,7 +2591,7 @@ Also on the command line as `--cohort` and through MCP as `cohort_table`.
 pub const FUNNEL: &str = r#"# Funnel
 
 A funnel answers "of the people who viewed a product, how many put it in the
-cart, and how many of those paid?". You name the steps in order, and Octa
+cart, and how many of those paid?". You name the steps in order, and DBMaster
 counts how many people got through each one and where they dropped out.
 
 **Analyse > Funnel...** asks for:

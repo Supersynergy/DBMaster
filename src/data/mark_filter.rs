@@ -4,7 +4,8 @@
 //! Marked rows always keep their row; marked columns always keep their column.
 //! Marked *cells* are ambiguous, so the caller picks a [`MarkFilterCellMode`].
 
-use crate::data::{MarkColor, MarkKey};
+use crate::data::conditional_format::{CondRule, FormatRow};
+use crate::data::{DataTable, MarkColor, MarkKey};
 use std::collections::{HashMap, HashSet};
 
 /// How "Filter to marked" treats marked cells.
@@ -71,6 +72,24 @@ pub fn mark_keep_set(marks: &HashMap<MarkKey, MarkColor>, mode: MarkFilterCellMo
         }
     }
     MarkKeepSet { rows, cols }
+}
+
+/// AND across filtered columns, using exactly the same configured colour
+/// that is painted in the grid. A condition is resolved once per row, not
+/// once per column; no colour filtering scans unselected columns.
+pub fn row_passes_colours(
+    table: &DataTable,
+    rules: &[CondRule],
+    filters: &HashMap<usize, MarkColor>,
+    row: usize,
+) -> bool {
+    if filters.is_empty() {
+        return true;
+    }
+    let format = FormatRow::new(rules, table, row);
+    filters.iter().all(|(&col, &colour)| {
+        col < table.col_count() && format.fill_colour(table, row, col) == Some(colour)
+    })
 }
 
 #[cfg(test)]

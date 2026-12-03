@@ -1,7 +1,7 @@
 //! Route the context-menu and keyboard filters through the existing facet.
 
-use octa::data::{CellValue, ViewMode};
-use octa::ui::table_view::{FacetPopupResult, cell_filter_value};
+use octa::data::{CellValue, MarkColor, ViewMode};
+use octa::ui::table_view::{FacetPopupResult, cell_filter_colour, cell_filter_value};
 
 use crate::app::state::OctaApp;
 
@@ -15,10 +15,7 @@ impl OctaApp {
             .table_state
             .selected_cell
             .ok_or("bookmarks.need_selection")?;
-        // The table's visible row IDs are emitted in physical order by
-        // recompute_filter, even after sorting (which reorders the table).
-        // The palette can ask every frame: don't scan a million row IDs.
-        if tab.hidden_columns.contains(&col) || tab.filtered_rows.binary_search(&row).is_err() {
+        if tab.hidden_columns.contains(&col) || tab.visible_row_position(row).is_none() {
             return Err("bookmarks.need_selection");
         }
         let server_values = crate::app::db_view::server_conn(
@@ -37,6 +34,39 @@ impl OctaApp {
                 allowed: [value.to_string()].into(),
                 cleared: false,
             });
+        }
+    }
+
+    pub(crate) fn selected_cell_colour_filter(&self) -> Result<(usize, MarkColor), &'static str> {
+        let tab = self.tabs.get(self.active_tab).ok_or("greyed.need_table")?;
+        if tab.view_mode != ViewMode::Table {
+            return Err("greyed.need_table_view");
+        }
+        if tab.colour_filter_needs_full_table() {
+            return Err("facet.colour_full_table");
+        }
+        let (row, col) = tab
+            .table_state
+            .selected_cell
+            .ok_or("bookmarks.need_selection")?;
+        if tab.hidden_columns.contains(&col) || tab.visible_row_position(row).is_none() {
+            return Err("bookmarks.need_selection");
+        }
+        let colour =
+            cell_filter_colour(&tab.table, &tab.conditional_format_rules, row, col, false)?;
+        Ok((col, colour))
+    }
+
+    pub(crate) fn filter_to_selected_cell_colour(&mut self) {
+        if let Ok((col, colour)) = self.selected_cell_colour_filter() {
+            self.apply_colour_filter(col, colour);
+        }
+    }
+
+    pub(crate) fn apply_colour_filter(&mut self, col: usize, colour: MarkColor) {
+        let tab = &mut self.tabs[self.active_tab];
+        if col < tab.table.col_count() && !tab.colour_filter_needs_full_table() {
+            tab.filter_dirty |= tab.colour_filters.insert(col, colour) != Some(colour);
         }
     }
 

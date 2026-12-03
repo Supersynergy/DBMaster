@@ -180,6 +180,27 @@ pub(crate) fn file_stamp(path: &std::path::Path) -> Option<(std::time::SystemTim
     Some((meta.modified().ok()?, meta.len()))
 }
 
+pub(crate) type SingleLoad = (
+    DataTable,
+    Option<passes::LoadPasses>,
+    Option<crate::app::state::LeadFileBinding>,
+);
+
+/// Remember the file behind a path alias before reading, not at delivery.
+pub(crate) fn lead_file_binding(
+    path: &std::path::Path,
+) -> Option<crate::app::state::LeadFileBinding> {
+    let canonical = path.canonicalize().ok().filter(|p| p.is_file())?;
+    // A loaded tab can authorize a contact only if the read came from
+    // this file version, not from a replacement with the same size/mtime.
+    // Alias-only bindings still support normal search, but cannot prove
+    // a contact from data read through the alias.
+    let version = (path == canonical)
+        .then(|| crate::app::native_source::SourceVersion::read(&canonical).ok())
+        .flatten();
+    Some((path.to_owned(), canonical, version))
+}
+
 /// Whether the file starts with the UTF-8 byte order mark.
 pub(crate) fn starts_with_bom(path: &std::path::Path) -> bool {
     use std::io::Read;
@@ -200,11 +221,13 @@ pub(crate) fn load_remaining_parquet_rows(
     done: Arc<std::sync::atomic::AtomicBool>,
     exhausted: Arc<std::sync::atomic::AtomicBool>,
 ) -> anyhow::Result<()> {
-    use formats::parquet_reader::arrow_value_to_cell;
+    use formats::parquet_reader::{arrow_value_to_cell, variant_cells};
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
     let file = std::fs::File::open(path)?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)?;
+    let root = builder.parquet_schema().root_schema();
+    let variants = variant_cells(path, root, skip_rows, max_rows);
     // `with_offset` skips whole row groups instead of decoding them: each
     // chunk used to decode the file from the start, so loading got slower
     // with every chunk.
@@ -231,7 +254,10 @@ pub(crate) fn load_remaining_parquet_rows(
             let mut row = Vec::with_capacity(num_cols);
             for col_idx in 0..num_cols {
                 let array = batch.column(col_idx);
-                row.push(arrow_value_to_cell(array, row_idx));
+                row.push(match variants.get(&col_idx) {
+                    Some(cells) => cells.get(loaded).cloned().unwrap_or(data::CellValue::Null),
+                    None => arrow_value_to_cell(array, row_idx),
+                });
             }
             batch_buf.push(row);
             loaded += 1;
@@ -323,10 +349,14 @@ impl OctaApp {
     pub(crate) fn drain_pending_open_queue(&mut self) {
         // Wait for any in-flight background read to finish before starting the
         // next queued file (one load at a time).
-        if self.pending_load.is_some() {
+        if self.pending_load.is_some()
+            || self.large_open_job.is_some()
+            || self.large_convert_job.is_some()
+        {
             return;
         }
-        if self.pending_table_picker.is_some()
+        if self.pending_large_file_notice.is_some()
+            || self.pending_table_picker.is_some()
             || self.pending_sheet_picker.is_some()
             || self.pending_file_repair.is_some()
             || !self.pending_date_pickers.is_empty()
@@ -527,6 +557,7 @@ impl OctaApp {
         // the subsequent reads so its shared strings and styles are parsed once.
         let tables = if reader.name() == "Excel" {
             let opened_stamp = file_stamp(&path);
+            let workbook_binding = lead_file_binding(&path);
             let mut workbook = match formats::excel_reader::OpenExcelWorkbook::open(&path) {
                 Ok(book) => book,
                 Err(e) => {
@@ -541,11 +572,12 @@ impl OctaApp {
             let cap = self.settings.excel_max_auto_sheets.max(1);
             if !names.is_empty() {
                 if names.len() <= cap {
-                    self.load_excel_sheets(&path, names, &mut workbook, true);
+                    self.load_excel_sheets(&path, names, &mut workbook, true, workbook_binding);
                 } else {
                     let selected = (0..names.len()).map(|i| i < cap).collect();
                     self.pending_sheet_picker = Some(super::state::SheetPickerState {
                         file_stamp: opened_stamp,
+                        lead_file_binding: workbook_binding,
                         path,
                         sheet_names: names,
                         selected,
@@ -562,19 +594,22 @@ impl OctaApp {
             // Other sources that open all tables (such as HTML) use the
             // same auto-open limit and multi-select picker.
             Ok(Some(tables)) if reader.opens_all_tables() && !tables.is_empty() => {
-                let names: Vec<String> = tables.iter().map(|t| t.name.clone()).collect();
+                let names: Vec<String> = tables.into_iter().map(|t| t.name).collect();
                 let cap = self.settings.excel_max_auto_sheets.max(1);
                 if names.len() <= cap {
                     // Read every sheet while the reader borrow is alive, then
                     // apply (apply_loaded_table needs `&mut self`).
-                    let loaded: Vec<(String, anyhow::Result<DataTable>)> = names
-                        .iter()
-                        .map(|n| (n.clone(), reader.read_table(&path, n)))
-                        .collect();
-                    for (name, res) in loaded {
+                    let binding = lead_file_binding(&path);
+                    let loaded = reader.read_tables(&path, &names);
+                    for (name, res) in names.into_iter().zip(loaded) {
                         match res {
                             Ok(table) => {
-                                self.apply_loaded_table(path.clone(), table);
+                                self.apply_loaded_table_with(
+                                    path.clone(),
+                                    table,
+                                    None,
+                                    binding.clone(),
+                                );
                                 self.label_active_tab_sheet(name);
                             }
                             Err(e) => {
@@ -595,6 +630,7 @@ impl OctaApp {
                         selected,
                         workbook: None,
                         file_stamp: None,
+                        lead_file_binding: None,
                     });
                 }
                 return;
@@ -605,14 +641,16 @@ impl OctaApp {
                     format_name: reader.name().to_string(),
                     tables,
                     selected: 0,
+                    ticked: Default::default(),
                     visible_rows: self.settings.table_picker_visible_rows,
                 });
                 return;
             }
             Ok(Some(tables)) if tables.len() == 1 => {
                 let name = tables[0].qualified_name();
+                let binding = lead_file_binding(&path);
                 match reader.read_table(&path, &name) {
-                    Ok(table) => self.apply_loaded_table(path, table),
+                    Ok(table) => self.apply_loaded_table_with(path, table, None, binding),
                     Err(e) => {
                         self.fail_reload(&path.to_string_lossy());
                         self.status_message = Some((
@@ -651,7 +689,8 @@ impl OctaApp {
             self.start_background_read(path, format_name, force_text);
             return;
         }
-        let result = reader.read_file(&path).map(|table| (table, None));
+        let binding = lead_file_binding(&path);
+        let result = reader.read_file(&path).map(|table| (table, None, binding));
         self.finish_single_load(path, format_name, result);
     }
 
@@ -662,7 +701,7 @@ impl OctaApp {
     /// The load passes (trim, headers, dates, numbers) run here too, right after
     /// the read: on millions of rows they take seconds, and on the UI thread
     /// those seconds were a frozen window.
-    fn start_background_read(
+    pub(crate) fn start_background_read(
         &mut self,
         path: std::path::PathBuf,
         format_name: String,
@@ -678,6 +717,7 @@ impl OctaApp {
             // Re-resolve the reader by name so neither `registry` nor
             // `text_reader` need to outlive the closure (both live for the
             // whole body, avoiding lifetime trouble with the two borrows).
+            let binding = lead_file_binding(&worker_path);
             let result = if force_text {
                 text_reader.read_file(&worker_path)
             } else {
@@ -688,7 +728,7 @@ impl OctaApp {
             };
             let _ = tx.send(result.map(|mut table| {
                 let passes = passes::run_load_passes(&mut table, switches);
-                (table, Some(passes))
+                (table, Some(passes), binding)
             }));
         });
         self.pending_load = Some(super::state::PendingLoad {
@@ -733,10 +773,12 @@ impl OctaApp {
         &mut self,
         path: std::path::PathBuf,
         format_name: String,
-        result: anyhow::Result<(DataTable, Option<passes::LoadPasses>)>,
+        result: anyhow::Result<SingleLoad>,
     ) {
         match result {
-            Ok((table, passes)) => self.apply_loaded_table_with(path, table, passes),
+            Ok((table, passes, binding)) => {
+                self.apply_loaded_table_with(path, table, passes, binding)
+            }
             Err(e) => {
                 if self.try_content_sniff_reload(&path, &format_name) {
                     return;
@@ -768,12 +810,13 @@ impl OctaApp {
         names: Vec<String>,
         workbook: &mut formats::excel_reader::OpenExcelWorkbook,
         automatic: bool,
+        binding: Option<crate::app::state::LeadFileBinding>,
     ) {
         let mut first = None;
         for name in names {
             match workbook.read_sheet(&name) {
                 Ok(table) => {
-                    self.apply_loaded_table(path.to_owned(), table);
+                    self.apply_loaded_table_with(path.to_owned(), table, None, binding.clone());
                     self.label_active_tab_sheet(name);
                     first.get_or_insert(self.active_tab);
                 }
@@ -806,7 +849,13 @@ impl OctaApp {
         };
         let path = picker.path;
         if let Some(mut workbook) = picker.workbook {
-            if picker.file_stamp.is_none() || file_stamp(&path) != picker.file_stamp {
+            let mut binding = picker.lead_file_binding;
+            let current = lead_file_binding(&path);
+            if picker.file_stamp.is_none()
+                || file_stamp(&path) != picker.file_stamp
+                || binding != current
+            {
+                binding = current;
                 match formats::excel_reader::OpenExcelWorkbook::open(&path) {
                     Ok(current) => *workbook = current,
                     Err(e) => {
@@ -818,7 +867,7 @@ impl OctaApp {
                     }
                 }
             }
-            self.load_excel_sheets(&path, names, &mut workbook, false);
+            self.load_excel_sheets(&path, names, &mut workbook, false, binding);
         } else {
             for name in names {
                 self.load_table(path.clone(), name, None);
@@ -826,11 +875,20 @@ impl OctaApp {
         }
     }
 
-    /// Load a specific named table from a DB-style multi-table source.
     pub(crate) fn load_table(
         &mut self,
         path: std::path::PathBuf,
         table_name: String,
+        reader_name: Option<&str>,
+    ) {
+        self.load_tables(path, vec![table_name], reader_name);
+    }
+
+    /// Load named tables of a multi-table source, one tab each, in order.
+    pub(crate) fn load_tables(
+        &mut self,
+        path: std::path::PathBuf,
+        table_names: Vec<String>,
         reader_name: Option<&str>,
     ) {
         // `reader_name` is the picker's own `format_name`. It matters for a
@@ -841,19 +899,30 @@ impl OctaApp {
             Some(r) => r,
             None => return,
         };
-        match reader.read_table(&path, &table_name) {
-            Ok(table) => {
-                self.apply_loaded_table(path, table);
-                self.label_active_tab_sheet(table_name);
-            }
-            Err(e) => {
-                self.fail_reload(&path.to_string_lossy());
-                self.status_message = Some((
-                    octa::i18n::t("msg.read_named_table_failed")
-                        .replace("{name}", &table_name)
-                        .replace("{error}", &format!("{e:#}")),
-                    std::time::Instant::now(),
-                ));
+        if reader.name() == "DuckDB" && self.is_large_duckdb(&path) {
+            self.start_large_duckdb_tables(path, table_names.into());
+            return;
+        }
+        // ponytail: read on this thread, as a single pick always was; a
+        // worker like `start_background_read` once many big tables at once
+        // freeze the window for too long.
+        let binding = lead_file_binding(&path);
+        let loaded = reader.read_tables(&path, &table_names);
+        for (table_name, result) in table_names.into_iter().zip(loaded) {
+            match result {
+                Ok(table) => {
+                    self.apply_loaded_table_with(path.clone(), table, None, binding.clone());
+                    self.label_active_tab_sheet(table_name);
+                }
+                Err(e) => {
+                    self.fail_reload(&path.to_string_lossy());
+                    self.status_message = Some((
+                        octa::i18n::t("msg.read_named_table_failed")
+                            .replace("{name}", &table_name)
+                            .replace("{error}", &format!("{e:#}")),
+                        std::time::Instant::now(),
+                    ));
+                }
             }
         }
     }
@@ -861,17 +930,20 @@ impl OctaApp {
     /// Wire a freshly-loaded `DataTable` into a tab and run all the post-load
     /// setup (raw-content load, view-mode pick, recent-files update, etc.).
     pub(crate) fn apply_loaded_table(&mut self, path: std::path::PathBuf, table: DataTable) {
-        self.apply_loaded_table_with(path, table, None);
+        // Callers without pre-read provenance can display rows but cannot
+        // bind the tab to a reusable template.
+        self.apply_loaded_table_with(path, table, None, None);
     }
 
     /// [`Self::apply_loaded_table`] for a table the load passes already ran
     /// on (`Some`, the reader thread did it) or have yet to (`None`: a small
     /// or multi-table read, run here).
-    pub(crate) fn apply_loaded_table_with(
+    fn apply_loaded_table_with(
         &mut self,
         path: std::path::PathBuf,
         table: DataTable,
         passes: Option<passes::LoadPasses>,
+        lead_binding: Option<crate::app::state::LeadFileBinding>,
     ) {
         // Kept for the very end of this function: `path` itself is moved into
         // the tab on the way through.
@@ -892,6 +964,7 @@ impl OctaApp {
         // Compressed-file provenance: stamp the original path + codec on the
         // tab and show the original name (`data.csv.gz`), not the temp's.
         // Claimed only when this apply is for the recorded temp path.
+        self.tabs[self.active_tab].ask_filter_target = None;
         let compressed_origin = match std::mem::take(&mut self.pending_compressed_origin) {
             Some((orig, codec, temp)) if temp == path => Some(super::state::CompressedOrigin {
                 original: orig,
@@ -1190,6 +1263,7 @@ impl OctaApp {
         // What the tab believes is on disk. Every route that opens a file
         // lands here, reload included, so this is the one place it is taken.
         self.tabs[self.active_tab].file_stamp = file_stamp(&loaded_path);
+        self.tabs[self.active_tab].lead_file_binding = lead_binding;
 
         // "Compare these files..." from a folder comparison: when this was
         // the left copy, compare it with the right one now that it is here.

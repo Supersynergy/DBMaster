@@ -163,19 +163,59 @@ pub(crate) fn spawn_local_task<T: Send + 'static>(
 pub(crate) fn spawn_local_fallible<T: Send + 'static>(
     work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> ServerTask<T> {
-    let load = super::state::DbLoadJob::new(String::new());
+    spawn_local_cancellable(String::new(), |_, _, _| work())
+}
+
+/// A local analysis on a private connection can register its interrupter
+/// once connected. Dropping the owner discards and interrupts just this job.
+pub(crate) fn spawn_local_cancellable<T: Send + 'static>(
+    hint: String,
+    work: impl FnOnce(&AtomicBool, &super::sql_panel::SharedCancel, Arc<AtomicBool>) -> anyhow::Result<T>
+        + Send
+        + 'static,
+) -> ServerTask<T> {
+    let load = super::state::DbLoadJob::new(hint);
     let finished = load.finished.clone();
+    let stop = load.cancelled.clone();
+    let cancel = load.cancel.clone();
     let slot: TaskSlot<T> = Arc::new(Mutex::new(None));
     let out = slot.clone();
     std::thread::spawn(move || {
         // Raised last, also on a panic: the poll reads that as "stopped".
-        let _done = crate::app::flag_guard::FlagOnDrop::new(finished, true);
-        let v = work().map_err(|e| format!("{e:#}"));
+        let _done = crate::app::flag_guard::FlagOnDrop::new(finished.clone(), true);
+        let v = work(&stop, &cancel, finished).map_err(|e| format!("{e:#}"));
+        if let Ok(mut handle) = cancel.lock() {
+            *handle = None;
+        }
         if let Ok(mut g) = out.lock() {
             *g = Some(v);
         }
     });
     ServerTask { load, slot }
+}
+
+/// Only for private DuckDB connections. An interrupt fired just before the
+/// statement starts can be a no-op; keep interrupting until the worker exits.
+/// The cancellation helper starts at most once and never touches another job.
+pub(crate) fn private_duckdb_cancel(
+    finished: Arc<AtomicBool>,
+    interrupt: impl Fn() + Send + Sync + 'static,
+) -> Box<dyn Fn() + Send> {
+    let interrupt = Arc::new(interrupt);
+    let started = AtomicBool::new(false);
+    Box::new(move || {
+        interrupt();
+        if !started.swap(true, Ordering::AcqRel) {
+            let finished = finished.clone();
+            let interrupt = interrupt.clone();
+            std::thread::spawn(move || {
+                while !finished.load(Ordering::Acquire) {
+                    interrupt();
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            });
+        }
+    })
 }
 
 impl OctaApp {
@@ -237,6 +277,7 @@ impl OctaApp {
     pub(crate) fn dialog_tasks(&self) -> Vec<&super::state::DbLoadJob> {
         let keys = self.join_keys_dialog.as_ref();
         [
+            self.full_table_formula_dialog.as_ref().and_then(|d| d.load()),
             keys.and_then(|d| d.counting.as_ref()).map(|s| &s.load),
             keys.and_then(|d| d.server.as_ref()).map(|s| &s.load),
             self.join_diag_dialog
@@ -277,10 +318,11 @@ impl OctaApp {
                 .and_then(|cs| cs.task.as_ref())
                 .map(|s| &s.load)
         }))
+        // A query reaching its libraries: a connection or a fetch.
         .chain(
             self.tabs
                 .iter()
-                .filter_map(|t| t.sql_import.as_ref().map(|i| &i.task.load)),
+                .filter_map(|t| t.sql_job.as_ref().and_then(|j| j.library_task())),
         )
         .collect()
     }

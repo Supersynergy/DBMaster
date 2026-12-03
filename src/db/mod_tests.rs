@@ -99,13 +99,13 @@ username = "u"
 #[test]
 fn a_refusal_says_octa_refused_it_and_quotes_the_word_it_read() {
     // A typo used to read like any other error, with nothing saying that
-    // Octa, not the database, had stopped it, nor which word it had read.
+    // DBMaster, not the database, had stopped it, nor which word it had read.
     let pg = conn(false);
     let err = ensure_write_allowed(&pg, Some("selct * from t"))
         .unwrap_err()
         .to_string();
     assert!(
-        err.starts_with("Octa did not send this to 'prod', because the connection is read-only."),
+        err.starts_with("DBMaster did not send this to 'prod', because the connection is read-only."),
         "{err}"
     );
     assert!(err.contains("starts with selct,"), "{err}");
@@ -122,11 +122,11 @@ fn a_refusal_says_octa_refused_it_and_quotes_the_word_it_read() {
         (&ms, "SELECT 1 COMMIT"),
     ] {
         let err = ensure_write_allowed(c, Some(q)).unwrap_err().to_string();
-        assert!(err.starts_with("Octa did not send this"), "{q}: {err}");
+        assert!(err.starts_with("DBMaster did not send this"), "{q}: {err}");
         assert!(!err.contains(';'), "{q}: {err}");
     }
     let err = ensure_write_allowed(&pg, None).unwrap_err().to_string();
-    assert!(err.starts_with("Octa did not send this"), "{err}");
+    assert!(err.starts_with("DBMaster did not send this"), "{err}");
 }
 
 #[test]

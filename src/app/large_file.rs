@@ -7,6 +7,7 @@
 //! `LargeTable` is put onto a tab. Every later page comes from a worker too
 //! (`LargeFetch`), so no query over the file ever holds up the window.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,7 @@ use octa::data::DataTable;
 use octa::formats::large::{self, LargeTable, ScanKind};
 use octa::i18n::t;
 
+use super::native_source::SourceVersion;
 use super::pushdown::{ServerTask, spawn_local_fallible};
 
 use super::dialogs::large_file_notice::{LargeConvertJob, LargeFileNotice};
@@ -33,6 +35,10 @@ impl OctaApp {
             self.large_check_bypass = None;
             return false;
         }
+        if self.is_large_duckdb(path) {
+            self.start_large_duckdb_catalogue(path.to_owned());
+            return true;
+        }
         // A protected zip's decrypted copy in a format DuckDB cannot scan
         // opens normally. Conversion would write it as a plain Parquet into
         // the shared temp folder and keep it there, and saves nothing: it
@@ -49,6 +55,10 @@ impl OctaApp {
         let Some(size_bytes) = large_size(path, self.settings.large_file_min_bytes) else {
             return false;
         };
+        if self.large_open_job.is_some() || self.large_convert_job.is_some() {
+            self.pending_open_queue.push_front(path.to_owned());
+            return true;
+        }
         if self.settings.show_large_file_notice {
             self.pending_large_file_notice = Some(LargeFileNotice {
                 path: path.to_path_buf(),
@@ -62,9 +72,129 @@ impl OctaApp {
         true
     }
 
+    pub(crate) fn is_large_duckdb(&self, path: &Path) -> bool {
+        path.extension().is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("duckdb") || ext.eq_ignore_ascii_case("ddb")
+        }) && large_size(path, self.settings.large_file_min_bytes).is_some()
+            // Protected copies use the existing synchronous picker/claim
+            // lifecycle; an unclaimed plaintext copy is deleted each frame.
+            && !super::dialogs::passphrase::is_protected_copy(
+                &self.pending_protected_origins,
+                &self.tabs,
+                path,
+            )
+    }
+
+    fn start_large_duckdb_catalogue(&mut self, path: PathBuf) {
+        if self.large_open_job.is_some() || self.large_convert_job.is_some() {
+            self.pending_open_queue.push_front(path);
+            return;
+        }
+        let source = path.clone();
+        let task = spawn_local_fallible(move || {
+            octa::formats::duckdb_reader::list_paged_tables(&source)
+                .map(LargeOpenOutcome::Catalogue)
+        });
+        self.large_open_job = Some(LargeOpenJob {
+            name: display_name(&path),
+            scan_path: path,
+            lead_file_binding: None,
+            original_name: None,
+            table_name: None,
+            page_rows: DUCKDB_PAGE_ROWS,
+            remaining: VecDeque::new(),
+            task,
+        });
+    }
+
+    pub(crate) fn start_large_duckdb_tables(
+        &mut self,
+        path: PathBuf,
+        mut tables: VecDeque<String>,
+    ) {
+        let Some(table_name) = tables.pop_front() else {
+            return;
+        };
+        if let Some(job) = &mut self.large_open_job {
+            if job.scan_path == path {
+                job.remaining.push_back(table_name);
+                job.remaining.extend(tables);
+            } else {
+                // A manual open may interrupt the queue. Do not lose either
+                // source or replace the worker whose result is still pending.
+                self.pending_open_queue.push_front(path);
+            }
+            return;
+        }
+        let source = path.clone();
+        let selected = table_name.clone();
+        let task = spawn_local_fallible(move || {
+            let proof = SourceVersion::read(&source).ok();
+            let handle = large::open_duckdb_table(&source, &selected)?;
+            let first = handle.page(0, DUCKDB_PAGE_ROWS, None, None)?;
+            if let Some(proof) = &proof {
+                proof.check(&source)?;
+            }
+            Ok(LargeOpenOutcome::Page(handle, first, proof))
+        });
+        self.large_open_job = Some(LargeOpenJob {
+            name: format!("{} - {table_name}", display_name(&path)),
+            scan_path: path,
+            lead_file_binding: None,
+            original_name: None,
+            table_name: Some(table_name),
+            page_rows: DUCKDB_PAGE_ROWS,
+            remaining: tables,
+            task,
+        });
+    }
+
+    /// Open a lead's verified source window without taking over a different
+    /// queued open. The normal paged view can continue scrolling afterwards.
+    pub(crate) fn start_large_lead_origin(
+        &mut self,
+        path: PathBuf,
+        table: String,
+        locate: impl FnOnce() -> anyhow::Result<(LargeTable, DataTable, usize, usize)> + Send + 'static,
+        recheck: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
+    ) -> bool {
+        if self.large_open_job.is_some() || self.large_convert_job.is_some() {
+            return false;
+        }
+        let source = path.clone();
+        let task = spawn_local_fallible(move || {
+            let proof = SourceVersion::read(&source)?;
+            let (handle, first, row, col) = locate()?;
+            proof.check(&source)?;
+            Ok(LargeOpenOutcome::LocatedPage(
+                handle,
+                first,
+                row,
+                col,
+                proof,
+                Box::new(recheck),
+            ))
+        });
+        self.large_open_job = Some(LargeOpenJob {
+            name: format!("{} - {table}", display_name(&path)),
+            scan_path: path,
+            lead_file_binding: None,
+            original_name: None,
+            table_name: Some(table),
+            page_rows: DUCKDB_PAGE_ROWS,
+            remaining: VecDeque::new(),
+            task,
+        });
+        true
+    }
+
     /// Open `path` read-only from disk, converting first when the format
     /// cannot be scanned in place.
     pub(crate) fn open_large_file(&mut self, path: PathBuf) {
+        if self.large_open_job.is_some() || self.large_convert_job.is_some() {
+            self.pending_open_queue.push_front(path);
+            return;
+        }
         if ScanKind::for_path(&path).is_some() {
             self.finish_large_open(path, None);
             return;
@@ -100,19 +230,35 @@ impl OctaApp {
     pub(crate) fn finish_large_open(&mut self, scan_path: PathBuf, original_name: Option<String>) {
         // Opening counts every row of the file, and the first page follows:
         // seconds on a big CSV, so both run on a worker.
-        let path = scan_path.clone();
+        let lead_file_binding = if original_name.is_none() {
+            crate::app::file_io::lead_file_binding(&scan_path).filter(|(_, target, _)| {
+                ScanKind::for_path(&scan_path) == ScanKind::for_path(target)
+                    && !target.to_string_lossy().contains(['*', '?', '[', ']'])
+            })
+        } else {
+            None
+        };
+        // Paging reopens file scans. Pin the physical path on every page, or
+        // leave templates unavailable if it cannot be read as the same kind.
+        let path = lead_file_binding
+            .as_ref()
+            .map_or_else(|| scan_path.clone(), |(_, target, _)| target.clone());
         let task = spawn_local_fallible(move || {
             let handle = large::open(&path)?;
             // The first page fills the view; scrolling asks for the rest.
             let first = handle.page(0, LARGE_PAGE_ROWS, None, None)?;
-            Ok((handle, first))
+            Ok(LargeOpenOutcome::Page(handle, first, None))
         });
         self.large_open_job = Some(LargeOpenJob {
             name: original_name
                 .clone()
                 .unwrap_or_else(|| display_name(&scan_path)),
             scan_path,
+            lead_file_binding,
             original_name,
+            table_name: None,
+            page_rows: LARGE_PAGE_ROWS,
+            remaining: VecDeque::new(),
             task,
         });
     }
@@ -130,20 +276,69 @@ impl OctaApp {
             return;
         };
         match outcome {
-            Ok((handle, first)) => {
-                self.put_large_on_tab(job.scan_path, job.original_name, handle, first)
+            Ok(LargeOpenOutcome::Catalogue(tables)) => {
+                if tables.is_empty() {
+                    self.status_message = Some((
+                        "No tables found in DuckDB database".into(),
+                        std::time::Instant::now(),
+                    ));
+                } else if tables.len() == 1 {
+                    self.start_large_duckdb_tables(
+                        job.scan_path,
+                        VecDeque::from([tables[0].qualified_name()]),
+                    );
+                } else {
+                    self.pending_table_picker = Some(octa::ui::table_picker::TablePickerState {
+                        path: job.scan_path,
+                        format_name: "DuckDB".into(),
+                        tables,
+                        selected: 0,
+                        ticked: Default::default(),
+                        visible_rows: self.settings.table_picker_visible_rows,
+                    });
+                }
+                return;
+            }
+            Ok(LargeOpenOutcome::Page(handle, first, proof)) => {
+                match proof
+                    .as_ref()
+                    .map(|stamp| stamp.check(&job.scan_path))
+                    .transpose()
+                {
+                    Ok(_) => self.put_large_on_tab(&job, handle, first, proof),
+                    Err(error) => {
+                        self.status_message =
+                            Some((format!("{error:#}"), std::time::Instant::now()))
+                    }
+                }
+            }
+            Ok(LargeOpenOutcome::LocatedPage(handle, first, row, col, proof, recheck)) => {
+                if let Err(error) = proof.check(&job.scan_path).and_then(|()| recheck()) {
+                    self.status_message = Some((format!("{error:#}"), std::time::Instant::now()));
+                    return;
+                }
+                self.put_large_on_tab(&job, handle, first, Some(proof));
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.view_mode = octa::data::ViewMode::Table;
+                    tab.table_state.selected_cell = Some((row, col));
+                    tab.table_state.scroll_to_row(row);
+                }
             }
             Err(e) => self.status_message = Some((e, std::time::Instant::now())),
+        }
+        if !job.remaining.is_empty() {
+            self.start_large_duckdb_tables(job.scan_path, job.remaining);
         }
     }
 
     fn put_large_on_tab(
         &mut self,
-        scan_path: PathBuf,
-        original_name: Option<String>,
+        job: &LargeOpenJob,
         handle: LargeTable,
         first: DataTable,
+        proof: Option<SourceVersion>,
     ) {
+        let scan_path = &job.scan_path;
         let blank = self
             .tabs
             .get(self.active_tab)
@@ -154,26 +349,38 @@ impl OctaApp {
                 .push(TabState::new(self.settings.default_search_mode));
             self.active_tab = self.tabs.len() - 1;
         }
-        let label = original_name.unwrap_or_else(|| display_name(&scan_path));
+        let label = if job.table_name.is_some() {
+            job.name.clone()
+        } else {
+            job.original_name
+                .clone()
+                .unwrap_or_else(|| display_name(scan_path))
+        };
         // A decrypted copy of a protected zip: closing the tab removes it.
-        self.claim_protected_origin(self.active_tab, &scan_path);
+        self.claim_protected_origin(self.active_tab, scan_path);
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };
         tab.table = first;
         tab.table.source_path = Some(scan_path.to_string_lossy().to_string());
-        tab.file_stamp = crate::app::file_io::file_stamp(&scan_path);
+        tab.file_stamp = crate::app::file_io::file_stamp(scan_path);
+        tab.lead_file_binding = job.lead_file_binding.clone();
+        if let Some(name) = &job.table_name {
+            tab.sheet_name = Some(name.clone());
+            tab.table.format_name = Some("DuckDB".into());
+        }
         if tab.protected_origin.is_none() {
             tab.custom_tab_label = Some(label);
         }
         tab.parse_error_banner = Some(t("largefile.banner"));
         tab.large_page_key = Some(LargePageKey {
-            offset: 0,
-            len: LARGE_PAGE_ROWS,
+            offset: tab.table.row_offset,
+            len: job.page_rows,
             order: None,
             filter: String::new(),
         });
         tab.large = Some(handle);
+        tab.native_source_version = proof;
         tab.large_fetch = None;
         // The view renders from `filtered_rows`, which `recompute_filter` only
         // rebuilds when the tab is dirty. A reused blank tab may already be
@@ -198,6 +405,7 @@ pub(crate) struct LargePageKey {
 /// Rows fetched per page. Comfortably more than a screen so ordinary scrolling
 /// does not re-query on every frame.
 pub(crate) const LARGE_PAGE_ROWS: usize = 2_000;
+const DUCKDB_PAGE_ROWS: usize = 100;
 
 fn display_name(path: &Path) -> String {
     path.file_name()
@@ -249,6 +457,10 @@ fn stated_data_bytes(path: &Path) -> Option<u64> {
 /// not land on a hard seam.
 const PAGE_OVERLAP: usize = 100;
 
+fn page_overlap(len: usize) -> usize {
+    PAGE_OVERLAP.min(len / 4)
+}
+
 // Row -> pixel conversion deliberately does not happen here. The row height is
 // `(font_size * 2.0).max(26.0)`, taller again for rows with line breaks, and is
 // only known inside `draw_table`; guessing it at 24px left the last row of a
@@ -274,17 +486,17 @@ impl OctaApp {
         if tab.large_fetch.is_some() {
             return;
         }
-        let stride = LARGE_PAGE_ROWS.saturating_sub(PAGE_OVERLAP).max(1);
+        let stride = key.len.saturating_sub(page_overlap(key.len)).max(1);
         // The filtered total is already on the page (`total_rows`), so stepping
         // costs no `count(*)`. Re-querying it here ran once per frame, because
         // the edge triggers below are evaluated every frame.
         let total = tab.table.total_rows.unwrap_or_else(|| handle.row_count());
         let next = if direction >= 0 {
             let candidate = key.offset + stride;
-            if candidate >= total.saturating_sub(LARGE_PAGE_ROWS) {
+            if candidate >= total.saturating_sub(key.len) {
                 // Last window: land exactly on the end so the final row is
                 // reachable rather than one stride short of it.
-                total.saturating_sub(LARGE_PAGE_ROWS)
+                total.saturating_sub(key.len)
             } else {
                 candidate
             }
@@ -423,17 +635,37 @@ impl OctaApp {
         // A filtered view reports the filtered total, or the row-number
         // gutter would count against a whole the user cannot see.
         page.total_rows = total;
+        page.source_path = tab.table.source_path.clone();
+        page.format_name = tab.table.format_name.clone();
         let rows = page.row_count();
+        let overlap = page_overlap(key.len);
+        let at_start = key.offset == 0;
         tab.table = page;
+        let column = tab
+            .table_state
+            .selected_cell
+            .map(|(_, col)| col)
+            .unwrap_or(0);
+        // Page-local indices cannot survive replacing the rows: a copy or
+        // contact action could otherwise silently target a different person.
+        tab.table_state.selected_cell = None;
+        tab.table_state.selected_cells.clear();
+        tab.table_state.selected_rows.clear();
+        tab.table_state.selection_anchor_display = None;
         tab.table_state.invalidate_row_heights();
         tab.large_page_key = Some(key);
         tab.filter_dirty = true;
         match landing {
-            Landing::Forward => tab.table_state.scroll_to_row(PAGE_OVERLAP.min(rows)),
-            Landing::Backward => tab
-                .table_state
-                .scroll_to_row(rows.saturating_sub(PAGE_OVERLAP)),
-            Landing::Row(row) => park_on_row(tab, row),
+            Landing::Forward if at_start => tab.table_state.scroll_to_row(0),
+            Landing::Forward => tab.table_state.scroll_to_row(overlap.min(rows)),
+            Landing::Backward => tab.table_state.scroll_to_row(rows.saturating_sub(overlap)),
+            Landing::Row(row) if rows > 0 => {
+                park_on_row(tab, row);
+                if let Some((_, col)) = &mut tab.table_state.selected_cell {
+                    *col = column;
+                }
+            }
+            Landing::Row(_) => {}
         }
     }
 
@@ -453,13 +685,19 @@ impl OctaApp {
             return;
         };
         let total = tab.table.total_rows.unwrap_or(0);
-        let max_offset = total.saturating_sub(LARGE_PAGE_ROWS);
-        let offset = row.saturating_sub(LARGE_PAGE_ROWS / 2).min(max_offset);
+        if total == 0 {
+            return;
+        }
+        let row = row.min(total - 1);
+        let max_offset = total.saturating_sub(key.len);
+        let offset = row.saturating_sub(key.len / 2).min(max_offset);
         // Re-fetching for a move of a few rows is a query for no visible
         // change - but the viewport still has to move, or a jump within the
         // loaded page would do nothing at all. A far jump parks the viewport
         // when its page lands.
-        if offset.abs_diff(key.offset) >= PAGE_OVERLAP {
+        if !(key.offset..key.offset.saturating_add(tab.table.row_count())).contains(&row)
+            || offset.abs_diff(key.offset) >= page_overlap(key.len)
+        {
             self.request_large_page(
                 self.active_tab,
                 LargePageKey { offset, ..key },
@@ -488,7 +726,7 @@ impl OctaApp {
         self.large_fetch_page(
             LargePageKey {
                 offset: 0,
-                len: LARGE_PAGE_ROWS,
+                len: key.len,
                 order,
                 filter,
             },
@@ -583,8 +821,25 @@ pub(crate) struct LargeOpenJob {
     /// What the status bar names while it runs.
     pub(crate) name: String,
     scan_path: PathBuf,
+    lead_file_binding: Option<crate::app::state::LeadFileBinding>,
     original_name: Option<String>,
-    task: ServerTask<(LargeTable, DataTable)>,
+    table_name: Option<String>,
+    page_rows: usize,
+    remaining: VecDeque<String>,
+    task: ServerTask<LargeOpenOutcome>,
+}
+
+enum LargeOpenOutcome {
+    Catalogue(Vec<octa::formats::TableInfo>),
+    Page(LargeTable, DataTable, Option<SourceVersion>),
+    LocatedPage(
+        LargeTable,
+        DataTable,
+        usize,
+        usize,
+        SourceVersion,
+        Box<dyn FnOnce() -> anyhow::Result<()> + Send>,
+    ),
 }
 
 /// A page of a large tab being fetched on a worker. One per tab; a request

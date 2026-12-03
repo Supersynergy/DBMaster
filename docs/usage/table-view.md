@@ -51,6 +51,18 @@ a free multi-cell selection) as tab-separated values. Tabs and line breaks
 inside a cell are quoted so they don't turn into extra rows or columns.
 A single-line cell copied on its own stays plain text.
 
+A copy takes the rows the table shows. Rows the current filter or search
+hides and rows you hid stay behind, so a selected column copies only the rows
+on screen, and a block of cells across a filtered table comes out without
+blank lines for the rows in between. Hidden columns come along, as in a
+spreadsheet, unless you switch off **Copy hidden columns** under **Settings >
+Table View**. **Ctrl+X** empties exactly the cells it copied, and one Ctrl+Z
+puts them all back. The same rule holds for every **Copy as** format below.
+
+A cell holding a tab or a line break is copied in quotes, the way a
+spreadsheet copies it, so it pastes back as one cell, in Octa or in a
+spreadsheet. Pasting reads such quoted cells too.
+
 **Ctrl+V** pastes tab-separated text (what a spreadsheet copies) starting at
 the selected cell. Quoted fields keep their contents in one cell.
 One Ctrl+Z takes the whole paste back. When the block
@@ -83,6 +95,238 @@ rows, hidden columns and gaps in the selection stay untouched.
 This copies values, not formulas or formatting. One Undo restores the
 whole fill. Find the command by name or bind it in Settings. Reload keeps
 its existing shortcut.
+
+### Calculate a formula for specific rows
+
+Open **Columns > Insert column**, or find **Formula row scope** through
+**Find a command**. Enter a formula starting with `=` and choose the
+output rows:
+
+| Scope | Output rows |
+| --- | --- |
+| Selected visible rows | Selected rows or rows with selected cells; without a multi-selection, the visible current cell's row |
+| Visible filtered rows | All currently visible rows, excluding hidden rows |
+| Current loaded page | All rows loaded in the current window, including rows hidden by local filters |
+| Whole loaded table | The complete table, when the tab has loaded the whole source |
+
+**Preview (sample)** shows the selected scope, its row count and up to
+three results. Use **Add** to calculate for the previewed rows. Changing
+the target rows, the input or the output type requires a fresh preview.
+References such as `A1` still start at the first row of the loaded page;
+none of these scopes renumber formula references. On a complete local
+table, rows outside the scope stay blank in the new column and one
+**Undo** removes the entire column. A partial window or a live database
+view opens a separate result tab with row positions from the loaded
+view. It does not change the source or request more rows.
+
+### Calculate on a full DuckDB source
+
+Open a local DuckDB base table, then find **DuckDB full-table formula** in
+**Find a command**. Use **COUNT(*)** for the number of source rows or choose
+**COUNT**, **Unique (COUNT DISTINCT)**, **SUM**, **AVG**, **MIN** or **MAX** with a column.
+**COUNT** counts values other than NULL. **COUNT(DISTINCT)** counts each
+different non-NULL value once, using DuckDB's comparison rules for the column.
+An empty string counts; the formula does not clean or normalise names.
+An exact distinct count has a memory limit and does not spill to disk.
+If a wide count runs out of memory, eligible text or integer columns are
+counted in several disjoint passes. Generated columns and columns in tables
+with a declared collation do not use this fallback. No partial count is shown.
+Sums and averages require numeric columns;
+minimum and maximum also support dates.
+
+Choose **Whole source table** even if it is only partly loaded. In paged
+DuckDB tables, **All rows kept by the DuckDB filter** uses the applied
+filters across all pages. Pending or unsupported filters block that
+scope. A local filter on an ordinary loaded tab is not sent to DuckDB.
+You can choose the whole source explicitly instead.
+
+The result tab records the scope, function, exact row count and native
+DuckDB result type. Wide integers and decimals are not rounded to fit a
+spreadsheet number. Averages follow DuckDB's type rules. The query
+runs locally and read-only; it does not change the file or send anything
+to a remote database. Changed or edited sources and a non-empty DuckDB
+write-ahead log are refused rather than using a different snapshot.
+
+### Match an event to a historically valid record
+
+Use **Time-valid relationship** in the Relationship map or **Find a
+command**, starting from the event table. Choose a complete history
+table and at least one exact key pair. Text and numeric keys are
+distinct: a text ID such as `001` is never a number. Choose the event
+date and the two date columns delimiting each historic period. An event
+on the start date is included, but one on the end date is not. A NULL
+end in a present cell leaves the period open. Invalid dates and
+reversed or empty periods cannot prove a match.
+
+The result shows each checked event and whether its date fell in a
+unique period, a gap or multiple periods. An invalid period for the
+same key blocks a unique result even when a different period appears
+to match. Sources and row numbers identify the evidence; up to two
+history rows show their bounds. You can include a value such as the
+company name from a unique hit. An ambiguous row gets no chosen value.
+
+Check all events, including hidden rows, or only the visible current
+event. Both tables must be fully loaded and stay unchanged during the
+check. Tables with partial coverage are refused. Reports are limited to
+250,000 events and 2,000,000 history rows, with additional bounds on
+memory use. Nothing is written back. An open event tab remembers its
+last choices for the session.
+
+### Review conflicting values by source priority
+
+Open **Review source priority** in **Find a command**, or turn on
+**Verify identity and use source priority** in **Merge versions**.
+Choose complete open tabs or local CSV, TSV, Parquet or Excel files,
+then choose the exact key columns. For a database table or a specific
+Excel sheet, open it as a tab first. In this mode, position and
+duplicates cannot identify a record, and numbers never stand in for
+text IDs. Mismatched source types or a changed source block the merge.
+
+Rank the sources, with 1 highest. Preview the suggestions and confirm
+the ranking before opening the merged table. A source without a value
+does not decide the conflict. NULL and empty text remain separate
+values. Equally ranked conflicting values and decisions about deleting
+entire rows still need a manual choice. Manual choices take precedence;
+changing the ranks or keys clears the priority approval.
+
+**Source evidence** lists each original alternative, source, rank and
+decision. Opening the resolved merge also keeps the evidence in a
+separate tab. Neither tab writes back to any source. The existing
+manual merge and Git-index workflow are unchanged.
+
+### Check formula dependencies before applying
+
+In the relationship formula form, open **Show formula dependencies**
+before adding or refreshing a column. The arrows point from a formula
+to what it reads, including keys, output values used downstream and
+filter columns. The details show the actual tab and column. Two tabs
+with the same display name do not count as the same source.
+
+For a verified plan, the calculation order lists dependent formulas
+after their inputs. A group of formulas that depends on itself, an
+unverified binding or an incomplete graph blocks the operation.
+Refreshing an existing column can expose a cycle when another formula
+has taken the place of one of its inputs. A prospective cycle is not
+proof that the original values had a cyclic history.
+
+Use **Formula dependencies** in **Find a command** to inspect a
+relationship formula from the current session in read-only mode. These
+checks cover tracked relationship formulas, not the contents of Excel
+workbooks, scripts or SQL expressions. The graph itself does not rerun
+any formula or change its result.
+
+### Compare and restore named formula versions
+
+Open **Find a command > Formula versions**, name the active stand, then
+choose **Save active version**. A stand includes the tracked relationship
+formulas in all open tabs for this session. To try a different value column
+or aggregation filter, select a saved version, open **Create a variant from
+this version**, choose the formula, change its input, and save under a new name.
+
+Choose **Preview version** to compare definitions, calculation order, and
+affected row counts. **Apply previewed version** recalculates the entire
+group on current data. To roll back, preview and apply the previous named
+stand. This does not restore old records or write back to sources. A changed
+group, replaced input, manual result edit, cycle or read-only output blocks
+the whole apply. The group operation does not enter ordinary table Undo:
+use the previous named stand to roll back definitions and results together.
+Delete obsolete saved definitions to make room for a new stand; this does
+not change any table. Versions disappear when DBMaster closes.
+
+### Set formula test cases before applying
+
+Select a row in the destination table, then choose **Check relationship
+changes** from **Find a command** and open **Formula test cases**.
+Give the case a name and choose its expected value and status. You can
+take both from the saved result, or enter a typed scalar and choose a
+specific status. Text `11` is not the integer `11`; NULL is not empty text.
+
+Refresh and formula-version previews check these cases using recalculated
+values, including new upstream results in a multi-tab version. If a case
+fails, the whole apply is blocked. A missing, ambiguous or moved source row
+and a manually edited result or status are not treated as passing.
+After adding or removing a case, preview again. Cases are checks on the
+tracked formula in this session, not a snapshot of the table or a separate
+set of cases per named version.
+
+### Export a model package without records
+
+Use **Find a command > Export model package**. Include the current single
+lead search, the tracked relationship formulas, or both. A package retains
+selected source roles, field mappings, nested search rules and formula
+dependencies. Search text, scope filters and typed comparison values become
+parameters to fill later. File paths and table bindings must be supplied
+again; no records, credentials, saved result values or test cases are written.
+
+Preview the exact JSON before saving. Local source labels in the preview
+are not in the file. Only model column names, data types and structural
+settings are retained. The export only writes a new local JSON file; it
+cannot overwrite an existing file. This command exports the model, not the
+results, and does not apply or import it.
+
+To keep reusable names, enable **Named parameters (V2)** and make a
+preview. The proposed names come from each input's role, not the
+current value. Edit them and preview again before saving. Names
+must start with a lowercase ASCII letter, be unique and use up to 40
+lowercase letters, digits or underscores. Do not put customer data in
+names. Values still have to be provided on import. Leave the option
+off to export the older V1 format.
+
+### Preview and import a model package
+
+Choose **Find a command > Import model package**. Open a version 1 or 2 JSON
+package, then bind each source role to an open tab or file, and each required
+column to a compatible column. **Suggest exact column matches** fills only
+unique names and types and never chooses the source tabs. Fill the typed
+parameters explicitly. V2 shows the saved names next to the type and purpose.
+None of these steps writes to the tables.
+
+Preview shows new formula values and statuses in dependency order. The
+read-only lead preview compares the same lookup with current mappings and
+then with imported mappings and formula outputs. Whole files and larger
+loaded tabs run in the background. Clean, paged CSV and TSV tabs without
+calculated model outputs are compared across the original file, not just
+the visible page. Edited tabs still use the loaded rows. When both are selected, they share one
+ranking. The preview uses the lead view's grouped rows, result filter and
+sort order. Review shows only ambiguous rows. The change count is for
+visible evidence, not for individual row cards. Position changes are listed separately for cards that can be matched unambiguously, with up to three examples. A separate count shows cards whose
+verified company or city context changes. Examples identify the card and the
+kind of context, without repeating contact values. Cancel stops the preview
+without applying the model. Changed
+sources invalidate the preview. If relevant rows were not covered, no change
+count is shown. A source notice indicates which mapping could not be checked,
+and names files or tabs that were omitted by the preview limit. Conflicts are
+listed separately and block the whole import. After confirmation,
+DBMaster adds only new result columns and installs the lead model for this
+session. It does not start the search or write to the original files.
+
+### Search companies by a former name
+
+Open Lead search and choose **Company aliases**. Enter the current company
+name and one alternate or former name per line, then save the local group.
+Search one spelling to find the other known spellings in the company field.
+The source value and original-row link are unchanged. An alias hit is
+labelled separately from a spelling correction and does not change exact
+identifier priority. A name assigned to multiple companies is not expanded.
+The alias list is local to this installation and is not included in exported
+model packages. Alias expansion applies to a single lookup, not to the
+separate batch input or nested rule terms.
+
+### Search one lead result type
+
+In the single-query Lead search, choose **People**, **Companies**, or
+**Locations** under **Result type** before searching. DBMaster selects the
+matching fields before ranking and limiting results, using the field
+roles configured for each source. A location must match exactly after
+normalization. A name or company can tolerate a typo; a company can also
+match a registered alias.
+
+**All** keeps the standard exact email and ID phase. If you enter only
+details, the selected type's detail supplies the search term and the
+others remain same-row filters. In a rule-only search the selected type
+limits displayed witnesses without changing the rule. Saved searches
+and portable lead models keep the selection; old saves default to **All**.
+The batch form keeps its own search mode.
 
 ### Copy what the table shows
 
@@ -197,6 +441,20 @@ header, and they are greyed out until a cell is selected.
 columns by name and leave the rows as they are. Handy for a wide file whose
 columns arrived in no particular order. Both need at least two columns.
 
+## Named views
+
+Choose **View > Named views...** in a complete local table. Give the current
+view a name and save it. After restarting DBMaster, reopen the same file and
+sheet, then click the view's name. It restores column value, comparison and
+colour filters, row sort order and hidden columns without changing the file.
+When a reopened file has no colour marks or rules, the filter uses the
+matching rows saved with the view. It does not repaint cells.
+
+Views are stored locally for this file and sheet, independently of whether
+DBMaster reopens the previous session. If the column layout changes, the view
+won't be applied. Search, individually hidden rows and temporary mark or
+duplicate filters aren't saved in a named view.
+
 ## Resizing columns
 
 - **Drag the right edge** of a column header to resize it. Minimum
@@ -267,19 +525,14 @@ rows and columns, and undo / redo are on the [Editing page](editing.md).
 
 The zoom level always shows at the right end of the status bar, 100%
 included, between a **-** and a **+** button. Click either to zoom out or in
-by one step, or click the percentage to go back to 100%. Under **View**,
-the zoom section identifies the table as the target. It has the same buttons
-and a **Reset (100%)** command. The zoom buttons in the ribbon and status
-bar also name their actions for screen readers. The keyboard
+by one step, or click the percentage to go back to 100%. **View -> Zoom** has
+the same buttons, plus **Reset (100%)** once it is not at 100%. The keyboard
 does the same: <kbd>Ctrl</kbd>+<kbd>+</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>
 step between 25% and 500%, and <kbd>Ctrl</kbd>+<kbd>0</kbd> goes back to
 100%. A step is 5% unless you change it under
 [**Settings > Appearance > Zoom step**](../reference/settings.md#appearance),
-anywhere from 1% to 25%. Zoom changes the table's text and automatic row
-and header heights. Menus, the ribbon, tabs and the status bar stay the same
-size. Zoom keeps the current row in view, separately for each split pane.
-DBviewy remembers the zoom when you restart. To change the base text
-size of the whole app, use **Font size** under
+anywhere from 1% to 25%. Zoom scales the whole window, not only the table, and
+Octa starts at the zoom you last used; the size it scales is **Font size** under
 [Settings > Appearance](../reference/settings.md#appearance).
 
 ## Number display (separators and rounding)
@@ -319,6 +572,12 @@ originals - see [Saving](saving.md#rounding-on-save).
 
 ## Lazy row loading (large files)
 
+Above the large-file threshold (2 GiB by default), DuckDB files
+(`.duckdb`, `.ddb`) open read-only, straight from the original database.
+Choose one or more tables if the file contains several. Each tab loads
+100 rows at a time; search, filters and sorting query the full table.
+There is no full import or temporary Parquet copy.
+
 For streaming formats (Parquet, CSV, TSV), Octa loads the first
 **2,000,000 rows** at open and keeps loading the rest in the
 background as you scroll. The status bar shows a busy spinner during
@@ -338,6 +597,362 @@ recompaction.
 Files smaller than the cap load entirely on first open, with no
 streaming.
 
+## Take a value from a related table
+
+Open the destination and reference as separate, fully loaded tabs. In the
+destination choose **Insert Column → Look up a value from another tab**.
+Pick the key in each table and the value column in the reference. For
+example, choose the company ID on both sides to bring a company's segment
+into a lead list. The lookup is exact: text “001” is not the whole number
+1, and text is matched as stored, including case and surrounding spaces.
+
+**Check relationship** previews matches with their reference row and shows
+counts for missing and ambiguous keys. Duplicate IDs never pick the first
+row. By default an ambiguous match blocks insertion; you can explicitly
+leave the value NULL instead. Missing and blank keys can also be set to
+block insertion. A status column distinguishes these cases from a matched
+reference row whose value is NULL. A change to the checked data requires
+a new preview. The lookup, refresh and model previews label result types:
+text “0”, numeric zero and NULL are distinct. A matched empty string is
+shown as empty text, not NULL. Date, timestamp and boolean lookup results
+keep their original type when applied, refreshed or imported from a model.
+
+**Add** inserts both columns as one undoable edit in the destination
+tab. The reference tab and the original files are not changed. The
+result is a snapshot, not an automatically refreshed cross-sheet
+formula. For a database-backed destination with a new schema, export
+the result separately. A partial page cannot stand in for a complete
+reference or destination. API tabs are excluded because DBMaster cannot
+verify that they contain every page.
+
+### Count or sum related rows
+
+In the same dialog, choose **Count rows** or **Sum values** to use a
+one-to-many relationship. For example, count a company's open cases by
+filtering the reference tab on its status column. The optional **Filter
+reference rows** test compares one typed value exactly: text, whole number,
+boolean, or NULL. Text is not converted into another type.
+
+To go straight to grouped counting, open **Find a command** and choose
+**AND/OR groups for related rows...**. The command opens a draft for the
+active table. With one fully loaded reference tab it selects that tab;
+with more than one, choose the reference yourself. Nothing is written
+until you check the relationship and add the output.
+
+Choose the filter column first. The comparison menu only offers typed
+comparisons supported by its declared type. Switching columns does not
+replace a comparison you already chose.
+
+Use **Timestamp threshold** for timestamps without a time zone, for example
+`2026-03-01 09:30`. Date, time and fractional seconds are compared together.
+Text, dates without a time, and zoned timestamps are not converted.
+Find the grouped editor by searching for **Timestamp threshold**.
+
+Use **Clock threshold** to compare declared time-of-day columns, for
+example to count open requests before `09:30`. A night shift can combine
+`>= 22:00` and `< 06:00` in an OR group. Durations, dates, timestamps and
+text are not converted. Fractional seconds are compared without rounding.
+Find the grouped editor by searching for **Clock threshold**.
+
+Use **Date threshold** for a typed date column. For example, count open
+invoices on or after `2026-03-01`. Use a date in year-month-day order.
+Text and timestamp columns are not converted to dates. Find the grouped
+editor by searching for **Date threshold** in Find a command.
+
+Use **Decimal threshold** for a Decimal128 reference column. For example,
+count open invoices where the amount is greater than `10.05`. Use a point
+or comma, without thousands separators. DBMaster compares without rounding,
+even if the threshold has more fractional digits than the column. It does
+not convert a text or floating-point column into a decimal column.
+
+Enable **AND/OR groups** to combine typed comparisons, for example
+`status = "open" AND (region = "DE" OR region = "AT")`. The group menu
+also offers **Text: contains** and whole-number comparisons `<`,
+`<=`, `>` and `>=`. Contains takes a non-empty literal, with case
+and accents preserved. The number comparisons do not convert text
+or decimals to integers. A row is counted
+once even if it matches both branches. The preview numbers the
+conditions and shows which ones contributed for sample rows. You can
+use up to six conditions in four group levels. Grouped filters stay in
+DBMaster; exporting them as a model package is not supported.
+
+Counting uses every included row. It returns zero for no related rows or
+no rows that pass the filter; the status tells these cases apart. Summing
+uses the stored decimal digits. NULLs and empty text do not contribute,
+and an all-blank group produces NULL, not zero. Invalid amounts or sums
+that cannot be represented exactly block insertion by default. You can
+explicitly choose NULL plus status for those groups instead.
+
+The preview shows example reference row numbers, how many rows joined,
+and how many passed the filter. With sums it also shows the number of
+numeric values (including how many are zero), NULLs, empty text and invalid
+amounts, with an example reference row for each kind present. The amount and status columns
+are inserted together. If the checked keys, filter cells or amounts change
+before you add the columns, DBMaster asks you to check the relationship again.
+
+### Check changes before refreshing a relationship calculation
+
+With the destination tab active, open **Find a command** and choose
+**Check relationship changes...**. Or open **Insert column**, choose
+**Look up a value from another tab** and select an existing output.
+
+**Check changes** uses the original lookup, count or sum, including
+the reference filter. It shows counts and examples of old and new values
+and statuses without editing the table. **Apply** changes only eligible
+rows in the destination tab. If either the result or status differs
+from the last calculated pair, both cells are protected. Undo after
+applying restores the preceding values; those restored pairs are also
+protected if they differ from the last calculation.
+
+The original tabs, destination keys and result columns must still match.
+A moved or renamed input can still be used when its identity is verifiable
+from this session's edit history. Check the old and current input names and
+the type in the preview before applying. An identically named replacement,
+duplicate current name, or changed input type cannot take its place.
+Model package export uses the current verified input names. Imported models
+still need explicit bindings on the new tabs. Renamed or re-created outputs
+need a new calculation. If the destination key order has changed or a new total would
+lose digits in the existing column, create a new result instead. If
+an input or output changes after the preview, check again before applying.
+The recipe is kept only for the current session, not in the file. The
+reference stays unchanged. Apply does not save either tab to disk.
+
+### Show the sources of a calculated result
+
+Select a row in the result tab. Open **Find a command** and choose
+**Show formula lineage**, then select the saved result and press
+**Show formula lineage** in the dialog. The evidence opens in a separate
+tab and also works in read-only mode. It shows the result and status, the
+input key, the matched reference rows, and the value and filter cells
+that were read. A row excluded by a filter does not supply a value. A
+duplicate lookup key shows candidates without choosing one.
+
+If an input is itself a tracked relationship formula, the report steps
+into its confirmed inputs. It does not substitute a different relationship
+or infer missing history. Changed snapshots, superseded formulas, manual
+overrides and missing tabs are marked as unproven, even if a recalculation
+would return the same value. A refresh with changed inputs confirms only the
+rows it actually rewrote. Re-created input columns and restructured rows
+do not inherit proof. The report uses current session evidence, not saved
+formulas from arbitrary workbooks. Long paths and large groups show
+explicitly limited evidence rather than claiming every row was shown.
+
+## Lead lookup across DuckDB tables
+
+Choose **Lead lookup** in the **Multi-search** panel (**F6**).
+**Sources and scope** lets you select open files or tabs and narrow by exact
+schema, table or sheet name, and identity column. Blank fields do not restrict
+the search. DuckDB and eligible local SQLite files are searched read-only
+across their ordinary tables, including rows beyond the current page.
+SQLite uses schema `main`. Views, virtual tables and generated columns
+are not queried. Unsaved changes in any open tab for that SQLite file
+switch its search to the open tabs rather than the file on disk.
+
+A local XLSX or XLSM can search all its eligible worksheets from one
+opened tab. To restrict it, enter a sheet name under **Table/sheet**.
+Stored text IDs keep their leading zeroes. A formula contributes only its
+saved result, without recalculation. A missing result cache in a relevant
+cell prevents a complete check. Unsaved edits in an open tab switch that
+workbook's search to its open tabs. Older Excel formats use loaded rows.
+
+For an eligible local CSV or TSV, DBMaster can read beyond the loaded
+page without loading the file into a tab. The file must have matching
+headers and a consistent record width. Eligible local Parquet files
+can also be searched across all row groups. DBMaster decodes the identity
+and rule columns, not the whole table. It preserves text IDs and exact
+integers, including unsigned 64-bit IDs. A relevant unsupported cell
+type or an invalid read makes coverage incomplete. Files with pending
+local edits search their loaded rows instead. **Search coverage** flags
+partial tables and sources that change while the search is running.
+
+Enter an email, record ID, company, or person name. Open **Detailed search**
+to combine name, company and city. You can leave the main input blank in this
+mode. Every supplied criterion must match the same row before ranking:
+names and companies allow a few edits; city uses normalized equality.
+Coverage lists sources missing a required field. Invisible rows outside the
+current page can still rank for DuckDB, SQLite, Parquet and eligible
+Excel or CSV/TSV files. SQLite, Parquet and workbook matches identify the
+source and field without jumping to a row.
+CSV/TSV matches can open the source tab without jumping to a row on disk.
+
+Recognized email and ID columns are checked exactly first. Email ignores case and outer spaces;
+IDs preserve case and leading zeros. A long technical identifier with an
+exact ID match still checks for the same normalized name, but skips
+fuzzy name scoring. Names can otherwise match accents, punctuation and a
+small number of character edits, including adjacent transpositions.
+Each result says why it matched and names the file, schema, table and column.
+The list shows up to 60 results. **Exact** and **Similar** filter the
+results. **Original row** selects the verified row, including a DuckDB row
+outside the currently loaded page. DuckDB opens a read-only page at that row.
+In a loaded tab, reordering is fine; changed or indistinguishable duplicate
+rows are not selected. Existing filters stay in place. If a row is hidden
+or the file has changed, verify it in the source or run the search again.
+**Source tab** still opens a loaded tab when the row cannot be verified.
+The **Cancel** button interrupts the query.
+
+On systems where DBMaster can check file identity, repeated simple DuckDB
+name or company searches can reuse recent fuzzy matches for an unchanged
+source. This also applies if two queries have the same normalised spelling.
+IDs and emails are checked anew. Detailed filters, rule searches, and
+loaded tables do not use this shortcut. Changes to the DuckDB file or its
+write-ahead log invalidate the saved matches. The bounded cache is kept in
+memory for this session; it does not write an index to disk.
+
+### Check a list of IDs or emails
+
+Open **Lead batch search** under **F6 → Lead lookup**, or find it by name in
+**Find a command**. When switching from an explicitly typed company or person
+search, an empty batch form takes that query and keeps the selected sources
+and fields. It waits for you to start the search. Email and non-name queries
+can likewise fill the exact mode. A previous batch draft is not overwritten.
+Choose **Mixed list** for up to 32 emails, IDs, company names and person
+names in the same paste. Exact emails and IDs come first for each input.
+Name suggestions, with their own sources, come afterwards. An email or
+a machine-like ID is not treated as a name. Sending a recipient to the
+mail app still requires a separate exact search.
+Use **Detailed search** or the nested AND/OR rule builder to narrow
+every input to matching source rows. The conditions must hold on the
+same row and are checked before results are ranked. Missing filter
+fields leave source coverage incomplete. Select a result to see which
+rule branches its original row satisfied. The redacted review export
+uses numbered conditions instead of private rule values. Contact actions
+require an unfiltered exact search.
+In exact mode, paste one ID or email per line, up to 500. Use **Search**
+or Ctrl+Enter (Cmd+Enter on macOS). Exact IDs keep their case, spaces and
+leading zeroes, including when a batch mixes text and integer IDs; email ignores case and outer spaces, not accents. A mixed-alphabet batch can skip unrelated ASCII addresses in open tables
+and file scans without changing the exact comparison. A
+verifiable exact email in an open tab can open the original row, including
+an address with non-ASCII characters. If the same input matches an
+email field and a literal ID, the email evidence is shown first. Two fields
+on one verified row count once, but another matching row still makes the
+result ambiguous. The preview and review export use the same order.
+Repeated input lines
+stay visible and share the same check. File-only CSV and TSV batches can read
+complete files even when the search panel is not redrawing. If you have
+unsaved edits, the search uses the loaded table instead. Switch **Mode** to **Company names**
+or **Person names** to check up to 32 names at once. The result uses the
+same normalisation and edit distance as single search. While a batch is
+running, completed tables or sources can show up to twelve preliminary
+matches, one per distinct input. Their order may change. The preview
+cannot be used to open original rows, export or take contact actions.
+The closest
+matches appear first with their source, field and character distance.
+The company batch also uses saved company aliases. Normalised exact
+names rank before explicit aliases, which rank before spelling
+suggestions. Ambiguous alias names are not expanded. Changing the
+local alias list makes earlier company batch results stale.
+For compatible DuckDB tables, repeated raw spellings are processed once
+whilst the original rows for each retained witness remain available. On
+DuckDB scans that use either name dictionary, the text filter runs on those
+groups rather than on every repeated source row. This also covers eligible
+nested names and byte-exact grouping under a non-binary collation.
+An exact **ß/ss spelling variant** outside the ordinary name edit budget can
+appear separately with its original source. It has no rank or score and
+does not change existing matches. Names are suggestions, not confirmed identities. When the first two hits share one
+spelling, the best different spelling is shown separately if available.
+The original two witnesses remain visible. Use **Filter by status** to show
+one result, items that need review, missing results or incomplete checks.
+An incomplete check is not a confirmed miss, even when it already has a
+suggestion. The filter keeps input line numbers and duplicates. The default review export includes the whole batch. In the export dialog, use
+**Preview visible batch rows** to include only the filtered input lines and
+their evidence. Source coverage still describes the whole search. A term with no letters
+or digits is marked as uncheckable. Clear any detailed filters or rules
+from single search before running a batch.
+
+Choose up to 32 sources and use the schema, table and identity column scope
+to narrow the check. DuckDB and eligible SQLite files check the original
+base tables. SQLite also checks its write-ahead log before accepting a
+result. XLSX and XLSM check the selected worksheets in the file.
+Eligible local CSV, TSV and Parquet files are checked to the end and
+their file version is verified.
+An invalid record or a changed source prevents a complete check. Other
+tabs check loaded rows including pending edits. A missing result is only reported
+when the selected scope could be checked. If some sources lack identity
+fields, contain only loaded pages or fail to read, remaining entries are
+marked as not fully checked. Multiple matching records are not merged.
+
+Select a result to see the closest matches and their reasons. The name
+modes may show an extra witness when the two best field matches do not
+prove that they refer to different rows. Use **Original row** for a
+verified native witness or a verifiable ID, company or person match in
+an open tab, including unsaved edits. The name modes show company and city
+while their original row and field bindings still match. If the tab was sorted,
+DBMaster finds the original row again; it stops if the row changed or
+identical rows cannot be distinguished. **Source tab** opens the tab without
+selecting a row. The list and results stay in memory; no source is modified.
+
+This mode detects standard identity headers; it does not guess whether
+arbitrary notes or text columns contain an ID. Use **Map identity fields** to change the automatic role of a field in a
+selected file and table or sheet. Choose ID, email, company, person, city
+(context only), or ignore. **Save mapping** stores column names in local
+DBMaster preferences; it does not change the source or save cell values.
+Mappings on tabs without a file last only for the session. A new search
+applies your changes. Reset individual fields to **Automatic** to undo an
+override.
+
+Where DBMaster can verify a matched source row, it adds company and city
+from that row. Hover over the context to see its source field. Field matches from the exact
+same verified row share a card. Records sharing an email are still separate:
+a shared inbox does not establish someone's identity. **Review** shows
+these records, equal names, and repeated IDs without a shared namespace.
+A shared-address or scoped-ID group highlights different reported names,
+companies and cities. When a name is the search term, verified email and
+configured ID fields on the matched row can still supply comparisons.
+In loaded tables a scan position can distinguish rows for this display;
+it is not a bookmark for opening a row.
+
+For IDs issued by the same system, name the system under **ID namespaces**
+in the field editor. Equal IDs are compared only for the same, case-sensitive
+namespace. Leave the namespace blank for unrelated imports or unknown
+origins. DBMaster saves labels locally, not the IDs themselves. These groups
+compare only retained search evidence and never merge source records.
+
+The **Rule builder** combines conditions for name, company and city using
+nested **AND** and **OR** groups. For example, require a company similar to
+“Martha Corp” and either Berlin or Hamburg. You can run rules on their own
+or use them to narrow a search term. Conditions are checked before ranking
+and refer to the same source row, not to values from different records.
+Each result shows the branches that passed. A missing field cannot match;
+other branches of an OR can still pass. Search coverage lists missing
+fields per source. A rule can contain up to 12 conditions in four levels.
+
+Use **Saved searches** to name a search and explicitly save its terms, detail
+filters and rules, selected files and sheets, result filter, and sort order. Templates
+stay in local DBMaster preferences; they do not save matched rows. Reopen
+the original sources, then choose **Apply** to review the settings or **Run**
+to search. A missing file, closed sheet, or ambiguous duplicate tab prevents
+the template from running. **Detach template scope** lets you change sources
+deliberately. Unsaved tabs cannot be included in a saved template. If a
+file link now points to a different file while its old tab is still open,
+reopen the intended file; the old tab will not substitute for it.
+
+Sort retained result cards by **Match quality**, **Source**, or **Company**.
+Exact email and ID matches still appear before name matches, and exact
+names remain ahead of similar names. Sorting changes the display, not which
+candidates are kept.
+
+Regular **Multi-search** remains available for literal and regex searches,
+and for other formats.
+
+### Export results for review
+
+In **Lead lookup** or **Lead batch search**, choose **Lead review export**
+and **Open preview tab**. A single-search report uses the currently visible
+matches, including their filter and order. A batch report includes an
+additional spelling as a witness with a blank `witness_rank`, after the two
+ranked witnesses. The batch report keeps the input
+order, including repeated lines, no matches and incomplete checks. Both
+include source coverage and the reasons for matches.
+
+By default, the report omits inputs, match values, source names and paths.
+Source aliases link rows within the report. Select **Include private values**
+only if the recipient should see those values. Formula-like text and links
+are prefixed with `text: ` so spreadsheets treat them as text.
+
+The preview is separate from the source and does not create a file. To keep
+it, use **Save As**. Choose Excel to preserve leading zeroes in IDs. The
+report reflects the last completed search; run it again to refresh the data.
+
 ## Right-click context menu
 
 Right-click a cell, a row number or a column header for the actions that
@@ -346,6 +961,8 @@ filter, value frequency, number format). The full list is on the
 [Editing page](editing.md#right-click-context-menu).
 On a cell that holds raw bytes, **View contents...** shows what is inside:
 see [Binary cells](binary-cells.md).
+On a cell whose text is the path of a file, **File** acts on that file:
+see [File paths in cells](#file-paths-in-cells).
 
 ## Fill a selection with one value
 
@@ -397,7 +1014,7 @@ session. Each split pane shows guides only while the active cell is visible
 in that pane. If filtering or hiding removes the cell from view, the guides
 disappear. Table zoom changes their position with the grid, not the menu.
 
-DBviewy's guides are inspired by [Focus Cell in Excel](https://techcommunity.microsoft.com/blog/ExcelBlog/focus-cell-is-now-generally-available-everywhere/4303454).
+DBMaster's guides are inspired by [Focus Cell in Excel](https://techcommunity.microsoft.com/blog/ExcelBlog/focus-cell-is-now-generally-available-everywhere/4303454).
 
 ## Freeze columns
 
@@ -510,6 +1127,17 @@ them, all selected names are joined with newlines. Useful for
 constructing SQL `SELECT` lists or scripts from the columns Octa
 sees.
 
+## Top bar
+
+The search field sits in the middle of the top bar. At the left,
+**DBMaster** opens common actions, including Settings and About. The
+button at the right collapses the ribbon and its tool menus. Use Tab
+to focus the button, then press Enter. The setting is kept when
+you restart. The same tools remain available from the DBMaster menu.
+At narrow widths, Smartchat moves below the search instead of compressing
+it out of sight. Search options still show whether you searched the
+whole source or only the loaded rows.
+
 ## Clickable links
 
 When a cell holds a web address (`http://` or `https://`), Octa shows it as an
@@ -519,6 +1147,40 @@ selects the cell as usual.
 Because Ctrl+click also toggles a cell in a multi-cell selection, on a link cell
 the Ctrl+click opens the link instead of toggling that one cell. You can turn the
 whole feature off with **Settings > Table View > Clickable web links**.
+
+### Email and phone cells
+
+In a lead table, **Cmd+click** on Mac (**Ctrl+click** elsewhere) passes a
+single email address or phone number to the system's associated app. You
+can also right-click and choose the exact address or number from the cell.
+Plain clicks select cells; they never open Mail or dial a phone. DBMaster
+does not send a message or place a call itself.
+
+Local numbers work in fields such as `phone`, `Telefon` and `mobile`.
+An explicit `tel:` link can be used in any column. A German `+49 (0)`
+prefix is dialled without the optional zero. Regular numeric cells and
+ID fields are not treated as phone numbers. Import the phone column as text
+to preserve a leading zero. In `emails_found`,
+`phones_found` and similar contact columns, JSON arrays offer one choice
+per valid entry. Choose an entry even if only one is valid. The source
+cell remains unchanged, including on read-only tabs. Choose the default
+phone or mail app in your operating system. Contact links follow the same
+**Clickable web links** setting as website links.
+
+### Reach a lead from the row number
+
+In a wide lead table, right-click the **row number**. **Email / Phone**
+collects contacts from this row, for example `email`, `telefon`,
+`emails_found` and `phones_found`. **Open in browser** is available when
+there is a site in a field such as `domain`, `website` or `final_url`.
+The tooltip identifies the source column. Repeated destinations appear once.
+The actions use the row you clicked, even when the table is filtered or
+sorted. Free-text notes and identifiers do not supply actions.
+
+With row numbers hidden, select a cell in the lead's row, press **Cmd+K**
+(**Ctrl+K** elsewhere) and search for **Lead contacts**. Tab to the address,
+number or website you want and press Enter. Escape closes the chooser
+without opening anything.
 
 ## File paths in cells
 
@@ -539,6 +1201,35 @@ CSV that lists `images/photo.png` finds the picture sitting next to it.
 Entries grey out with the reason when the file no longer exists. Detection is
 deliberately strict - the cell's whole trimmed text must be the path, so a URL
 inside a sentence or a bare number never triggers the section.
+## File paths in cells
+
+When a cell's whole text is the path of a file or folder on this computer,
+right-click it and choose **File**:
+
+- **Open file** hands it to the app your system uses for that kind of file:
+  a picture to the image viewer, a PDF to the PDF reader, a folder to the
+  file manager.
+- **Show in file manager** shows it in its folder, selected. On Linux that
+  works with Files, Dolphin, Nemo, Thunar, Caja and the other file managers
+  that take part in the freedesktop file manager interface; where none does,
+  the folder opens with nothing selected.
+- **Open file in new tab...** reads it into Octa, like any file you open.
+- **Copy file path** puts the full path on the clipboard.
+
+A path counts when it is absolute (`/data/report.pdf`,
+`C:\data\sales.csv`), starts with `~/` or `file://`, or is a name relative to
+the folder of the file the table came from, so a CSV that lists
+`images/photo.png` finds the picture beside it. A relative name needs `./` or
+`../` in front or an extension holding a letter (`photo.png`, not `3.14`).
+A path in quotes, the way Windows' **Copy as path** puts it, counts too. The
+cell's whole text must be the path: a sentence that mentions one never
+counts. A relative name in a table read from cloud storage or a web address
+names no file, since there is no folder on this computer to look in.
+
+When the cell names no file, **File** is greyed and its tooltip says so. When
+the file does not exist, everything but **Copy file path** is greyed. Each
+entry also has a [shortcut](../reference/shortcuts.md), unbound until you give
+it one, that acts on the selected cell.
 
 ## See also
 
@@ -551,11 +1242,86 @@ inside a sentence or a bare number never triggers the section.
 - [Saving](saving.md) writes back to disk, with format-specific
   notes for databases.
 
-## DBviewy start and whole databases
+## Search unopened files for leads
 
-The start screen offers Open, New table and up to twelve recent files. Each
-recent file shows its path and size; missing files remain visible but disabled.
-Keyboard shortcuts and the build version appear below the list.
+Choose **Lead lookup** on the start screen or find it with Ctrl+K. This
+opens the panel but does not start a search. In **Sources and scope**, choose
+**Add files...** to include CSV, TSV/TAB, DuckDB, SQLite, XLSX/XLSM, Parquet, JSONL or NDJSON without
+opening new tabs. Each DuckDB or SQLite table or Excel sheet keeps its own source
+label. Exact evidence and name suggestions use the usual ranking. On macOS
+and Linux you can inspect a supported match's original record for these
+formats. The preview does not authorise contact actions. Right-click a source to remove it from
+the search list without deleting the file. An open tab for the same file
+takes precedence.
+
+In completed lead and batch results, select a local file under **Result source**, then choose **Show in file manager** to locate it on disk.
+The action does not open a new tab or rerun the search.
+
+## Pick a lead search scope from the field catalogue
+
+In **Map identity fields**, choose a source and load its catalogue. This
+reads the field layout of even unopened files, including CSV and TSV.
+Select a table and optionally a column, then choose **Use as search
+scope**. The next search uses that source and exact table or field without
+saving a mapping or changing the data. A pinned scope cannot be replaced
+until you detach it. If the selected file or alias changes, reload first.
+
+## Combine exact search ranges
+
+The field catalogue's **Add search range** includes the selected source,
+table and optional identity column in a session list. You can combine
+ranges from different databases or from separate tables in one file.
+The names in the catalogue list are matched literally, including case
+and spaces. Manual text filters are case-insensitive and trim the input;
+they apply on top of the list. When first entering list mode,
+the previous single schema, table and column filters reset; other
+criteria stay in place. Remove a range without deleting any data. An
+empty or unavailable list does not fall back to a search of all sources.
+Turn off the range list before saving a template or model.
+
+## Find leads by email domain
+
+Select **Email domain** in the single lead search, then enter a domain
+such as `example.com`. This checks the domain in email columns across the
+selected sources. It does not include subdomains or longer lookalikes.
+Same-row filters such as city still limit the results. A domain result is
+not proof that two leads are the same person, and never enables a contact
+action. This mode is not saved in search templates or portable models.
+
+## Search JSON Lines lead exports
+
+Add **JSONL** or **NDJSON** through **Add files** to search it without opening
+a table. The catalogue inspects every object, including fields that first appear
+late in the file. The search recognises nested object fields, literal text and
+integer IDs. Arrays and decimal or exponent numbers are not name or ID
+evidence. A malformed record is not silently skipped. Use **Original row** to
+check the matching object in a read-only view. JSONL proofs are not used to
+launch a contact action or save an identity decision.
+
+## CSV files with a separator declaration
+
+An unquoted first line such as `sep=;` declares the delimiter for a
+spreadsheet CSV file. DBMaster skips that line, even with a UTF-8 BOM, and
+keeps the original source positions when reopening a lead record.
+
+## Filter results by source
+
+Use **Result source** to show returned evidence from one file or table without
+running a new search. Conflicts still reflect all the returned evidence.
+The single-search review table takes the shown results. In batch search,
+select an input first. The filter only changes that input's evidence list;
+its status and export still use all evidence.
+
+## DBMaster start and whole databases
+
+Open a file, create a table or filter your recent files. Folder names and
+sizes distinguish similarly named files. The recent-file filter ranks direct
+filename matches ahead of path matches and typo suggestions. Unavailable
+entries are grouped separately. Signed local builds receive updates via
+their managed DBMaster folder, not the online release check. **Browse folder** opens the DBMaster sidebar.
+**Open folder in file manager** asks for a folder and opens it in Finder,
+Explorer or your Linux file manager. **Show in file manager** on a recent
+file reveals its location without opening it in DBMaster.
 
 For a local SQLite or DuckDB file with several tables, choose **Open all
 tables** (Ctrl+Enter) in the table picker to open the entire database as

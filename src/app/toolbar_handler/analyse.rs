@@ -31,13 +31,9 @@ impl OctaApp {
             self.lookups_dialog = Some(st);
         }
         if action.open_referential && self.tabs[self.active_tab].table.col_count() > 0 {
-            self.referential_dialog = Some(crate::app::state::ReferentialState {
-                parent_tab: self.active_tab,
-                parent_col: None,
-                child_tab: self.active_tab,
-                child_col: None,
-                size: octa::ui::settings::DialogSize::default(),
-            });
+            self.referential_dialog = Some(crate::app::state::ReferentialState::new(
+                self.tabs[self.active_tab].id,
+            ));
         }
         if action.open_dist_compare && self.tabs[self.active_tab].table.col_count() > 0 {
             // Both sides start on the active tab: comparing two of its columns

@@ -1,14 +1,14 @@
 //! Who stopped a database action, said in front of its error.
 //!
-//! An error the database returned, a conversation that broke off and Octa's
+//! An error the database returned, a conversation that broke off and DBMaster's
 //! own refusal (see [`super::ensure_write_allowed`]) used to read alike, so
 //! nobody could tell whether to fix the statement, the network or a setting.
 //! Every connector [`super::connect`] opens is wrapped here, so each of its
 //! errors starts with one sentence naming the source:
 //!
 //! - "Databricks returned an error." for what the server itself sent,
-//! - "Octa could not finish talking to 'name'." (or "could not connect to")
-//!   for everything else: the network, a timeout, a cancel, an answer Octa
+//! - "DBMaster could not finish talking to 'name'." (or "could not connect to")
+//!   for everything else: the network, a timeout, a cancel, an answer DBMaster
 //!   could not read.
 //!
 //! The sentence ends in a line break rather than anyhow's ": ", which keeps
@@ -22,7 +22,7 @@ use std::fmt;
 use super::{DbConnector, DbEngine, DbWriteMode, DbWriteReport};
 use crate::data::DataTable;
 
-/// An error in the server's own words, for the engines Octa talks to over
+/// An error in the server's own words, for the engines DBMaster talks to over
 /// HTTP itself. The wire drivers have error types of their own, recognised
 /// in [`from_server`].
 #[derive(Debug)]
@@ -37,7 +37,7 @@ impl fmt::Display for ServerError {
 impl std::error::Error for ServerError {}
 
 /// Whether the server itself sent `e` (as opposed to the network, a timeout,
-/// a cancel or Octa failing to read the answer).
+/// a cancel or DBMaster failing to read the answer).
 fn from_server(e: &anyhow::Error) -> bool {
     e.chain().any(|c| {
         c.is::<ServerError>()
@@ -101,13 +101,13 @@ impl fmt::Display for FromSink {
 
 impl std::error::Error for FromSink {}
 
-/// `e` led by who stopped it. `failed` is what Octa says when the server did
+/// `e` led by who stopped it. `failed` is what DBMaster says when the server did
 /// not: "could not connect to 'name'" or "could not finish talking to 'name'".
 fn label(engine: DbEngine, failed: &str, e: anyhow::Error) -> anyhow::Error {
     let lead = if from_server(&e) {
         format!("{} returned an error.", engine.label())
     } else {
-        format!("Octa {failed}.")
+        format!("DBMaster {failed}.")
     };
     anyhow::Error::new(Labelled(format!("{lead}\n{e:#}")))
 }
@@ -180,6 +180,9 @@ impl DbConnector for LabelledConnector {
                 Err(e) => self.label(Err(e)),
             },
         }
+    }
+    fn table_stamp(&mut self, catalog: Option<&str>, schema: &str, table: &str) -> Option<String> {
+        self.inner.table_stamp(catalog, schema, table)
     }
     fn execute(&mut self, sql: &str) -> anyhow::Result<u64> {
         let r = self.inner.execute(sql);

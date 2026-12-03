@@ -63,3 +63,24 @@ fn without_marked_rows_the_cursor_row_goes() {
     assert_eq!(values(&tab), (0..9).collect::<Vec<_>>());
     assert_eq!(tab.table_state.selected_cell, Some((8, 0)));
 }
+
+#[test]
+fn marking_a_selection_is_one_undo_step() {
+    use octa::data::{MarkColor, MarkKey};
+    let mut app = crate::app::state::OctaApp::new(
+        vec![],
+        Default::default(),
+        octa::ui::settings::AppSettings::default().icon_variant,
+    );
+    app.tabs[0] = tab();
+    app.tabs[0].table_state.selected_rows = (0..10).collect();
+    app.mark_selection_default(MarkColor::Red);
+    let table = &mut app.tabs[0].table;
+    assert_eq!(table.marks.len(), 10);
+    assert_eq!(table.marks.get(&MarkKey::Row(9)), Some(&MarkColor::Red));
+    assert!(table.undo());
+    assert!(
+        table.marks.is_empty(),
+        "one Ctrl+Z takes the whole block back"
+    );
+}

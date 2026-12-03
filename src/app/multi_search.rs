@@ -30,6 +30,10 @@ use octa::ui;
 
 use super::state::OctaApp;
 
+mod lead_lookup;
+use lead_lookup::LeadLookup;
+pub(crate) use lead_lookup::{ModelScan, ModelScanJob, ModelScanStatus};
+
 const SNIPPET_CHARS: usize = 80;
 const MAX_HITS_PER_FILE: usize = 1_000;
 const MAX_HITS_TOTAL: usize = 10_000;
@@ -55,6 +59,7 @@ pub(crate) struct SkippedFile {
 /// Per-app state for the multi-search panel.
 pub(crate) struct MultiSearchState {
     pub(crate) visible: bool,
+    lead: LeadLookup,
     pub(crate) query: String,
     pub(crate) mode: SearchMode,
     pub(crate) scope: MultiSearchScope,
@@ -101,6 +106,7 @@ impl MultiSearchState {
     pub(crate) fn new(default_mode: SearchMode) -> Self {
         Self {
             visible: false,
+            lead: LeadLookup::default(),
             query: String::new(),
             mode: default_mode,
             scope: MultiSearchScope::default(),
@@ -137,11 +143,18 @@ impl OctaApp {
             // Cancel any in-flight scan as we hide the panel - running it
             // unattended while users can't see results just chews CPU.
             self.cancel_multi_search();
+            self.multi_search.lead.cancel();
             self.multi_search.visible = false;
         } else {
             self.multi_search.visible = true;
             self.multi_search.focus_query = true;
         }
+    }
+
+    /// Opening a panel must not cancel an active directory scan.
+    pub(crate) fn lead_search_unavailable(&self) -> Option<String> {
+        self.multi_search.running.load(Ordering::Relaxed)
+            .then(|| octa::i18n::t("lead_review.need_current"))
     }
 
     /// Cancel and join any running directory-scope worker. Safe to call
@@ -355,6 +368,26 @@ impl OctaApp {
             .default_size(default_size)
             .min_size(min_size)
             .show(parent_ui, |ui| {
+                let toggled = ui
+                    .selectable_label(
+                        self.multi_search.lead.enabled,
+                        octa::i18n::t("start.lead_lookup"),
+                    )
+                    .on_hover_text(octa::i18n::t("start.lead_lookup_hint"))
+                    .clicked();
+                if toggled {
+                    self.multi_search.lead.enabled = !self.multi_search.lead.enabled;
+                    self.multi_search.focus_query = true;
+                    if self.multi_search.lead.enabled {
+                        self.cancel_multi_search();
+                    } else {
+                        self.multi_search.lead.cancel();
+                    }
+                }
+                if self.multi_search.lead.enabled {
+                    self.render_lead_lookup(ui);
+                    return;
+                }
                 let mut run_clicked = false;
                 let mut cancel_clicked = false;
                 let mut close_clicked = false;

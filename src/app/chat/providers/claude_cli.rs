@@ -1,8 +1,8 @@
 //! Claude through the user's own Claude Code CLI (`claude -p`).
 //!
-//! Runs on the Claude plan the user signed that program in with; Octa holds
+//! Runs on the Claude plan the user signed that program in with; DBMaster holds
 //! no token. See `cli.rs` for the rules shared with the Codex and Copilot
-//! adapters. Anthropic confirmed to the user on 2026-11-11 that Octa may do
+//! adapters. Anthropic confirmed to the user on 2026-11-11 that DBMaster may do
 //! this.
 //!
 //! Checked against Claude Code 2.1.322 on 2026-11-11 with a signed-in
@@ -21,18 +21,18 @@ use super::{ChatProvider, ProviderConfig, cli};
 pub struct ClaudeCli;
 
 /// Replaces Claude Code's own prompt, which is about editing a code project.
-/// What Octa wants said is in the text on stdin: a whole file does not fit on
+/// What DBMaster wants said is in the text on stdin: a whole file does not fit on
 /// a Windows command line.
-const SYSTEM_LINE: &str = "You are the assistant inside the Octa data viewer. \
+const SYSTEM_LINE: &str = "You are the assistant inside the DBMaster data viewer. \
 Follow the instructions in the message.";
 
 /// The arguments for one run.
 ///
 /// - `--tools ""`: none of the program's own tools, so it can neither run a
-///   command nor read a file. Octa's tools go through `cli.rs`.
+///   command nor read a file. DBMaster's tools go through `cli.rs`.
 /// - `--setting-sources ""`, `--strict-mcp-config`,
 ///   `--disable-slash-commands`: the user's own Claude Code setup (hooks,
-///   plugins, MCP servers, skills) stays out of an Octa turn. Sign-in is
+///   plugins, MCP servers, skills) stays out of an DBMaster turn. Sign-in is
 ///   unaffected. Not `--bare`: that one ignores the subscription sign-in.
 /// - `--no-session-persistence`: no session file is left for every question.
 pub(crate) fn args(cfg: &ProviderConfig, _dir: &Path) -> Vec<String> {

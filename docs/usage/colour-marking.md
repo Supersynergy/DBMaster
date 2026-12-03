@@ -14,6 +14,17 @@ themes.
 
 ## Applying a mark
 
+### Ribbon: repeat a colour
+
+Select cells, rows or columns, then click the **colour swatch** in the
+ribbon to mark them immediately. The **arrow next to it** opens the named
+palette. Choosing a colour marks the selection and makes it the swatch
+colour for the rest of this app session. Use **Clear** in that palette to
+remove the selection's marks without changing the swatch.
+
+The swatch starts with your default mark colour. Picking a ribbon colour
+does not change the **Ctrl+M** setting.
+
 ### Right-click context menu
 
 The fine-grained way, working on whatever you right-click:
@@ -53,8 +64,8 @@ as well.
 ## Marking is not an edit
 
 Marking works in [read-only mode](table-view.md) and on a read-only
-database tab, through every route: the context menu, **Edit → Mark**, and
-the keyboard shortcut alike. A colour mark is a way of reading a table,
+database tab, including from the ribbon, context menu, **Edit → Mark**, and
+the keyboard shortcut. A colour mark is a way of reading a table,
 not a change to it, and nothing is written to the file or the server.
 
 ## Clearing a mark
@@ -62,6 +73,67 @@ not a change to it, and nothing is written to the file or the server.
 Right-click the marked cell / row / column → **Clear Mark**.
 
 To clear every mark on the file at once, **Edit → Clear All Marks**.
+
+## Repeat a report with the same colours
+
+Apply status colours to every matching row in a new Excel workbook:
+
+```sh
+octa --to-workbook exceptions.xlsx invoices.csv \
+  --mark-rows Status Overdue red --mark-rows Status Review yellow
+```
+
+Rules match exact text; the first one that matches wins. The colours are
+saved as static fills, so editing a status later in Excel does not change its
+colour. The sources and any existing destination are left untouched. An agent
+can use [`write_workbook`](../mcp/tools/write_workbook.md) for the same result.
+
+### Combine conditions in a report
+
+Use **Save row rules** in [Conditional formatting](conditional-formatting.md#reuse-rules-in-another-table)
+to create a file without writing JSON by hand. To maintain rules in a script,
+save an ordered list in `rules.json`. This one colours overdue open invoices
+red, using a fixed date and leaving blank dates alone:
+
+```json
+[
+  {
+    "colour": "red",
+    "combine": "and",
+    "conditions": [
+      {"column": "Status", "op": "eq", "value": "Open"},
+      {"column": "Due date", "op": "not_empty"},
+      {"column": "Due date", "op": "lt", "value": "2026-11-27"}
+    ]
+  }
+]
+```
+
+Use **and** when every condition must match or **or** when any is enough.
+Column names match exactly. Text comparison is case-insensitive unless
+a condition sets `case_sensitive` to `true`. Operands are strings, including
+decimals and ISO dates. Operators are `eq`, `ne`, `contains`, `not_contains`,
+`gt`, `ge`, `lt`, `le`, `empty` and `not_empty`. Omit `value` for the
+last two. The group uses the same comparisons as [the app](conditional-formatting.md).
+
+Check counts before creating the workbook:
+
+```sh
+octa --to-workbook exceptions.xlsx invoices.csv --mark-rules rules.json --mark-dry-run
+```
+
+Dry run returns JSON with row totals and hits in rule order. Each row is
+counted against its first matching rule only. Remove `--mark-dry-run`
+to write a new local XLSX. This does not alter the inputs or replace an
+existing destination. To apply rules per sheet, use
+[`row_rules` in `write_workbook`](../mcp/tools/write_workbook.md).
+Counts describe rule matches; existing manual marks can still take
+priority over a rule's colour.
+
+Add `--mark-summary` to put a **Summary** sheet first in the written
+workbook: one row per sheet with its name, rows, matched rows and the hits
+of each rule (`rule_1`, `rule_2`, ...). It names the sheets only, never the
+paths of the input files, so the workbook can be passed on as it is.
 
 ## Precedence
 
@@ -78,7 +150,9 @@ column and then override specific cells within it.
 ## Undo / Redo
 
 Colour marks are tracked by [undo / redo](editing.md#undo-redo).
-**Ctrl+Z** unmarks the last applied mark; **Ctrl+Y** re-applies.
+**Ctrl+Z** unmarks the last applied mark; **Ctrl+Y** re-applies. Marking
+or clearing a selection of several cells, rows or columns at once is one
+step, so one **Ctrl+Z** takes the whole block back.
 
 ## See also
 

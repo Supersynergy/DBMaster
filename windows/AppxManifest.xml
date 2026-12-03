@@ -14,7 +14,7 @@
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>DBviewy</DisplayName>
+    <DisplayName>DBMaster</DisplayName>
     <PublisherDisplayName>Thorsten Foltz</PublisherDisplayName>
     <Logo>Images\StoreLogo.png</Logo>
   </Properties>
@@ -82,7 +82,7 @@
   <Applications>
     <Application Id="Octa" Executable="octa.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="DBviewy"
+        DisplayName="DBMaster"
         Description="Fast desktop viewer and editor for tabular data files."
         BackgroundColor="transparent"
         Square150x150Logo="Images\Square150x150Logo.png"
@@ -96,7 +96,7 @@
       <Extensions>
         <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileTypeAssociation Name="octadata">
-            <uap:DisplayName>Octa data file</uap:DisplayName>
+            <uap:DisplayName>DBMaster data file</uap:DisplayName>
             <uap:SupportedFileTypes>
               <uap:FileType>.parquet</uap:FileType>
               <uap:FileType>.arrow</uap:FileType>

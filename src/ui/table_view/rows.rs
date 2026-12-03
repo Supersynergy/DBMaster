@@ -5,6 +5,7 @@
 
 use egui::{Align2, Color32, CursorIcon, RichText, Sense, Ui, Vec2};
 
+use crate::data::conditional_format::FormatRow;
 use crate::data::{CellValue, DataTable, MarkKey, is_numeric_data_type};
 use crate::ui::status_bar::format_number;
 use crate::ui::toolbar;
@@ -112,6 +113,7 @@ pub(super) fn draw_data_row_direct(
     let mut x_scrolled = data_area_left + frozen_width - state.scroll_x;
     let row_count = cx.filtered_rows.len();
     let col_count = table.col_count();
+    let format = FormatRow::new(conditional_format_rules, table, actual_row);
 
     for col_idx in 0..col_count {
         if hidden_columns.contains(&col_idx) {
@@ -164,6 +166,18 @@ pub(super) fn draw_data_row_direct(
             } else {
                 None
             };
+            let contacts = if clickable_links && cell_link.is_none() {
+                table
+                    .get(actual_row, col_idx)
+                    .map(|value| {
+                        crate::data::contact_links::cell_links(value, &table.columns[col_idx].name)
+                    })
+                    .unwrap_or_default()
+            } else {
+                Default::default()
+            };
+            let contact_link = contacts.direct();
+            let is_link = cell_link.is_some() || contact_link.is_some();
             // Same detection for picture addresses. It runs even while
             // thumbnails are off: the cell menu's **View image** stays
             // available, and only an explicit open fetches anything. The
@@ -178,18 +192,6 @@ pub(super) fn draw_data_row_direct(
             // Local file the cell text points at (absolute, `~/`, `file://`
             // or relative to the table's own folder). Resolved syntactically;
             // existence is probed only when the context menu opens.
-            let cell_file_path = match table.get(actual_row, col_idx) {
-                Some(crate::data::CellValue::String(text)) => {
-                    crate::data::links::resolve_file_path(
-                        text,
-                        table
-                            .source_path
-                            .as_deref()
-                            .and_then(|p| std::path::Path::new(p).parent()),
-                    )
-                }
-                _ => None,
-            };
             // A narrow column may show only the picture. Keep both the picture
             // and its hit area inside the cell when a user shrinks the column.
             let thumb_rect = cell_image_url.as_ref().and_then(|_| {
@@ -215,21 +217,8 @@ pub(super) fn draw_data_row_direct(
             // formatting rule colours the cell. Both feed the same downstream
             // background / text-contrast logic, so a conditional colour looks
             // and behaves like a manual mark.
-            let mark_color = table
-                .get_mark_color(actual_row, col_idx)
-                .or_else(|| {
-                    if conditional_format_rules.is_empty() {
-                        None
-                    } else {
-                        table.get(actual_row, col_idx).and_then(|v| {
-                            crate::data::conditional_format::match_color(
-                                conditional_format_rules,
-                                col_idx,
-                                &v.to_string(),
-                            )
-                        })
-                    }
-                })
+            let mark_color = format
+                .fill_colour(table, actual_row, col_idx)
                 // A failed data-validation rule paints the cell red. Explicit
                 // marks and conditional colours take precedence (they are the
                 // user's deliberate choices).
@@ -454,12 +443,11 @@ pub(super) fn draw_data_row_direct(
                     // Link cells read in the theme's hyperlink colour, unless a
                     // selection / mark background needs the high-contrast colour
                     // already chosen above.
-                    let text_color =
-                        if cell_link.is_some() && !(is_any_selected || mark_color.is_some()) {
-                            ui.visuals().hyperlink_color
-                        } else {
-                            text_color
-                        };
+                    let text_color = if is_link && !(is_any_selected || mark_color.is_some()) {
+                        ui.visuals().hyperlink_color
+                    } else {
+                        text_color
+                    };
 
                     // A thumbnail takes the left of the cell; the address
                     // text starts right of it so neither covers the other.
@@ -533,7 +521,7 @@ pub(super) fn draw_data_row_direct(
                             job.wrap.break_anywhere = true;
                         }
                         job
-                    } else if cell_link.is_some() {
+                    } else if is_link {
                         // Underline link cells so the hyperlink affordance is
                         // visible. Built as a LayoutJob because the plain
                         // painter.layout helpers cannot carry an underline.
@@ -707,7 +695,10 @@ pub(super) fn draw_data_row_direct(
                         cell_image_url.clone().unwrap_or_default(),
                         crate::i18n::t("imgview.thumb_hint")
                     ))
-                } else if let Some(url) = &cell_link {
+                } else if let Some(url) = cell_link
+                    .as_deref()
+                    .or_else(|| contact_link.map(|link| link.uri.as_str()))
+                {
                     if response.hovered() && ui.input(|i| i.modifiers.command) {
                         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                     }
@@ -736,12 +727,14 @@ pub(super) fn draw_data_row_direct(
                     } else {
                         let modifiers = ui.input(|i| i.modifiers);
                         state.editing_cell = None;
-                        if modifiers.command && cell_link.is_some() {
+                        if modifiers.command && is_link {
                             // Ctrl/Cmd+click on a link cell opens the URL and takes
                             // precedence over the disjoint multi-select toggle for
                             // that cell. Selection is left as it was.
                             if let Some(url) = &cell_link {
                                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            } else if let Some(link) = contact_link {
+                                interaction.open_contact = Some(link.uri.clone());
                             }
                         } else if modifiers.command {
                             // Ctrl/Cmd+click toggles the clicked cell in the
@@ -800,6 +793,28 @@ pub(super) fn draw_data_row_direct(
                 // Right-click context menu on cell
                 response.context_menu(|ui| {
                     state.selected_cell = Some((actual_row, col_idx));
+                    if !contacts.items.is_empty() {
+                        egui::ScrollArea::vertical()
+                            .max_height(210.0)
+                            .id_salt("lead_contacts")
+                            .show(ui, |ui| {
+                                for link in &contacts.items {
+                                    if ui
+                                        .button(link.action_label())
+                                        .on_hover_text(format!(
+                                            "{}\n{}",
+                                            crate::i18n::t("report.open"),
+                                            link.uri
+                                        ))
+                                        .clicked()
+                                    {
+                                        interaction.open_contact = Some(link.uri.clone());
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        ui.separator();
+                    }
                     if let Some(url) = &cell_link {
                         if ui
                             .add(crate::ui::icons::action_button("report.open"))
@@ -847,6 +862,34 @@ pub(super) fn draw_data_row_direct(
                             allowed: [value.to_string()].into(),
                             cleared: false,
                         });
+                        ui.close();
+                    }
+                    let colour = super::cell_filter_colour(
+                        table,
+                        conditional_format_rules,
+                        actual_row,
+                        col_idx,
+                        state.colour_filter_incomplete,
+                    );
+                    let why = colour.as_ref().err().map(|key| crate::i18n::t(key));
+                    if crate::ui::menu_entry::keyed_menu_entry(
+                        ui,
+                        "facet.by_colour",
+                        &crate::i18n::t("facet.by_colour_hint"),
+                        why.as_deref(),
+                    ) && let Ok(colour) = colour
+                    {
+                        interaction.colour_filter = Some((col_idx, colour));
+                        ui.close();
+                    }
+                    let why = super::pivot_source_unavailable(state, table, col_idx);
+                    if crate::ui::menu_entry::keyed_menu_entry(
+                        ui,
+                        "pivot.show_source",
+                        &crate::i18n::t("pivot.show_source_hint"),
+                        why.map(crate::i18n::t).as_deref(),
+                    ) {
+                        interaction.pivot_source = Some((actual_row, col_idx));
                         ui.close();
                     }
                     // --- Copy / Cut / Paste ---
@@ -1124,33 +1167,10 @@ pub(super) fn draw_data_row_direct(
                         interaction.ctx_view_binary = Some((actual_row, col_idx));
                         ui.close();
                     }
-                    if cell_image_url.is_some()
-                        && ui
-                            .add(crate::ui::icons::action_button("imgview.menu"))
-                            .on_hover_text(crate::i18n::t("imgview.menu_hint"))
-                            .clicked()
-                    {
-                        interaction.ctx_view_image = Some((actual_row, col_idx));
-                        ui.close();
-                    }
-                    let import_block = if readonly {
-                        Some("context_menu.header_row_readonly")
-                    } else if table.format_name.as_deref() != Some("SQLite")
-                        || table.source_path.is_none()
-                    {
-                        Some("imgview.import_sqlite_only")
-                    } else {
-                        None
-                    };
-                    if crate::ui::menu_entry::keyed_menu_entry(
-                        ui,
-                        "imgview.import",
-                        &crate::i18n::t("imgview.import_hint"),
-                        import_block.map(crate::i18n::t).as_deref(),
-                    ) {
-                        interaction.ctx_import_image = Some((actual_row, col_idx));
-                        ui.close();
-                    }
+                    // Worked out here, while the menu is open, never for
+                    // every cell on every frame.
+                    let cell_file = crate::data::links::cell_file_path(table, actual_row, col_idx);
+                    cell_file_menu(ui, cell_file.as_deref(), actual_row, col_idx, interaction);
                     if let Some(labels) = folder_compare_labels {
                         compare_files_entry(ui, table, actual_row, labels, interaction);
                         ui.separator();
@@ -1168,71 +1188,6 @@ pub(super) fn draw_data_row_direct(
                         ui.close();
                     }
 
-                    // --- File actions: the cell text resolved to a local
-                    // path. Shown only then, like **View image**; the entries
-                    // inside grey out with the reason when the file is gone
-                    // or no table reader claims it.
-                    if let Some(file_path) = &cell_file_path {
-                        ui.separator();
-                        ui.label(
-                            RichText::new(crate::i18n::t("context_menu.sec_file"))
-                                .strong()
-                                .size(11.0),
-                        );
-                        let file_exists = file_path.try_exists().unwrap_or(false);
-                        let missing = (!file_exists).then(|| crate::i18n::t("greyed.file_missing"));
-                        if crate::ui::menu_entry::keyed_menu_entry(
-                            ui,
-                            "context_menu.open_file",
-                            &crate::i18n::t("context_menu.open_file_hint"),
-                            missing.as_deref(),
-                        ) {
-                            interaction.ctx_open_file = Some(file_path.clone());
-                            ui.close();
-                        }
-                        if crate::ui::menu_entry::keyed_menu_entry(
-                            ui,
-                            "context_menu.reveal_file",
-                            &crate::i18n::t("context_menu.reveal_file_hint"),
-                            missing.as_deref(),
-                        ) {
-                            interaction.ctx_reveal_file = Some(file_path.clone());
-                            ui.close();
-                        }
-                        // "Open in new tab" earns its entry only when a real
-                        // table reader claims the file; the Text fallback
-                        // would just show bytes.
-                        let tab_why = if !file_exists {
-                            Some(crate::i18n::t("greyed.file_missing"))
-                        } else if !file_path.is_file() {
-                            Some(crate::i18n::t("greyed.not_data_file"))
-                        } else {
-                            let registry = crate::formats::FormatRegistry::new();
-                            registry
-                                .reader_for_path(file_path)
-                                .filter(|r| r.name() != "Text")
-                                .is_none()
-                                .then(|| crate::i18n::t("greyed.not_data_file"))
-                        };
-                        if crate::ui::menu_entry::keyed_menu_entry(
-                            ui,
-                            "context_menu.open_file_in_tab",
-                            &crate::i18n::t("context_menu.open_file_in_tab_hint"),
-                            tab_why.as_deref(),
-                        ) {
-                            interaction.ctx_open_file_in_tab = Some(file_path.clone());
-                            ui.close();
-                        }
-                        if crate::ui::menu_entry::menu_entry(
-                            ui,
-                            &crate::i18n::t("context_menu.copy_file_path"),
-                            &crate::i18n::t("context_menu.copy_file_path_hint"),
-                            None,
-                        ) {
-                            ui.ctx().copy_text(file_path.display().to_string());
-                            ui.close();
-                        }
-                    }
                 });
             }
         }
@@ -1406,6 +1361,9 @@ pub(super) fn draw_data_row_direct(
 
         // Right-click context menu on row number
         rn_response.context_menu(|ui| {
+            if clickable_links {
+                draw_row_links(ui, table, actual_row, interaction);
+            }
             state.selected_cell =
                 Some((actual_row, state.selected_cell.map(|(_, c)| c).unwrap_or(0)));
             if !state.selected_rows.contains(&actual_row) {
@@ -1705,4 +1663,155 @@ pub fn commit_cell_text(
     } else {
         false
     }
+}
+
+/// Owned view data for the app's keyboard picker. The row menu and picker
+/// share the same allowlist, deduplication and contact parsing.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowLinkChoice {
+    pub label: String,
+    pub column: String,
+    pub uri: String,
+    pub web: bool,
+}
+
+#[doc(hidden)]
+pub fn row_link_choices(table: &DataTable, row: usize) -> Vec<RowLinkChoice> {
+    use crate::data::contact_links::{RowTarget, row_links};
+    row_links(table, row)
+        .into_iter()
+        .map(|entry| RowLinkChoice {
+            column: entry.column.to_owned(),
+            uri: entry.target.uri().to_owned(),
+            web: matches!(&entry.target, RowTarget::Website(_)),
+            label: match entry.target {
+                RowTarget::Contact(contact) => contact.action_label(),
+                RowTarget::Website(url) => url,
+            },
+        })
+        .collect()
+}
+
+fn draw_row_links(ui: &mut Ui, table: &DataTable, row: usize, interaction: &mut TableInteraction) {
+    use crate::data::contact_links::{RowTarget, row_links};
+    use crate::i18n::t;
+    let links = row_links(table, row);
+    if links.is_empty() {
+        return;
+    }
+    let mut activated = false;
+    let name = format!("{} / {}", t("fake_kind.email"), t("fake_kind.phone"));
+    if links
+        .iter()
+        .any(|entry| matches!(entry.target, RowTarget::Contact(_)))
+    {
+        ui.menu_button(name.clone(), |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(210.0)
+                .show(ui, |ui| {
+                    for entry in &links {
+                        let RowTarget::Contact(link) = &entry.target else {
+                            continue;
+                        };
+                        let tooltip = format!("{}\n{}", entry.column, link.uri);
+                        if ui
+                            .button(link.action_label())
+                            .on_hover_text(tooltip)
+                            .clicked()
+                        {
+                            interaction.open_contact = Some(link.uri.clone());
+                            activated = true;
+                        }
+                    }
+                });
+        })
+        .response
+        .on_hover_text(name);
+    }
+    if links
+        .iter()
+        .any(|entry| matches!(entry.target, RowTarget::Website(_)))
+    {
+        let name = t("report.open");
+        ui.menu_button(&name, |ui| {
+            for entry in &links {
+                let RowTarget::Website(url) = &entry.target else {
+                    continue;
+                };
+                if ui.button(url).on_hover_text(entry.column).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                    activated = true;
+                }
+            }
+        })
+        .response
+        .on_hover_text(name);
+    }
+    if activated {
+        ui.close();
+    }
+    ui.separator();
+}
+
+/// The cell menu's **File** submenu, for a cell whose whole text names a
+/// local file or folder (`data::links::resolve_file_path`). Greyed when it
+/// names none; inside, everything but Copy path is greyed while the file is
+/// missing.
+fn cell_file_menu(
+    ui: &mut egui::Ui,
+    path: Option<&std::path::Path>,
+    row: usize,
+    col: usize,
+    interaction: &mut TableInteraction,
+) {
+    use super::CellFileAction as A;
+    use crate::i18n::t;
+    use crate::ui::menu_entry::{disabled_tip, menu_entry};
+    let hint = t("context_menu.cell_file_hint");
+    let Some(path) = path else {
+        ui.add_enabled(false, egui::Button::new(t("context_menu.cell_file")))
+            .on_disabled_hover_text(disabled_tip(&hint, &t("greyed.no_file_path")));
+        return;
+    };
+    ui.menu_button(t("context_menu.cell_file"), |ui| {
+        let shown = path.display().to_string();
+        ui.add(egui::Label::new(RichText::new(&shown).weak()).truncate())
+            .on_hover_text(&shown);
+        let missing = (!path.exists()).then(|| t("greyed.file_missing"));
+        let entries = [
+            (
+                A::Open,
+                "context_menu.cell_file_open",
+                "context_menu.cell_file_open_hint",
+                missing.as_deref(),
+            ),
+            (
+                A::Reveal,
+                "context_menu.cell_file_reveal",
+                "context_menu.cell_file_reveal_hint",
+                missing.as_deref(),
+            ),
+            (
+                A::OpenInTab,
+                "context_menu.cell_file_tab",
+                "context_menu.cell_file_tab_hint",
+                missing.as_deref(),
+            ),
+            (
+                A::CopyPath,
+                "context_menu.cell_file_copy",
+                "context_menu.cell_file_copy_hint",
+                None,
+            ),
+        ];
+        for (action, label, hint, why) in entries {
+            if menu_entry(ui, &t(label), &t(hint), why) {
+                interaction.ctx_cell_file = Some((action, row, col));
+                ui.close();
+            }
+        }
+    })
+    .response
+    .on_hover_text(hint);
 }

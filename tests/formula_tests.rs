@@ -4853,3 +4853,565 @@ fn squared_error_formula_written_to_xlsx_reopens_as_a_typed_number() {
         Some(&Null)
     );
 }
+
+#[test]
+fn rounding_multiples_align_pack_sizes_and_signed_modes() {
+    let table = formula_table();
+    for (formula, expected) in [
+        ("CEILING.MATH(24.3,5)", 25.0),
+        ("CEILING.MATH(6.7)", 7.0),
+        ("CEILING.MATH(-8.1,2)", -8.0),
+        ("CEILING.MATH(-5.5,2,-1)", -6.0),
+        ("FLOOR.MATH(24.3,5)", 20.0),
+        ("FLOOR.MATH(-8.1,2)", -10.0),
+        ("FLOOR.MATH(-5.5,2,-1)", -4.0),
+        ("OBERGRENZE.MATHEMATIK(A1+3;12)", 24.0),
+        ("UNTERGRENZE.MATHEMATIK(A1+3;12;-1)", 12.0),
+        ("VRUNDEN(A1+8;12)", 24.0),
+        ("OBERGRENZE.MATHEMATIK(-6.3;;1)", -7.0),
+        ("UNTERGRENZE.MATHEMATIK(-6.3; ;1)", -6.0),
+        ("CEILING.MATH(13,-12,1)", 24.0),
+        ("FLOOR.MATH(-13,-12,0)", -24.0),
+        ("MROUND(10,3)", 9.0),
+        ("MROUND(-10,-3)", -9.0),
+        ("MROUND(-9,-6)", -12.0),
+        ("CEILING.MATH(13,0)", 0.0),
+        ("FLOOR.MATH(-13,0,1)", 0.0),
+        ("MROUND(13,0)", 0.0),
+        ("MROUND(0,-12)", 0.0),
+    ] {
+        assert_eq!(
+            evaluate_formula(formula, &table),
+            Some(expected),
+            "{formula}"
+        );
+    }
+}
+
+#[test]
+fn rounding_multiples_handle_float_boundaries_and_invalid_arguments() {
+    let table = formula_table();
+    for (formula, expected) in [
+        ("FLOOR.MATH(0.3,0.1)", 0.3),
+        ("CEILING.MATH(0.07,0.01)", 0.07),
+        ("CEILING.MATH(0.3000001,0.1)", 0.4),
+        ("FLOOR.MATH(0.2999999,0.1)", 0.2),
+        ("CEILING.MATH(-0.3,0.1,1)", -0.3),
+        ("FLOOR.MATH(-0.07,0.01,1)", -0.07),
+        ("MROUND(1.3,0.2)", 1.4),
+        ("MROUND(6.05,0.1)", 6.1),
+        ("MROUND(-6.05,-0.1)", -6.1),
+        ("MROUND(6.0499999,0.1)", 6.0),
+        ("CEILING.MATH(1e-300,1e300)", 1e300),
+        ("FLOOR.MATH(-1e-300,1e300)", -1e300),
+        ("CEILING.MATH(-1e-300,1e300)", 0.0),
+        ("IFERROR(MROUND(5,-2),73)", 73.0),
+        ("IFERROR(CEILING.MATH(1.6e308,9e307),83)", 83.0),
+        ("IF(0,MROUND(5,-2),123)", 123.0),
+    ] {
+        let actual = evaluate_formula(formula, &table).unwrap();
+        assert!(
+            (actual - expected).abs() <= expected.abs() * (2.0 * f64::EPSILON),
+            "{formula}: {actual} != {expected}"
+        );
+    }
+    for formula in [
+        "MROUND(5,-2)",
+        "MROUND(-5,2)",
+        "MROUND(5)",
+        "MROUND(5,)",
+        "MROUND(5,2,0)",
+        "CEILING.MATH(,2)",
+        "FLOOR.MATH(5,2,1,4)",
+        "CEILING.MATH(1e300,1e-300)",
+        "IFERROR(MROUND(1),8)",
+    ] {
+        assert_eq!(evaluate_formula(formula, &table), None, "{formula}");
+    }
+    let outcome = evaluate_formula_with_diagnostics("CEILING.MATH(A1,C1)", &table);
+    assert!(outcome.value.is_none());
+    let bad = outcome.bad_cell.unwrap();
+    assert_eq!((bad.row, bad.col), (0, 2));
+}
+
+#[test]
+fn directional_multiples_match_integer_reference_grid() {
+    let table = DataTable::empty();
+    for number in -49_i32..=49 {
+        for step in [1_i32, 2, 5, 12] {
+            let lower = number.div_euclid(step) * step;
+            let upper = if lower == number { lower } else { lower + step };
+            for alternative in [0, -1] {
+                let flipped = number < 0 && alternative != 0;
+                let want = if flipped { [lower, upper] } else { [upper, lower] };
+                for (name, expected) in ["CEILING.MATH", "FLOOR.MATH"].into_iter().zip(want) {
+                    let formula = format!("{name}({number},{step},{alternative})");
+                    assert_eq!(
+                        evaluate_formula(&formula, &table),
+                        Some(f64::from(expected)),
+                        "{formula}"
+                    );
+                }
+            }
+            // Use integral distances, independently of the floating quotient.
+            let expected = match (number - lower).cmp(&(upper - number)) {
+                std::cmp::Ordering::Less => lower,
+                std::cmp::Ordering::Greater => upper,
+                std::cmp::Ordering::Equal if number < 0 => lower,
+                std::cmp::Ordering::Equal => upper,
+            };
+            let signed_step = if number < 0 { -step } else { step };
+            let formula = format!("MROUND({number},{signed_step})");
+            assert_eq!(
+                evaluate_formula(&formula, &table),
+                Some(f64::from(expected)),
+                "{formula}"
+            );
+        }
+    }
+}
+
+#[test]
+fn multiple_rounding_survives_xlsx_roundtrip_as_numeric() {
+    use octa::formats::{FormatReader, excel_reader::ExcelReader};
+    use octa::ui::table_view::commit_cell_text;
+    use rust_xlsxwriter::Workbook;
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("pack-quantities.xlsx");
+    let result = dir.path().join("pack-rounded.xlsx");
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    sheet.write_string(0, 0, "Quantity").unwrap();
+    sheet.write_string(0, 1, "Rounded").unwrap();
+    for r in 1..=3 {
+        sheet.write_number(r, 0, 19).unwrap();
+        sheet.write_number(r, 1, 0).unwrap();
+    }
+    workbook.save(&source).unwrap();
+
+    let mut table = ExcelReader.read_file(&source).unwrap();
+    let cases = [
+        ("=OBERGRENZE.MATHEMATIK(A1;12)", 24.0),
+        ("=FLOOR.MATH(A2,12)", 12.0),
+        ("=VRUNDEN(A3;12)", 24.0),
+    ];
+    for (r, (formula, _)) in cases.into_iter().enumerate() {
+        assert!(commit_cell_text(
+            &mut table,
+            r,
+            1,
+            formula.into(),
+            BinaryDisplayMode::default()
+        ));
+    }
+    ExcelReader.write_file(&result, &table).unwrap();
+    let reopened = ExcelReader.read_file(&result).unwrap();
+    for (r, (_, expected)) in cases.into_iter().enumerate() {
+        assert!(
+            matches!(reopened.get(r, 1), Some(CellValue::Float(value)) if *value == expected)
+        );
+    }
+}
+
+fn annuity_close(formula: &str, table: &DataTable, expected: f64) {
+    let actual = evaluate_formula(formula, table).unwrap_or_else(|| panic!("{formula}: no result"));
+    let tolerance = 5e-12 * expected.abs().max(1.0);
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "{formula}: {actual} != {expected}"
+    );
+}
+
+#[test]
+fn annuity_matches_microsoft_examples_in_both_languages() {
+    let table = DataTable::empty();
+    for (formula, expected_cents) in [
+        ("PMT(17%/12,24,5400)", -26699.0),
+        ("RMZ(17%/12;24;5400)", -26699.0),
+        ("PV(1.5%/12,36,-175,8500)", -196962.0),
+        ("BW(15%/120;36;-175;8500)", -196962.0),
+        ("FV(1.5%/12,10,-200,-500)", 251757.0),
+        ("ZW(15%/120;10;-200;-500)", 251757.0),
+    ] {
+        assert_eq!(
+            (evaluate_formula(formula, &table).unwrap() * 100.0).round(),
+            expected_cents,
+            "{formula}"
+        );
+    }
+}
+
+#[test]
+fn annuity_matches_step_by_step_balances_not_an_implied_formula_identity() {
+    // An independent account ledger compounds one period at a time.
+    fn end_balance(mut balance: f64, payment: f64, rate: f64, periods: u32, begin: bool) -> f64 {
+        for _ in 0..periods {
+            balance = if begin {
+                (balance + payment) * (1.0 + rate)
+            } else {
+                balance * (1.0 + rate) + payment
+            };
+        }
+        balance
+    }
+
+    let table = DataTable::empty();
+    for rate in [-0.08, -0.007, 0.0, 0.0025, 0.08] {
+        for periods in [1, 2, 7, 36] {
+            for begin in [false, true] {
+                let timing = u8::from(begin);
+                for (present, payment) in
+                    [(1_250.0, -65.0), (0.0, -90.0), (-800.0, 25.0), (40.0, 0.0)]
+                {
+                    let future = -end_balance(present, payment, rate, periods, begin);
+                    annuity_close(
+                        &format!("FV({rate},{periods},{payment},{present},{timing})"),
+                        &table,
+                        future,
+                    );
+                }
+                // Work backwards from independent targets, rather than passing
+                // the rounded result of the forward ledger back into PV.
+                for (future, payment) in
+                    [(1_250.0, 65.0), (0.0, -90.0), (-800.0, -25.0), (40.0, 0.0)]
+                {
+                    let mut expected = -future;
+                    for _ in 0..periods {
+                        expected = if begin {
+                            expected / (1.0 + rate) - payment
+                        } else {
+                            (expected - payment) / (1.0 + rate)
+                        };
+                    }
+                    annuity_close(
+                        &format!("PV({rate},{periods},{payment},{future},{timing})"),
+                        &table,
+                        expected,
+                    );
+                }
+                // An independent ledger gives the sensitivity to one payment.
+                let unit = end_balance(0.0, 1.0, rate, periods, begin);
+                for (present, future) in
+                    [(1_250.0, 0.0), (0.0, 2_750.0), (-800.0, -300.0), (40.0, -300.0)]
+                {
+                    let balance = end_balance(present, 0.0, rate, periods, begin);
+                    let expected = (-future - balance) / unit;
+                    annuity_close(
+                        &format!("PMT({rate},{periods},{present},{future},{timing})"),
+                        &table,
+                        expected,
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn annuity_handles_zero_tiny_rates_defaults_and_signed_inputs() {
+    let table = DataTable::empty();
+    for (formula, expected) in [
+        ("PMT(0,12,1200)", -100.0),
+        ("PMT(0,12,1200,600,1)", -150.0),
+        ("PV(0,12,-100)", 1200.0),
+        ("FV(0,12,-100,-200)", 1400.0),
+        ("FV(10%,2,,-1000)", 1210.0),
+        ("PV(10%,2,,1210)", -1000.0),
+        ("PV(5%,0,-100,200)", -200.0),
+        ("FV(5%,0,-100,-200)", 200.0),
+        ("FV(10%,2.5,0,-100)", 126.90587062858836),
+        ("PMT(10%,2,1210,,1)", -633.8095238095239),
+        ("RMZ(1e-18;360;36000)", -100.0),
+        ("BW(-1e-18;360;-100)", 36000.0),
+        ("ZW(1e-18;360;-100;-500)", 36500.0),
+        ("FV(100%,1e10,0,0)", 0.0),
+        ("PV(100%,1e10,-2)", 2.0),
+        ("PMT(100%,1e10,100,30)", -100.0),
+    ] {
+        annuity_close(formula, &table, expected);
+    }
+}
+
+#[test]
+fn annuity_rejects_bad_inputs_and_preserves_lazy_parser_and_cell_diagnostics() {
+    let table = DataTable {
+        columns: vec![ColumnInfo {
+            name: "Amount".into(),
+            data_type: "Utf8".into(),
+        }],
+        rows: vec![vec![CellValue::String("not a principal".into())]],
+        ..DataTable::empty()
+    };
+    for formula in [
+        "PMT(0,0,1000)",
+        "PMT(0,-12,1000)",
+        "PMT(-100%,12,1000)",
+        "FV(-200%,2,1)",
+        "PV(1%,12,1,0,0.5)",
+        "FV(0,12,-1,0,-1)",
+        "FV(0,12,-1,0,2)",
+        "PV(0,12,)",
+        "FV(0,12)",
+        "PMT(0,12,,1000)",
+        "PMT(,12,1000)",
+        "PMT(0,,1000)",
+        "PMT(0,12,1000,0,0,1)",
+        "FV(100%,1e10,0,-1)",
+        "FV(0,12,-1e308)",
+        "IF(FALSE,PMT(0,1,1000,0,0,4),27)",
+        "IF(FALSE,FV(0,1,),27)",
+    ] {
+        assert_eq!(evaluate_formula(formula, &table), None, "{formula}");
+    }
+    annuity_close("IF(FALSE,PMT(-10,0,A1),27)", &table, 27.0);
+    annuity_close("IFERROR(PMT(0,12,A1),42)", &table, 42.0);
+    let outcome = evaluate_formula_with_diagnostics("RMZ(5%/12;36;A1)", &table);
+    assert!(outcome.value.is_none());
+    let bad = outcome.bad_cell.unwrap();
+    assert_eq!(
+        (bad.row, bad.col, bad.content.as_str()),
+        (0, 0, "not a principal")
+    );
+}
+
+#[test]
+fn annuity_cell_edit_and_excel_reopen_keep_numeric_payment_results() {
+    use octa::formats::{FormatReader, excel_reader::ExcelReader};
+    use octa::ui::table_view::commit_cell_text;
+    use rust_xlsxwriter::Workbook;
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("loan.xlsx");
+    let output = dir.path().join("loan-calculated.xlsx");
+    let mut input = Workbook::new();
+    let sheet = input.add_worksheet();
+    sheet.write_string(0, 0, "Amount").unwrap();
+    sheet.write_string(0, 1, "Calculated").unwrap();
+    for row in 1..=3 {
+        sheet.write_number(row, 0, 1200).unwrap();
+        sheet.write_number(row, 1, 0).unwrap();
+    }
+    input.save(&source).unwrap();
+    let mut table = ExcelReader.read_file(&source).unwrap();
+    for (row, formula) in ["=RMZ(0;12;A1)", "=BW(0;12;-A2)", "=FV(0,12,-A3,-100)"]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(commit_cell_text(
+            &mut table,
+            row,
+            1,
+            formula.into(),
+            BinaryDisplayMode::default()
+        ));
+    }
+    ExcelReader.write_file(&output, &table).unwrap();
+    let reopened = ExcelReader.read_file(&output).unwrap();
+    for (row, expected) in [-100.0, 14400.0, 14500.0].into_iter().enumerate() {
+        assert!(
+            matches!(reopened.get(row, 1), Some(CellValue::Float(v)) if *v == expected)
+                || matches!(reopened.get(row, 1), Some(CellValue::Int(v)) if *v as f64 == expected)
+        );
+    }
+}
+
+#[test]
+fn switch_classifies_typed_codes_and_keeps_the_first_matching_result() {
+    use CellValue::{Bool, Int, Null, String as Text};
+    let table = DataTable {
+        columns: vec![ColumnInfo {
+            name: "Code".into(),
+            data_type: "Utf8".into(),
+        }],
+        rows: vec![
+            vec![Text("PAID".into())],
+            vec![Text("001".into())],
+            vec![Int(1)],
+            vec![Text("Paid ".into())],
+            vec![Null],
+            vec![Bool(true)],
+            vec![Text("GEPRÜFT".into())],
+        ],
+        ..DataTable::empty()
+    };
+    let cases = [
+        (r#"SWITCH(A1,"paid",10,"Paid",99,0)"#, Some(10.0)),
+        (r#"SWITCH(A2,1,20,"001",30,0)"#, Some(30.0)),
+        (r#"SWITCH(A3,"001",30,1,20,0)"#, Some(20.0)),
+        (r#"SWITCH(A4,"paid",10,0)"#, Some(0.0)),
+        (r#"SWITCH(A5,"",11,0,12,0)"#, Some(11.0)),
+        ("SWITCH(A6,FALSE,0,TRUE,8,99)", Some(8.0)),
+        (r#"ERSTERWERT(A7;"geprüft";4;0)"#, Some(4.0)),
+        ("SWITCH(2*3,3,40,6,50)", Some(50.0)),
+        ("SWITCH(2,1,40)", None),
+        ("WENNFEHLER(ERSTERWERT(2;1;40);51)", Some(51.0)),
+    ];
+    for (formula, expected) in cases {
+        assert_eq!(evaluate_formula(formula, &table), expected, "{formula}");
+    }
+}
+
+#[test]
+fn choose_uses_a_one_based_truncated_index_for_numeric_values() {
+    let table = DataTable {
+        columns: vec![ColumnInfo {
+            name: "Tier".into(),
+            data_type: "Float64".into(),
+        }],
+        rows: vec![vec![CellValue::Float(2.9)]],
+        ..DataTable::empty()
+    };
+    for (formula, expected) in [
+        ("CHOOSE(1,11,22,33)", Some(11.0)),
+        ("CHOOSE(3.99,11,22,33)", Some(33.0)),
+        ("WAHL(A1;11;22;33)", Some(22.0)),
+        ("CHOOSE(2,11,SUM(10,12),33)*2", Some(44.0)),
+        ("CHOOSE(0.999,11,22)", None),
+        ("CHOOSE(-1,11,22)", None),
+        ("CHOOSE(3,11,22)", None),
+        ("CHOOSE(1e300,11,22)", None),
+        ("CHOOSE(1)", None),
+        ("CHOOSE(2,11,,33)", None),
+        ("CHOOSE(1,11,)", None),
+    ] {
+        assert_eq!(evaluate_formula(formula, &table), expected, "{formula}");
+    }
+}
+
+#[test]
+fn choice_formulas_check_inactive_syntax_without_reading_inactive_cells() {
+    let table = DataTable {
+        columns: vec![ColumnInfo {
+            name: "Amount".into(),
+            data_type: "Utf8".into(),
+        }],
+        rows: vec![vec![CellValue::String("not a number".into())]],
+        ..DataTable::empty()
+    };
+    for (formula, expected) in [
+        ("CHOOSE(2,A1,7,1/0)", Some(7.0)),
+        ("SWITCH(12,12,7,A1,1/0,1/0)", Some(7.0)),
+        ("SWITCH(2,1,A1,2,9,1/0)", Some(9.0)),
+        ("SWITCH(2,1,1/0,5)", Some(5.0)),
+        ("IF(FALSE,CHOOSE(199,1/0),19)", Some(19.0)),
+        ("IF(FALSE,SWITCH(0,1,A1),20)", Some(20.0)),
+        ("CHOOSE(1,7,1+)", None),
+        ("SWITCH(12,12,7,A1,1+)", None),
+        ("SWITCH(12,12,7,1+,99)", None),
+        ("SWITCH(12,12,7,1+)", None),
+        ("SWITCH(12,12,7,)", None),
+        ("SWITCH(2,5)", None),
+        ("SWITCH(2,,8,5)", None),
+        ("SWITCH(2,2,)", None),
+        ("IF(FALSE,CHOOSE(1,1+),7)", None),
+    ] {
+        let out = evaluate_formula_with_diagnostics(formula, &table);
+        assert_eq!(out.value, expected, "{formula}");
+        assert!(out.bad_cell.is_none(), "inactive cell was read: {formula}");
+    }
+    for formula in ["CHOOSE(1,A1,7)", "SWITCH(1,1,A1,7)", "SWITCH(1,2,7,A1)"] {
+        let out = evaluate_formula_with_diagnostics(formula, &table);
+        assert!(out.value.is_none(), "{formula}");
+        let bad = out.bad_cell.unwrap();
+        assert_eq!(
+            (bad.row, bad.col, bad.content.as_str()),
+            (0, 0, "not a number")
+        );
+    }
+}
+
+#[test]
+fn indexed_choices_and_switch_pairs_enforce_excel_argument_limits() {
+    let table = DataTable::empty();
+    let options = (1..=254)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let pairs = (1..=126)
+        .map(|n| format!("{n},{}", n * 10))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(
+        evaluate_formula(&format!("CHOOSE(254,{options})"), &table),
+        Some(254.0)
+    );
+    assert_eq!(
+        evaluate_formula(&format!("CHOOSE(1,{options},255)"), &table),
+        None
+    );
+    assert_eq!(
+        evaluate_formula(&format!("SWITCH(126,{pairs})"), &table),
+        Some(1260.0)
+    );
+    assert_eq!(
+        evaluate_formula(&format!("SWITCH(127,{pairs},7)"), &table),
+        Some(7.0)
+    );
+    assert_eq!(
+        evaluate_formula(&format!("SWITCH(1,{pairs},127,8)"), &table),
+        None
+    );
+}
+
+#[test]
+fn numeric_choice_results_remain_numeric_after_xlsx_edit_save_and_reopen() {
+    use octa::formats::{FormatReader, excel_reader::ExcelReader};
+    use octa::ui::table_view::commit_cell_text;
+    use rust_xlsxwriter::Workbook;
+
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("shipping.xlsx");
+    let output = dir.path().join("shipping-scores.xlsx");
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    for (i, name) in ["Status", "Tier", "Score", "Days"].into_iter().enumerate() {
+        sheet.write_string(0, i as u16, name).unwrap();
+    }
+    let fixture = [("PAID", 1.0), ("Open", 2.9), ("Hold", 3.0)];
+    for (i, (status, tier)) in fixture.into_iter().enumerate() {
+        let row = i as u32 + 1;
+        sheet.write_string(row, 0, status).unwrap();
+        sheet.write_number(row, 1, tier).unwrap();
+        sheet.write_number(row, 2, 0).unwrap();
+        sheet.write_number(row, 3, 0).unwrap();
+    }
+    book.save(&input).unwrap();
+    let mut table = ExcelReader.read_file(&input).unwrap();
+    for i in 0..3 {
+        let row = i + 1;
+        let status = format!(r#"=ERSTERWERT(A{row};"paid";10;"open";5;0)"#);
+        let tier = format!("=WAHL(B{row};8;4;1)");
+        assert!(commit_cell_text(
+            &mut table,
+            i,
+            2,
+            status,
+            BinaryDisplayMode::default()
+        ));
+        assert!(commit_cell_text(
+            &mut table,
+            i,
+            3,
+            tier,
+            BinaryDisplayMode::default()
+        ));
+    }
+    ExcelReader.write_file(&output, &table).unwrap();
+    let loaded = ExcelReader.read_file(&output).unwrap();
+    assert_eq!(loaded.row_count(), 3);
+    for (row, (score, days)) in [(10.0, 8.0), (5.0, 4.0), (0.0, 1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(loaded.get(row, 0).unwrap().to_string(), fixture[row].0);
+        for (col, expected) in [(2, score), (3, days)] {
+            let actual = match loaded.get(row, col) {
+                Some(CellValue::Int(n)) => *n as f64,
+                Some(CellValue::Float(n)) => *n,
+                other => panic!("non-numeric result at {row},{col}: {other:?}"),
+            };
+            assert_eq!(actual, expected);
+        }
+    }
+}

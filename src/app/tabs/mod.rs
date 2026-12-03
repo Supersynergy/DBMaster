@@ -64,6 +64,16 @@ impl TabState {
         self.table.is_partial() || (self.db_origin.is_some() && self.table.total_rows.is_some())
     }
 
+    pub(crate) fn colour_filter_needs_full_table(&self) -> bool {
+        self.large.is_some() || self.bg_can_load_more || self.source_has_more()
+    }
+
+    /// Mark/rule edits change colour filters even when every cell value was unchanged.
+    pub(crate) fn configured_colours_changed(&mut self) {
+        self.column_colour_overview.invalidate();
+        self.filter_dirty |= !self.colour_filters.is_empty();
+    }
+
     /// Whether a paste bigger than the table may add the rows and columns it
     /// needs. Not on a database tab (new columns would be a schema change) and
     /// not while the source holds rows the tab has not loaded yet: rows added
@@ -200,6 +210,24 @@ impl TabState {
             .into_iter()
             .filter_map(|(col, values)| remap.get(&col).map(|&new| (new, values)))
             .collect();
+        self.colour_filters = std::mem::take(&mut self.colour_filters)
+            .into_iter()
+            .filter_map(|(col, colour)| remap.get(&col).map(|&new| (new, colour)))
+            .collect();
+        self.named_view_colour_rows = std::mem::take(&mut self.named_view_colour_rows)
+            .into_iter()
+            .filter_map(|(col, saved)| remap.get(&col).map(|&new| (new, saved)))
+            .collect();
+        if let Some(sort) = &mut self.named_view_sort {
+            sort.keys.retain_mut(|(col, _)| {
+                if let Some(&new) = remap.get(col) {
+                    *col = new;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
         self.column_number_formats = std::mem::take(&mut self.column_number_formats)
             .into_iter()
             .filter_map(|(col, fmt)| remap.get(&col).map(|&new| (new, fmt)))
@@ -247,6 +275,7 @@ impl TabState {
             search_scope_col: None,
             find_box: None,
             filtered_rows: Vec::new(),
+            filter_generation: 0,
             filter_dirty: true,
             search_nav: SearchNavState::default(),
             search_cell_matches: Vec::new(),
@@ -265,6 +294,7 @@ impl TabState {
             csv_delimiter: b',',
             csv_decimal_comma: false,
             csv_bom: false,
+            pivot_drill: None,
             csv_save_choice: None,
             raw_csv_quote: RawCsvQuote::default(),
             raw_csv_escape: RawCsvEscape::default(),
@@ -298,6 +328,8 @@ impl TabState {
             new_col_formula: String::new(),
             new_col_preview: None,
             new_col_examples: None,
+            related_recipes: Vec::new(),
+            related_history_pins: std::sync::Mutex::default(),
             insert_col_at: None,
             insert_col_at_text: String::new(),
             show_delete_columns_dialog: false,
@@ -309,13 +341,17 @@ impl TabState {
             sql_active_pane: 0,
             sql_maximised: false,
             sql_ask_input: String::new(),
+            sql_ask_note: None,
+            sql_ask_last: None,
             sql_panel_open: false,
             is_reload_slot: false,
             sql_target: None,
+            sql_libraries: false,
             sql_workspace: None,
             sql_data_stamp: None,
             sql_job: None,
             file_stamp: None,
+            lead_file_binding: None,
             sql_diff_marks: Vec::new(),
             sql_diff_highlight_until: None,
             sql_auto_registered: Vec::new(),
@@ -330,7 +366,6 @@ impl TabState {
             csv_resume: Default::default(),
             chunk_casts: Vec::new(),
             column_casts: Vec::new(),
-            sql_import: None,
             sql_other_tabs: None,
             chunk_trim: false,
             value_frequency_col: None,
@@ -344,6 +379,7 @@ impl TabState {
             value_frequency_pick: false,
             column_number_formats: std::collections::HashMap::new(),
             conditional_format_rules: Vec::new(),
+            conditional_format_exchange: Default::default(),
             show_conditional_format: false,
             conditional_format_size: ui::settings::DialogSize::default(),
             validation_rules: Vec::new(),
@@ -368,6 +404,10 @@ impl TabState {
             hidden_columns: std::collections::HashSet::new(),
             mark_filter_active: false,
             mark_filter_hidden_snapshot: None,
+            colour_filters: std::collections::HashMap::new(),
+            named_view_sort: None,
+            named_view_colour_rows: std::collections::HashMap::new(),
+            named_view_row_positions: None,
             bookmarks: Vec::new(),
             pinned: false,
             follow: None,
@@ -383,6 +423,7 @@ impl TabState {
             server_sort: Vec::new(),
             server_columns: Vec::new(),
             server_column_seen: Vec::new(),
+            variant_columns: Vec::new(),
             server_view: None,
             view_task: None,
             view_hold: None,
@@ -398,10 +439,13 @@ impl TabState {
             predicate_filters: Vec::new(),
             search_ask_mode: false,
             ask_filter_target: None,
+            search_ask_input: String::new(),
+            search_ask_note: None,
             search_ask_profile: String::new(),
             sql_ask_profile: String::new(),
             show_column_filter: false,
             column_filter_size: octa::ui::settings::DialogSize::default(),
+            column_colour_overview: Default::default(),
             column_filter_picker_col: None,
             column_filter_value_search: String::new(),
             column_filter_draft_allowed: std::collections::HashSet::new(),
@@ -444,12 +488,14 @@ impl TabState {
             cloud_origin: None,
             api_origin: None,
             db_origin: None,
+            db_connector_tag: None,
             compressed_origin: None,
             protected_origin: None,
             folder_compare: None,
             git_root: None,
             cell_history_cache: None,
             large: None,
+            native_source_version: None,
             large_page_key: None,
             large_filter_pending: None,
             large_fetch: None,

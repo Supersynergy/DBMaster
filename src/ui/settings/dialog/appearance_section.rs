@@ -200,6 +200,12 @@ impl SettingsDialog {
                     .on_hover_text(crate::i18n::t("settings_hint.window_controls"));
                 ui.end_row();
 
+                ui.label(crate::i18n::t("settings.reduce_motion"))
+                    .on_hover_text(crate::i18n::t("settings_hint.reduce_motion"));
+                ui.checkbox(&mut self.draft.reduce_motion, "")
+                    .on_hover_text(crate::i18n::t("settings_hint.reduce_motion"));
+                ui.end_row();
+
                 // No "off" switch by design: a message that never expires
                 // covers the status bar until restart. The floor lives in
                 // `AppSettings::status_message_duration`; the hint says so.
