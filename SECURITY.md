@@ -15,7 +15,7 @@ Please **do not** open a public GitHub issue for suspected security vulnerabilit
 
 Instead:
 
-1. Use GitHub's private **Security Advisories** ("Report a vulnerability") on `Supersynergy/DBviewy`, or contact the maintainer privately via the SuperSynergy GitHub profile.
+1. Use GitHub's private **Security Advisories** ("Report a vulnerability") on `Supersynergy/DBMaster`, or contact the maintainer privately via the SuperSynergy GitHub profile.
 2. Include the DBMaster version/build, operating system, minimal reproduction steps using **synthetic data only**, and expected vs. actual behavior.
 3. Never attach real customer/lead files, personal paths, or database credentials.
 

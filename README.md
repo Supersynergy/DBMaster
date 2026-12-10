@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Supersynergy/DBviewy/releases/tag/dbmaster-v0.22.2-build.20261203.141"><img alt="Release 0.22.2" src="https://img.shields.io/badge/Release-0.22.2_Apple_Silicon-2563EB?style=flat-square&logo=apple"></a>
+  <a href="https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.22.2-build.20261203.141"><img alt="Release 0.22.2" src="https://img.shields.io/badge/Release-0.22.2_Apple_Silicon-2563EB?style=flat-square&logo=apple"></a>
   <img alt="20+ Data Formats" src="https://img.shields.io/badge/Formats-CSV_%7C_XLSX_%7C_Parquet_%7C_SQLite_%7C_20%2B-059669?style=flat-square">
   <img alt="DuckDB SQL and Formulas" src="https://img.shields.io/badge/Engine-Native_Rust_%2B_DuckDB_SQL-111827?style=flat-square&logo=rust">
   <img alt="CLI and MCP Server" src="https://img.shields.io/badge/Interfaces-Desktop_%7C_CLI_%7C_MCP-6D28D9?style=flat-square">
@@ -38,7 +38,7 @@
 
 ---
 
-*Illustrated desktop workbench with synthetic demo files (`dbviewy-orders.csv`, `lead-demo-kontakte.csv`, `lead-demo-import.csv`). DBMaster is a local-first, MIT-licensed Rust fork of [Octa](https://github.com/thorstenfoltz/octa) (based on Octa 0.22.1). The existing GitHub repository URL (`Supersynergy/DBviewy`) is preserved for backward compatibility.*
+*Illustrated desktop workbench with synthetic demo files (`dbviewy-orders.csv`, `lead-demo-kontakte.csv`, `lead-demo-import.csv`). DBMaster is a local-first, MIT-licensed Rust fork of [Octa](https://github.com/thorstenfoltz/octa) (based on Octa 0.22.1). Formerly `Supersynergy/DBviewy` — GitHub automatically redirects legacy repository links.*
 
 <a id="whats-new-in-build-20261203141"></a>
 
@@ -94,7 +94,7 @@
 
 ### 1. Download for macOS (Apple Silicon)
 
-Get `DBMaster-0.22.2-build.20261203.141-macos-arm64.zip` and `SHA256SUMS.txt` from [**Release 0.22.2 · Build 20261203.141**](https://github.com/Supersynergy/DBviewy/releases/tag/dbmaster-v0.22.2-build.20261203.141), verify the checksum, unzip, and move `DBMaster.app` to `Applications`:
+Get `DBMaster-0.22.2-build.20261203.141-macos-arm64.zip` and `SHA256SUMS.txt` from [**Release 0.22.2 · Build 20261203.141**](https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.22.2-build.20261203.141), verify the checksum, unzip, and move `DBMaster.app` to `Applications`:
 
 ```sh
 shasum -a 256 -c SHA256SUMS.txt
@@ -104,8 +104,8 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ### 2. Try it in 60 seconds (no personal data needed)
 
-1. **Formula & grid test:** Open the [six-order CSV](samples/features/dbviewy-orders.csv). Double-click cell `E1` and run `=SUMIFS(D1:D6,B1:B6,"West",C1:C6,"Paid")` → **148.50** (see [formulas & German function names](https://github.com/Supersynergy/DBviewy/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/formulas.md)).
-2. **Cross-source lead test:** Download the synthetic demo files [Kontakte CSV](https://raw.githubusercontent.com/Supersynergy/DBviewy/dbmaster-v0.22.2-build.20261203.141/samples/features/lead-demo-kontakte.csv) and [Import CSV](https://raw.githubusercontent.com/Supersynergy/DBviewy/dbmaster-v0.22.2-build.20261203.141/samples/features/lead-demo-import.csv). Open **Lead Search → Sources & Scope → Add Files** and add both:
+1. **Formula & grid test:** Open the [six-order CSV](samples/features/dbviewy-orders.csv). Double-click cell `E1` and run `=SUMIFS(D1:D6,B1:B6,"West",C1:C6,"Paid")` → **148.50** (see [formulas & German function names](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/formulas.md)).
+2. **Cross-source lead test:** Download the synthetic demo files [Kontakte CSV](https://raw.githubusercontent.com/Supersynergy/DBMaster/dbmaster-v0.22.2-build.20261203.141/samples/features/lead-demo-kontakte.csv) and [Import CSV](https://raw.githubusercontent.com/Supersynergy/DBMaster/dbmaster-v0.22.2-build.20261203.141/samples/features/lead-demo-import.csv). Open **Lead Search → Sources & Scope → Add Files** and add both:
    - Search `kontakt@example.invalid` → **2 exact evidence matches**, one per file.
    - Search `Musterfrima Nord` → typo suggestion **Musterfirma Nord**, then click **Original Row** to inspect the source read-only.
 
@@ -120,7 +120,7 @@ shasum -a 256 -c SHA256SUMS.txt
 Clone the release tag so the source matches the published build. Requires **Rust**, **Git LFS**, and the [Octa system prerequisites](https://thorstenfoltz.github.io/octa/getting-started/installation/):
 
 ```sh
-git clone --branch dbmaster-v0.22.2-build.20261203.141 https://github.com/Supersynergy/DBviewy.git DBMaster
+git clone --branch dbmaster-v0.22.2-build.20261203.141 https://github.com/Supersynergy/DBMaster.git DBMaster
 cd DBMaster
 git lfs pull
 cargo run --release --locked --bin octa
@@ -155,8 +155,8 @@ cargo run --release --locked --bin octa
 <p align="center">
   <strong>Made by <a href="https://github.com/Supersynergy">SuperSynergy</a></strong> ·
   <a href="https://github.com/Supersynergy">GitHub Profile</a> ·
-  <a href="https://github.com/Supersynergy/DBviewy/releases/tag/dbmaster-v0.22.2-build.20261203.141">Build 20261203.141</a> ·
-  <a href="https://github.com/Supersynergy/DBviewy/issues">Report an Issue</a> ·
+  <a href="https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.22.2-build.20261203.141">Build 20261203.141</a> ·
+  <a href="https://github.com/Supersynergy/DBMaster/issues">Report an Issue</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="LICENSE">MIT License</a>
 </p>

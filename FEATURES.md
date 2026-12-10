@@ -2,7 +2,7 @@
 
 Stand: **0.22.2, Build 20261203.141**. Diese Übersicht gruppiert den Produktumfang nach Aufgabe. Sie verspricht nicht, dass jede Funktion für alle Formate und Plattformen unterstützt wird.
 
-[Start](README.md) · [Download](https://github.com/Supersynergy/DBviewy/releases/tag/dbmaster-v0.22.2-build.20261203.141)
+[Start](README.md) · [Download](https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.22.2-build.20261203.141)
 
 ## Leads finden und prüfen
 
@@ -17,7 +17,7 @@ Stand: **0.22.2, Build 20261203.141**. Diese Übersicht gruppiert den Produktumf
 | **Prüfen und exportieren** | Datensparsamen Prüfbericht als separaten Tab ansehen. Export und alternative Schreibweisen vorab prüfen. Belegte Entscheidungen bleiben rückgängig machbar. Kontaktaktionen fragen nach Bestätigung und öffnen die System-App; sie versenden nichts selbst. |
 | **Quelldatei finden** | Nach einer Suche eine lokale Trefferquelle direkt im Dateimanager anzeigen. Gleichnamige Dateien sind anhand des Pfades unterscheidbar. |
 
-[Handbuch: Suche und Quellbelege](https://github.com/Supersynergy/DBviewy/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/table-view.md#search-unopened-files-for-leads)
+[Handbuch: Suche und Quellbelege](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/table-view.md#search-unopened-files-for-leads)
 
 ## Dateien und Tabellen öffnen
 
@@ -30,7 +30,7 @@ Stand: **0.22.2, Build 20261203.141**. Diese Übersicht gruppiert den Produktumf
 | **Dateigröße** | Unterstützte Dateien und native Tabellen seitenweise ansehen; gezielt filtern und exportieren. Beide Betriebsarten unterscheiden sich vom vollständigen Laden aller Tabellen in den Speicher. |
 | **Verbindungen** | Datenbankverbindungen sowie Zugriff auf Cloud-Speicher und APIs aus dem Octa-Unterbau. Manche Connectoren brauchen Zugangsdaten und eine Netzverbindung. |
 
-[Format- und Verbindungsreferenz](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide)
+[Format- und Verbindungsreferenz](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide)
 
 ## Bearbeiten, bereinigen, auswerten
 
@@ -51,7 +51,7 @@ Stand: **0.22.2, Build 20261203.141**. Diese Übersicht gruppiert den Produktumf
 - Formeln nachvollziehen: Herkunft und Abhängigkeiten prüfen. Eingaben kontrollieren und Formelgruppen versionieren und wiederherstellen.
 - Modelle und Rezepte: Portable Lead- und Beziehungsmodelle zunächst in einer Vorschau prüfen. Wiederholte Arbeitsschritte mit Rezepten abbilden.
 
-[Formeln](https://github.com/Supersynergy/DBviewy/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/formulas.md) · [Beziehungsansicht](https://github.com/Supersynergy/DBviewy/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/relationship-map.md) · [SQL](https://github.com/Supersynergy/DBviewy/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/sql.md)
+[Formeln](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/formulas.md) · [Beziehungsansicht](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/relationship-map.md) · [SQL](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.22.2-build.20261203.141/docs/usage/sql.md)
 
 ## Automatisieren und Datenschutz
 
@@ -67,13 +67,13 @@ Stand: **0.22.2, Build 20261203.141**. Diese Übersicht gruppiert den Produktumf
 
 ## Detailhandbuch
 
-Der Quellstand dieses Releases enthält die Anleitungen zum [Öffnen](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/open)
-und [Anzeigen](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/view).
-Für [Bearbeiten](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/edit),
-[Bereinigen](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/clean),
-[Kombinieren](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/combine)
-und [Vergleichen](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/compare) gibt es getrennte Kapitel.
-Weiter: [Auswertung](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/analyse) ·
-[Speichern](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/save) ·
-[Verbindungen](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/connect) ·
-[Automatisierung](https://github.com/Supersynergy/DBviewy/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/automate).
+Der Quellstand dieses Releases enthält die Anleitungen zum [Öffnen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/open)
+und [Anzeigen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/view).
+Für [Bearbeiten](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/edit),
+[Bereinigen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/clean),
+[Kombinieren](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/combine)
+und [Vergleichen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/compare) gibt es getrennte Kapitel.
+Weiter: [Auswertung](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/analyse) ·
+[Speichern](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/save) ·
+[Verbindungen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/connect) ·
+[Automatisierung](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.22.2-build.20261203.141/docs/guide/automate).
