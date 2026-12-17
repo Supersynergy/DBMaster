@@ -15,7 +15,7 @@ use super::*;
 /// (and the GUI) deliberately avoid initialising.
 ///
 /// `rows_override`, when `Some(n)`, installs an
-/// [`InitialLoadRowsGuard`](octa::formats::InitialLoadRowsGuard) that lifts
+/// [`InitialLoadRowsGuard`](dbmaster::formats::InitialLoadRowsGuard) that lifts
 /// the process-wide initial-load cap to `n` for the lifetime of the
 /// handler. The guard is dropped (and the cap restored) before this function
 /// returns.
@@ -26,10 +26,29 @@ pub fn dispatch(action: Action, format: OutputFormat, rows_override: Option<usiz
         rows_override
     };
     let warn = rows_change_the_answer(&action);
-    let _rows_guard = rows_override.map(octa::formats::InitialLoadRowsGuard::new);
+    let _rows_guard = rows_override.map(dbmaster::formats::InitialLoadRowsGuard::new);
     let code = run_action(action, format);
+    // A folder of data files is read as its most common format; the files of
+    // any other are named, as the GUI names them in a banner.
+    for left in dbmaster::formats::partial_reads::take_left_out() {
+        eprintln!(
+            "note: {} file(s) in {} are of another format and were left out: {}",
+            left.files.len(),
+            left.dir.display(),
+            left.files.join(", ")
+        );
+    }
+    let pages = dbmaster::formats::partial_reads::take_pages();
+    for note in pages
+        .into_iter()
+        .chain(dbmaster::formats::partial_reads::take_layout())
+    {
+        eprintln!("note: {note}");
+    }
+    // The run folder of tables libraries fetched, unless they are kept.
+    dbmaster::sql::library::cache::LibraryCache::global().shutdown();
     if warn {
-        for read in octa::formats::partial_reads::take() {
+        for read in dbmaster::formats::partial_reads::take() {
             eprintln!(
                 "warning: only the first {} rows of {} were read, so this result covers those \
                  rows only. Pass --rows all to read the whole file.",
@@ -54,7 +73,10 @@ fn reads_the_whole_file(action: &Action) -> bool {
         | Action::DriftReport { .. }
         | Action::Convert { .. }
         | Action::BatchConvert { .. }
-        | Action::Harmonise { .. } => true,
+        | Action::Harmonise { .. }
+        | Action::Pseudonymize { .. }
+        | Action::RestoreValues(_)
+        | Action::Sepa(_) => true,
         Action::Diff { db_b, .. } => db_b.is_none(),
         _ => false,
     }
@@ -75,6 +97,19 @@ fn rows_change_the_answer(action: &Action) -> bool {
     ) && !matches!(action, Action::Head { sort, .. } if sort.by.is_empty())
 }
 
+/// Prints why an action failed. A closed pipe (`octa .. | head`) is the reader
+/// having seen enough, not a failure to report; and with `2>&1 | head` stderr
+/// is that closed pipe too, where `eprintln!` panics.
+fn say_error(e: &anyhow::Error) {
+    let closed_pipe = e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe)
+    });
+    if !closed_pipe {
+        eprintln!("error: {e:#}");
+    }
+}
+
 fn run_action(action: Action, format: OutputFormat) -> ExitCode {
     // --validate-schema and --batch-convert decide their own exit codes
     // (schema drift, or a run where some items failed), so they are pulled
@@ -88,7 +123,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match validate_schema::run(path, schema_file, table, format) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -101,7 +136,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
     {
         return match schema_drift::run(
             dir,
-            octa::data::schema_drift::DriftOptions {
+            dbmaster::data::schema_drift::DriftOptions {
                 ignore_case,
                 recursive,
             },
@@ -109,7 +144,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         ) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -121,7 +156,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match recipe::run(recipe, input, out, format) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -133,7 +168,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match overlaps::run(*args, format) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -142,7 +177,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match merge::run(*args, format) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -151,7 +186,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match referential::run(*args, format) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -161,7 +196,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match compare_folders::run(roots, recursive, format) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -170,7 +205,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match check::run(path, rules, format) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -184,7 +219,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match drift::run(path_a, path_b, fail_on, format) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -215,7 +250,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         ) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -231,7 +266,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         write_options,
     } = action
     {
-        let request = octa::db::export::ExportRequest {
+        let request = dbmaster::db::export::ExportRequest {
             catalog,
             schema,
             tables,
@@ -243,7 +278,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         return match db::run_export(conn, request) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -267,7 +302,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         ) {
             Ok(code) => code,
             Err(e) => {
-                eprintln!("error: {e:#}");
+                say_error(&e);
                 ExitCode::FAILURE
             }
         };
@@ -322,6 +357,8 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         Action::Seasonality(args) => super::seasonality::run(*args, format),
         Action::Rfm(args) => super::rfm::run(*args, format),
         Action::Bands(args) => super::bands::run(*args, format),
+        Action::ConvertUnits(args) => super::convert_units::run(*args, format),
+        Action::Sepa(args) => super::sepa::run(*args),
         Action::Reference(args) => super::reference::run(*args, format),
         // Handled above: it decides its own exit code.
         Action::CheckReferences(_) => unreachable!("returned early"),
@@ -348,6 +385,12 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
             max_combo,
         } => unique_columns::run(path, table, max_combo, format),
         Action::Anonymize { spec, file } => anonymize::run(spec, file, format),
+        Action::Pseudonymize {
+            args,
+            prefix,
+            extend,
+        } => pseudonymize::run(args, prefix, extend, format),
+        Action::RestoreValues(args) => restore_values::run(args, format),
         Action::Union {
             files,
             union_file,
@@ -360,12 +403,26 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
             join_file,
             join_on,
             join_type,
-        } => join::run(files, join_file, join_on, join_type, format),
+            dry_run,
+        } => join::run(files, join_file, join_on, join_type, dry_run, format),
         Action::Dedupe {
             path,
             dedupe_on,
             dedupe_keep,
-        } => dedupe::run(path, dedupe_on, dedupe_keep, format),
+            merge,
+            merge_rules,
+            merge_newest_by,
+        } => dedupe::run(
+            path,
+            dedupe_on,
+            dedupe_keep,
+            dedupe::Merging {
+                on: merge,
+                rules: merge_rules,
+                newest_by: merge_newest_by,
+            },
+            format,
+        ),
         Action::Enrich { path, opts } => enrich::run(path, opts, format),
         Action::Rpc(line) => rpc::run(&line, format),
         Action::Impute { path, specs } => impute::run(path, specs, format),
@@ -492,12 +549,20 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         Action::Rolling { path, spec } => timeseries::run_rolling(path, spec, format),
         Action::Partition {
             path,
+            col: Some(col),
+            workbook: Some(out),
+            max_rows,
+            ..
+        } => partition::run_workbook(path, col, out, max_rows),
+        Action::Partition {
+            path,
             col,
             out_dir,
             format: partition_format,
             layout,
             max_rows,
             max_bytes,
+            workbook: _,
         } => partition::run(
             path,
             col,
@@ -509,22 +574,74 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
         ),
         Action::DbQuery { conn, sql, explain } => db::run_query(conn, sql, explain, format),
         Action::ApiFetch { conn, path } => api::run(&conn, path.as_deref(), format),
-        Action::ToWorkbook { out, inputs } => workbook::run(out, inputs),
+        Action::ToWorkbook {
+            out,
+            inputs,
+            marks,
+            row_rules_file,
+            mark_dry_run,
+            mark_summary,
+            pivot,
+        } => workbook::run(
+            out,
+            inputs,
+            &marks,
+            row_rules_file.as_deref(),
+            mark_dry_run,
+            mark_summary,
+            pivot,
+        ),
         Action::SyncSql {
             path,
             conn,
             table,
             on,
         } => sync_sql::run(path, conn, table, on),
-        Action::CloudLs { url, recursive } => cloud::ls(url, recursive, format),
-        Action::CloudGet { url, out } => cloud::get(url, out),
+        Action::CloudLs {
+            url,
+            recursive,
+            versions: false,
+        } => cloud::ls(url, recursive, format),
+        Action::CloudLs {
+            url,
+            versions: true,
+            ..
+        } => cloud::ls_versions(url, format),
+        Action::CloudGet { url, out, version } => cloud::get(url, out, version),
         Action::CloudPut { file, url } => cloud::put(file, url),
-        Action::CloudTransfer { from, to, move_it } => cloud::transfer(from, to, move_it),
+        Action::CloudTransfer {
+            from,
+            to,
+            move_it,
+            version: None,
+        } => cloud::transfer(from, to, move_it),
+        Action::CloudTransfer {
+            from,
+            to,
+            version: Some(id),
+            ..
+        } => cloud::copy_version(from, to, id),
         Action::CloudDelete { url, recursive } => cloud::delete(url, recursive),
         Action::ListConnections => cloud::list_connections(format),
-        Action::AddConnection { spec, secret_env } => connections::add(spec, secret_env),
+        Action::AddConnection {
+            spec,
+            secret_env,
+            hmac_env,
+        } => connections::add(spec, secret_env, hmac_env),
         Action::RemoveConnection(name) => connections::remove(name),
+        Action::ListLibraries => libraries::list(format),
+        Action::DownloadOcrModels => download_ocr_models::run(),
+        Action::AddLibrary(spec) => libraries::add(spec),
+        Action::RemoveLibrary(name) => libraries::remove(name),
+        Action::TestLibrary(name) => libraries::test(name),
         Action::DbTables { conn, catalog } => db::run_tables(conn, catalog, format),
+        Action::DbOverview {
+            places,
+            yes,
+            columns,
+        } => db_overview::run(places, yes, columns, format),
+        Action::SearchSources { find, places } => search_sources::run(find, places, format),
+        Action::PiiMap { sample, places } => pii_map::run(sample, places, format),
         Action::DbWrite {
             conn,
             catalog,
@@ -578,7 +695,7 @@ fn run_action(action: Action, format: OutputFormat) -> ExitCode {
             // `{:#}`, not `{}`: anyhow's plain Display prints only the
             // outermost context, so a failed DB write said "creating the
             // target table" and nothing about why the server refused it.
-            eprintln!("error: {e:#}");
+            say_error(&e);
             ExitCode::FAILURE
         }
     }
@@ -631,52 +748,56 @@ fn stdin_to_temp() -> anyhow::Result<std::path::PathBuf> {
 }
 
 /// Read a table from `-` (stdin), a URL, or a path.
-pub(crate) fn read_table(path: &std::path::Path) -> anyhow::Result<octa::data::DataTable> {
+pub(crate) fn read_table(path: &std::path::Path) -> anyhow::Result<dbmaster::data::DataTable> {
     if path.as_os_str() == "-" {
         let tmp = stdin_to_temp()?;
         // A pipe has no name, so the format has to come from the bytes.
-        let name = octa::formats::sniff::sniff_format(&tmp).ok_or_else(|| {
+        let name = dbmaster::formats::sniff::sniff_format(&tmp).ok_or_else(|| {
             anyhow::anyhow!(
                 "cannot tell what format the piped data is; sniffing recognises \
                  Parquet, Arrow, Avro, JSON, JSON Lines, CSV and TSV"
             )
         })?;
-        let registry = octa::formats::FormatRegistry::new();
+        let registry = dbmaster::formats::FormatRegistry::new();
         let reader = registry
             .reader_by_name(name)
             .ok_or_else(|| anyhow::anyhow!("no reader named {name}"))?;
         let table = reader.read_file(&tmp)?;
-        octa::formats::partial_reads::note(path, &table);
+        dbmaster::formats::partial_reads::note(path, &table);
         return Ok(table);
     }
     let as_str = path.to_string_lossy();
     // The plainest URL of all: no credentials, no provider, just a download.
     // Checked before the cloud branch because the schemes are disjoint and
     // this one needs no settings load.
-    if octa::cloud::is_http_url(&as_str) {
+    if dbmaster::cloud::is_http_url(&as_str) {
         let fetched =
-            octa::cloud::fetch_http_to_temp(&as_str, octa::cloud::UrlTrust::UserSupplied)?;
+            dbmaster::cloud::fetch_http_to_temp(&as_str, dbmaster::cloud::UrlTrust::UserSupplied)?;
         if let Some(final_url) = &fetched.redirected_to {
             // Stderr, so a piped result stays parseable. There is nobody to
             // ask on a command line; the GUI raises a confirmation instead.
             eprintln!("note: {as_str} redirected to {final_url}");
         }
-        return octa::formats::read_table_auto(
+        return dbmaster::formats::read_table_auto(
             &fetched.path,
             None,
-            octa::formats::compression::max_decompressed(),
+            dbmaster::formats::compression::max_decompressed(),
         );
     }
-    if octa::cloud::parse_cloud_url(&as_str).is_some() {
-        let settings = octa::ui::settings::AppSettings::load();
-        let tmp = octa::cloud::fetch_url_to_temp(&as_str, &settings)?;
-        return octa::formats::read_table_auto(
+    if dbmaster::cloud::parse_cloud_url(&as_str).is_some() {
+        let settings = dbmaster::ui::settings::AppSettings::load();
+        let tmp = dbmaster::cloud::fetch_url_to_temp(&as_str, &settings)?;
+        return dbmaster::formats::read_table_auto(
             &tmp,
             None,
-            octa::formats::compression::max_decompressed(),
+            dbmaster::formats::compression::max_decompressed(),
         );
     }
-    octa::formats::read_table_auto(path, None, octa::formats::compression::max_decompressed())
+    dbmaster::formats::read_table_auto(
+        path,
+        None,
+        dbmaster::formats::compression::max_decompressed(),
+    )
 }
 
 /// Read `path`, or one `table` of a multi-table file, with this run's
@@ -684,6 +805,10 @@ pub(crate) fn read_table(path: &std::path::Path) -> anyhow::Result<octa::data::D
 pub(crate) fn read_one(
     path: &std::path::Path,
     table: Option<&str>,
-) -> anyhow::Result<octa::data::DataTable> {
-    octa::formats::read_table_auto(path, table, octa::formats::compression::max_decompressed())
+) -> anyhow::Result<dbmaster::data::DataTable> {
+    dbmaster::formats::read_table_auto(
+        path,
+        table,
+        dbmaster::formats::compression::max_decompressed(),
+    )
 }

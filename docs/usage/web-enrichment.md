@@ -74,7 +74,7 @@ On the command line, [`--enrich`](../cli/enrich.md) runs the same pipeline
 over a file and prints the enriched table to stdout - no app needed:
 
 ```
-octa --enrich lots.csv --enrich-on url --enrich-provenance > live.csv
+dbmaster --enrich lots.csv --enrich-on url --enrich-provenance > live.csv
 ```
 
 And while the app is open, [`--rpc`](../cli/rpc.md) can start the same run
@@ -82,7 +82,7 @@ on an open tab - the status bar shows its progress pill and the results
 arrive in the audit trail like a dialog run:
 
 ```
-octa --rpc '{"method":"enrich","params":{"column":"url","target":"live"}}'
+dbmaster --rpc '{"method":"enrich","params":{"column":"url","target":"live"}}'
 ```
 
 In the app: column header right-click, **Enrich from web...**.

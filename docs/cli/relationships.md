@@ -3,9 +3,9 @@
 Rank the likely relationships between the tables in a folder.
 
 ```bash
-octa --relationships ./exports
-octa --relationships ./exports --recursive
-octa --relationships ./exports -f json
+dbmaster --relationships ./exports
+dbmaster --relationships ./exports --recursive
+dbmaster --relationships ./exports -f json
 ```
 
 Prints one row per candidate pairing, best first:

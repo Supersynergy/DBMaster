@@ -6,9 +6,9 @@
 //! the UTC wall clock while DuckDB, and every other client, showed the local
 //! one - the same value, an offset apart, with nothing on screen saying so.
 
-use octa::data::CellValue;
-use octa::formats::FormatReader;
-use octa::formats::duckdb_reader::DuckDbReader;
+use dbmaster::data::CellValue;
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::duckdb_reader::DuckDbReader;
 
 /// Build a one-row table with a naive and a zoned timestamp for the same
 /// wall-clock reading, and hand back the file plus the session zone.
@@ -128,7 +128,7 @@ fn editing_a_timestamptz_round_trips_through_the_grid() {
 fn sql_results_read_a_timestamptz_on_the_session_clock() {
     let (_dir, path, tz) = fixture();
     let table = DuckDbReader.read_table(&path, "main.t").unwrap();
-    let out = octa::sql::run_query(
+    let out = dbmaster::sql::run_query(
         &table,
         "SELECT TIMESTAMPTZ '2024-06-01 18:15:00+02:00' AS z",
     )

@@ -109,10 +109,10 @@ fn starting_a_run_clears_what_the_last_one_showed() {
 fn a_plan_fills_the_result_grid_and_a_run_clears_it() {
     let mut pane = SqlPane::new();
     assert_eq!(pane.plan_view, PlanView::Tree);
-    let plan = octa::sql::explain::Plan {
-        steps: vec![octa::sql::explain::PlanStep {
+    let plan = dbmaster::sql::explain::Plan {
+        steps: vec![dbmaster::sql::explain::PlanStep {
             depth: 0,
-            kind: octa::sql::explain::StepKind::ReadTable,
+            kind: dbmaster::sql::explain::StepKind::ReadTable,
             server_name: "SEQ_SCAN".into(),
             table: Some("data".into()),
             estimated_rows: Some(3.0),

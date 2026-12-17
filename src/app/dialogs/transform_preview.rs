@@ -1,11 +1,11 @@
 //! Non-mutating sample of the Split operation. Apply still uses the recipe.
 use eframe::egui;
-use octa::data::{
+use dbmaster::data::{
     CellValue, DataTable,
     recipe::{RecipeStep, Split, unique_name},
     transform::split_column,
 };
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 use super::{TransformState, transform_step};
 
@@ -87,7 +87,7 @@ pub(super) fn render(ui: &mut egui::Ui, st: &TransformState, names: &[String], t
         egui::Button::new(t("dialog.pv_preview")).small(),
     );
     let button = if let Some(why) = why {
-        button.on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(&hint, &why))
+        button.on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(&hint, &why))
     } else {
         button.on_hover_text(&hint)
     };

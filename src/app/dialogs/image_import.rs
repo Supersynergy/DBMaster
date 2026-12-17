@@ -3,8 +3,8 @@ use crate::app::pushdown::{ServerTask, spawn_local_fallible};
 use crate::app::state::OctaApp;
 use crate::app::tabs::TabId;
 use eframe::egui;
-use octa::data::embedded_media::{self, Source};
-use octa::i18n::t;
+use dbmaster::data::embedded_media::{self, Source};
+use dbmaster::i18n::t;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct ImageImport {
@@ -31,7 +31,7 @@ impl OctaApp {
             .table
             .get(row, column)
             .and_then(|v| match v {
-                octa::data::CellValue::String(s) => octa::data::links::detect_url(s),
+                dbmaster::data::CellValue::String(s) => dbmaster::data::links::detect_url(s),
                 _ => None,
             })
             .unwrap_or_default()
@@ -99,12 +99,12 @@ pub(crate) fn render(app: &mut OctaApp, ctx: &egui::Context) {
                         .pick_file()
                         .map(Source::File);
                 }
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.label("URL");
                     ui.text_edit_singleline(&mut state.url);
                     if ui
                         .add_enabled(
-                            octa::data::links::detect_url(&state.url).is_some(),
+                            dbmaster::data::links::detect_url(&state.url).is_some(),
                             egui::Button::new(t("common.save")),
                         )
                         .clicked()

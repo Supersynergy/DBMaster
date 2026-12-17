@@ -1,27 +1,30 @@
 use super::*;
 
-fn ctx_with(conn: octa::db::DbConnection, read_only: bool) -> ToolContext {
+fn ctx_with(conn: dbmaster::db::DbConnection, read_only: bool) -> ToolContext {
     ToolContext::for_mcp(Some(1000), 65536, false, true, vec![conn], read_only, 0)
 }
 
-fn conn(allow_writes: bool) -> octa::db::DbConnection {
-    octa::db::DbConnection {
+fn conn(allow_writes: bool) -> dbmaster::db::DbConnection {
+    dbmaster::db::DbConnection {
         id: "db-1".into(),
         name: "wh".into(),
-        engine: octa::db::DbEngine::Postgres,
+        engine: dbmaster::db::DbEngine::Postgres,
         host: "localhost".into(),
         port: 5432,
         database: "app".into(),
         username: "u".into(),
-        auth: octa::db::DbAuth::Password,
+        auth: dbmaster::db::DbAuth::Password,
         allow_writes,
         oauth_client_id: None,
         oauth_tenant: None,
         athena_workgroup: None,
         athena_output_location: None,
         datetimeoffset_as_timestamp: false,
+        billing_project: None,
+        srv: false,
+        auth_database: None,
         ssh: None,
-        query_timeout_secs: octa::db::DEFAULT_QUERY_TIMEOUT_SECS,
+        query_timeout_secs: dbmaster::db::DEFAULT_QUERY_TIMEOUT_SECS,
         tls: Default::default(),
         tunnel_port: None,
     }

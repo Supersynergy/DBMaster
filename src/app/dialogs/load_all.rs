@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 
 use super::super::state::OctaApp;
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -39,15 +39,15 @@ pub(crate) struct LoadAllState {
 /// scrolling (theirs is 100); a full download in pages that small is
 /// thousands of round trips. Capped by the connector's own row cap, above
 /// which a page would come back short and read as the end.
-fn download_page(settings: &octa::ui::settings::AppSettings) -> usize {
+fn download_page(settings: &dbmaster::ui::settings::AppSettings) -> usize {
     settings
         .db_page_size()
         .max(10_000)
-        .min(octa::formats::initial_load_rows())
+        .min(dbmaster::formats::initial_load_rows())
 }
 
 /// First cell of a one-row result as a count.
-fn read_count(t: &octa::data::DataTable) -> Option<usize> {
+fn read_count(t: &dbmaster::data::DataTable) -> Option<usize> {
     let col = t
         .columns
         .iter()
@@ -59,9 +59,9 @@ fn read_count(t: &octa::data::DataTable) -> Option<usize> {
 /// The row count Load whole table confirms: the table's, or the filtered
 /// result's when the tab is filtered on the server (it is what will load).
 fn count_view_sql(
-    conn: &octa::db::DbConnection,
+    conn: &dbmaster::db::DbConnection,
     origin: &crate::app::state::DbOrigin,
-    view: Option<&octa::db::pushdown::view::ServerView>,
+    view: Option<&dbmaster::db::pushdown::view::ServerView>,
 ) -> String {
     match view.and_then(|v| v.where_sql(conn.engine)) {
         Some(w) => {
@@ -69,7 +69,7 @@ fn count_view_sql(
             src.filter = Some(w);
             format!("SELECT COUNT(*) AS n FROM {}", src.from_sql())
         }
-        None => octa::db::count_sql(
+        None => dbmaster::db::count_sql(
             conn.engine,
             origin.catalog.as_deref(),
             &origin.schema,
@@ -89,6 +89,21 @@ impl OctaApp {
         if !tab.source_has_more() || tab.loading_all {
             return;
         }
+        // A MongoDB tab holds its first page: a later one can bring fields
+        // it has no column for (the menu entry is greyed with the reason).
+        if let Some(conn) = tab
+            .db_origin
+            .as_ref()
+            .and_then(|o| self.find_db_conn(&o.conn_id))
+            && conn.engine.stores_documents()
+        {
+            self.status_message = Some((
+                dbmaster::i18n::t("greyed.documents_first_page")
+                    .replace("{engine}", conn.engine.label()),
+                std::time::Instant::now(),
+            ));
+            return;
+        }
         let slot: CountSlot = Arc::new(Mutex::new(None));
         match tab.db_origin.clone() {
             None => {
@@ -105,18 +120,18 @@ impl OctaApp {
                 let ctx = ctx.clone();
                 let out = slot.clone();
                 let sql = count_view_sql(&conn, &origin, tab.server_view.as_ref());
-                let task = self.long_tasks.start(octa::i18n::t("loadall.title"));
+                let task = self.long_tasks.start(dbmaster::i18n::t("loadall.title"));
                 std::thread::spawn(move || {
                     let _task = task;
-                    let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
-                    let ssh = octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+                    let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+                    let ssh = dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
                     let res = cache
                         .with_conn(&conn, secret.as_deref(), ssh.as_deref(), |c| c.query(&sql))
                         .map_err(|e| format!("{e:#}"))
                         .and_then(|t| {
                             read_count(&t)
                                 .map(Some)
-                                .ok_or_else(|| octa::i18n::t("gui.row_count_empty"))
+                                .ok_or_else(|| dbmaster::i18n::t("gui.row_count_empty"))
                         });
                     if let Ok(mut g) = out.lock() {
                         *g = Some(res);
@@ -165,7 +180,7 @@ impl OctaApp {
         // download lands the rest misplaced.
         let columns = crate::app::db_view::column_names(&self.tabs[tab_idx]);
         let tab = &mut self.tabs[tab_idx];
-        let buffer = Arc::new(Mutex::new(Vec::<Vec<octa::data::CellValue>>::new()));
+        let buffer = Arc::new(Mutex::new(Vec::<Vec<dbmaster::data::CellValue>>::new()));
         let done = Arc::new(AtomicBool::new(false));
         let exhausted = Arc::new(AtomicBool::new(false));
         tab.bg_row_buffer = Some(buffer.clone());
@@ -174,7 +189,7 @@ impl OctaApp {
         tab.bg_can_load_more = false;
         tab.loading_all = true;
 
-        let base = octa::db::select_all_sql(
+        let base = dbmaster::db::select_all_sql(
             conn.engine,
             origin.catalog.as_deref(),
             &origin.schema,
@@ -184,8 +199,8 @@ impl OctaApp {
         std::thread::spawn(move || {
             let _done = crate::app::flag_guard::FlagOnDrop::new(done, true);
             let _load = crate::app::flag_guard::FlagOnDrop::new(load_finished, true);
-            let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
-            let ssh = octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+            let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+            let ssh = dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
             // Outside the closure on purpose: `with_conn` reconnects and runs
             // the closure again once when a cached connection fails, and that
             // retry must resume after the rows already handed to the tab, not
@@ -211,7 +226,7 @@ impl OctaApp {
                             page,
                             offset,
                         ),
-                        None => octa::db::paged_sql(conn.engine, &base, page, offset),
+                        None => dbmaster::db::paged_sql(conn.engine, &base, page, offset),
                     };
                     let batch = c.query(&sql)?;
                     let n = batch.rows.len();
@@ -294,7 +309,7 @@ pub(crate) fn render_load_all_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             return;
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            let fmt = octa::ui::status_bar::format_number;
+            let fmt = dbmaster::ui::status_bar::format_number;
             match &st.counted {
                 None => {
                     ui.horizontal(|ui| {
@@ -314,11 +329,11 @@ pub(crate) fn render_load_all_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 }
                 Some(Err(e)) => {
                     let colour = ui.visuals().error_fg_color;
-                    octa::ui::message::selectable_message(ui, colour, e);
+                    dbmaster::ui::message::selectable_message(ui, colour, e);
                 }
             }
             ui.add_space(12.0);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 let ready = matches!(st.counted, Some(Ok(_))) && !busy_elsewhere;
                 let b = ui.add_enabled(ready, egui::Button::new(t("loadall.confirm")));
                 if b.clicked() {

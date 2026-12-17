@@ -12,10 +12,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use anyhow::Context;
-use octa::data::{CompareMode, DataTable, ViewMode};
-use octa::formats::{FormatReader, FormatRegistry, write_options::WriteOptions};
-use octa::i18n::t;
-use octa::ui::table_view::TableViewState;
+use dbmaster::data::zone_save::{self, ZoneSave};
+use dbmaster::data::{CompareMode, DataTable, ViewMode};
+use dbmaster::formats::{FormatReader, FormatRegistry, write_options::WriteOptions};
+use dbmaster::i18n::t;
+use dbmaster::ui::table_view::TableViewState;
 
 use super::state::TabState;
 
@@ -141,11 +142,11 @@ impl TabState {
         let yaml = self.view_mode == ViewMode::YamlTree;
         let parsed = if yaml {
             serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text)
-                .map(|v| octa::formats::yaml_reader::yaml_to_json(&v))
+                .map(|v| dbmaster::formats::yaml_reader::yaml_to_json(&v))
                 .map_err(|e| e.to_string())
         } else {
             serde_json::from_str::<serde_json::Value>(
-                &octa::formats::json_reader::protect_long_numbers(text),
+                &dbmaster::formats::json_reader::protect_long_numbers(text),
             )
             .map_err(|e| e.to_string())
         };
@@ -162,8 +163,9 @@ impl TabState {
         if slot.as_ref() == Some(&value) {
             return Ok(());
         }
-        let depth = octa::data::json_util::max_json_depth(&value);
+        let depth = dbmaster::data::json_util::max_json_depth(&value);
         *slot = Some(value);
+        self.json_tree_rows = None;
         self.json_nested_docs.clear();
         self.json_file_max_depth = depth;
         self.json_expand_depth = depth;
@@ -189,6 +191,14 @@ impl TabState {
     ) -> anyhow::Result<String> {
         let mut table = self.table.clone();
         table.apply_edits();
+        // Every format shown as text loses a time zone, so the text names it
+        // unless Settings says otherwise: shown without it, nobody would see
+        // that the save is going to ask.
+        let mut zones = opts.zones.clone();
+        if zones.save == ZoneSave::Ask {
+            zones.save = ZoneSave::Text;
+        }
+        zone_save::settle(&mut table, false, &zones);
         let dir = tempfile::tempdir()?;
         let path = dir.path().join(self.scratch_name());
         // Same choice of writer as `do_save_tab_inner`, by the file's
@@ -201,7 +211,7 @@ impl TabState {
             });
         if let Some(format_delimiter) = format_delimiter {
             let (csv, delimiter) = self.delimited_options(&opts.csv, None, format_delimiter);
-            octa::formats::csv_reader::write_delimited_with(&path, &table, &csv, delimiter)?;
+            dbmaster::formats::csv_reader::write_delimited_with(&path, &table, &csv, delimiter)?;
         } else {
             let writer = self
                 .table
@@ -217,7 +227,9 @@ impl TabState {
             };
             writer.write_file_with_options(&path, &table, &opts)?;
         }
-        Ok(std::fs::read_to_string(&path)?)
+        // In the file's character set, which the writer used: as UTF-8 only,
+        // a Windows-1252 or UTF-16 file refused the switch.
+        super::file_io::raw_text(&path, &table).context("the written text does not read back")
     }
 
     /// `text` read by the reader that produced the table.
@@ -226,7 +238,12 @@ impl TabState {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join(self.scratch_name());
         std::fs::write(&path, text)?;
-        reader.read_file(&path)
+        // A tab holding the second table of a file (an HTML page's, an
+        // e-invoice's lines) must come back as that table, not the first.
+        match &self.sheet_name {
+            Some(name) => reader.read_table(&path, name),
+            None => reader.read_file(&path),
+        }
     }
 
     fn reader<'a>(&self, registry: &'a FormatRegistry) -> Option<&'a dyn FormatReader> {
@@ -264,6 +281,9 @@ impl TabState {
         let same_shape = table.row_count() == self.table.row_count()
             && table.col_count() == self.table.col_count();
         table.source_path = self.table.source_path.take();
+        // The text was read back from a UTF-8 copy; a save still writes the
+        // file's own character set.
+        table.source_charset = self.table.source_charset;
         if same_shape {
             table.marks = std::mem::take(&mut self.table.marks);
         } else {

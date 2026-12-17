@@ -1,7 +1,7 @@
-//! Tests for `octa::data::duplicates::find_duplicate_rows`.
+//! Tests for `dbmaster::data::duplicates::find_duplicate_rows`.
 
-use octa::data::duplicates::find_duplicate_rows;
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::duplicates::find_duplicate_rows;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 fn build(columns: &[(&str, &str)], rows: Vec<Vec<CellValue>>) -> DataTable {
     DataTable {

@@ -5,7 +5,7 @@ to stdout with the answer and its certainty as two new columns. The input file
 is never modified.
 
 ```
-octa --classify QUESTION --classify-columns COLS FILE
+dbmaster --classify QUESTION --classify-columns COLS FILE
      [--classify-category NAME[=DESCRIPTION]]... [--classify-levels LEVELS]
      [--classify-name NAME] [-f tsv|json|csv]
 ```
@@ -46,14 +46,14 @@ server counted, and how many values failed.
 ## Examples
 
 ```
-octa --classify "What is this message about?" --classify-columns message \
+dbmaster --classify "What is this message about?" --classify-columns message \
      --classify-category "billing=Invoices and payments" \
      --classify-category "delivery=Shipping and returns" \
      --classify-category other tickets.csv
 
-octa --classify "Is this a complaint?" --classify-columns subject,message tickets.csv -f csv
+dbmaster --classify "Is this a complaint?" --classify-columns subject,message tickets.csv -f csv
 
-octa --classify "How satisfied is the customer?" --classify-columns feedback \
+dbmaster --classify "How satisfied is the customer?" --classify-columns feedback \
      --classify-levels "unhappy,neutral,happy" --classify-name mood survey.parquet
 ```
 

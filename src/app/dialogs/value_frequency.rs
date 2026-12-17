@@ -6,7 +6,7 @@
 //! - `ShortcutAction::ColumnValueFrequency` (default Ctrl+Shift+I), which
 //!   targets the column of the currently selected cell.
 //!
-//! Compute lives in `octa::data::value_frequency`; this file only renders.
+//! Compute lives in `dbmaster::data::value_frequency`; this file only renders.
 //! The controls (Top-N / binning / bin count) are drawn *before* the result
 //! is computed, so edits take effect in the same frame.
 
@@ -16,11 +16,11 @@ use egui_extras::{Column, TableBuilder};
 use std::sync::Arc;
 use std::time::Instant;
 
-use octa::data::value_frequency::{
+use dbmaster::data::value_frequency::{
     BinningMode, ValueFrequency, WordMode, compute_value_frequency, compute_word_frequency,
 };
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::ui::settings::{
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::ui::settings::{
     DialogSize, draw_window_controls, remember_dialog_rect, size_dialog_window,
 };
 
@@ -75,7 +75,7 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
         let col = &tab.table.columns[col_idx];
         (
             col.name.clone(),
-            octa::data::value_frequency::can_bin(&col.data_type),
+            dbmaster::data::value_frequency::can_bin(&col.data_type),
         )
     };
 
@@ -108,7 +108,7 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                 // dialogs do) is safe only for their short static titles - this
                 // one appends the column name, which has no length limit, and a
                 // long one used to run underneath the close button.
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if draw_window_controls(ui, &mut size) {
                             close_requested = true;
@@ -118,7 +118,7 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                                 egui::Label::new(
                                     RichText::new(format!(
                                         "{} - {}",
-                                        octa::i18n::t("dialog.vf_title"),
+                                        dbmaster::i18n::t("dialog.vf_title"),
                                         column_name
                                     ))
                                     .strong()
@@ -141,15 +141,15 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 6)))
             .show(ui, |ui| {
                 let binning_active = is_numeric && bin_state;
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     // Top-N only applies to raw value counts; when binning, the
                     // bin count is the control, so hide the presets.
                     if !binning_active {
-                        ui.label(octa::i18n::t("dialog.vf_show"));
+                        ui.label(dbmaster::i18n::t("dialog.vf_show"));
                         for preset in TOP_N_PRESETS {
                             let label = match preset {
-                                Some(n) => format!("{} {}", octa::i18n::t("dialog.vf_top"), n),
-                                None => octa::i18n::t("dialog.sel_all"),
+                                Some(n) => format!("{} {}", dbmaster::i18n::t("dialog.vf_top"), n),
+                                None => dbmaster::i18n::t("dialog.sel_all"),
                             };
                             let selected = top_n_state == *preset;
                             if ui.selectable_label(selected, label).clicked() {
@@ -160,49 +160,49 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                     // Words are a question about text. The control stays in
                     // view on a number column, greyed with the reason.
                     ui.add_space(8.0);
-                    ui.label(octa::i18n::t("dialog.vf_count_what"))
-                        .on_hover_text(octa::i18n::t("dialog.vf_count_what_hint"));
+                    ui.label(dbmaster::i18n::t("dialog.vf_count_what"))
+                        .on_hover_text(dbmaster::i18n::t("dialog.vf_count_what_hint"));
                     ui.add_enabled_ui(!is_numeric, |ui| {
                         egui::ComboBox::from_id_salt("value_frequency_words")
-                            .selected_text(octa::i18n::t(words_state.label_key()))
+                            .selected_text(dbmaster::i18n::t(words_state.label_key()))
                             .show_ui(ui, |ui| {
                                 for m in WordMode::ALL {
                                     ui.selectable_value(
                                         &mut words_state,
                                         m,
-                                        octa::i18n::t(m.label_key()),
+                                        dbmaster::i18n::t(m.label_key()),
                                     );
                                 }
                             })
                             .response
-                            .on_hover_text(octa::i18n::t("dialog.vf_count_what_hint"))
-                            .on_disabled_hover_text(octa::i18n::t("dialog.vf_words_text_only"));
+                            .on_hover_text(dbmaster::i18n::t("dialog.vf_count_what_hint"))
+                            .on_disabled_hover_text(dbmaster::i18n::t("dialog.vf_words_text_only"));
                     });
                     if is_numeric {
                         if !binning_active {
                             ui.add_space(8.0);
                         }
-                        ui.checkbox(&mut bin_state, octa::i18n::t("dialog.vf_bin_numeric"));
+                        ui.checkbox(&mut bin_state, dbmaster::i18n::t("dialog.vf_bin_numeric"));
                         if bin_state {
                             ui.add_space(4.0);
-                            ui.label(octa::i18n::t("dialog.vf_bins"));
-                            let mut hint = octa::i18n::t("dialog.vf_bins_hint");
+                            ui.label(dbmaster::i18n::t("dialog.vf_bins"));
+                            let mut hint = dbmaster::i18n::t("dialog.vf_bins_hint");
                             if on_server {
                                 hint =
-                                    format!("{hint}\n{}", octa::i18n::t("pushdown.vf_bins_hint"));
+                                    format!("{hint}\n{}", dbmaster::i18n::t("pushdown.vf_bins_hint"));
                             }
                             let resp = ui
                                 .add(
                                     egui::TextEdit::singleline(&mut bins_buf)
                                         .desired_width(48.0)
-                                        .hint_text(octa::i18n::t("dialog.vf_auto")),
+                                        .hint_text(dbmaster::i18n::t("dialog.vf_auto")),
                                 )
                                 .on_hover_text(hint);
                             if !on_server || resp.lost_focus() {
                                 committed_bins = parse_bins(&bins_buf);
                             }
                             ui.label(
-                                egui::RichText::new(octa::i18n::t("dialog.vf_ranges_note"))
+                                egui::RichText::new(dbmaster::i18n::t("dialog.vf_ranges_note"))
                                     .small()
                                     .color(ui.visuals().weak_text_color()),
                             );
@@ -268,32 +268,32 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                     ServerVf::Pending => {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(octa::i18n::t("pushdown.vf_counting"));
+                            ui.label(dbmaster::i18n::t("pushdown.vf_counting"));
                         });
                     }
                     ServerVf::Cancelled => {
-                        ui.label(octa::i18n::t("pushdown.vf_cancelled"));
+                        ui.label(dbmaster::i18n::t("pushdown.vf_cancelled"));
                     }
                     ServerVf::Failed(msg) => {
-                        ui.label(octa::i18n::t("pushdown.error_title"));
+                        ui.label(dbmaster::i18n::t("pushdown.error_title"));
                         let colour = ui.visuals().error_fg_color;
-                        octa::ui::message::selectable_message(ui, colour, msg);
+                        dbmaster::ui::message::selectable_message(ui, colour, msg);
                     }
                     _ => {}
                 }
                 ui.add_space(12.0);
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     if !matches!(waiting, ServerVf::Pending)
                         && ui
-                            .button(octa::i18n::t("pushdown.run_local"))
-                            .on_hover_text(octa::i18n::t("pushdown.vf_run_local_hint"))
+                            .button(dbmaster::i18n::t("pushdown.run_local"))
+                            .on_hover_text(dbmaster::i18n::t("pushdown.vf_run_local_hint"))
                             .clicked()
                     {
                         run_local = true;
                     }
                     if ui
-                        .button(octa::i18n::t("common.close"))
-                        .on_hover_text(octa::i18n::t("pushdown.vf_close_hint"))
+                        .button(dbmaster::i18n::t("common.close"))
+                        .on_hover_text(dbmaster::i18n::t("pushdown.vf_close_hint"))
                         .clicked()
                     {
                         close_requested = true;
@@ -306,11 +306,11 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
         egui::Panel::bottom("value_frequency_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_row(ui, |ui| {
-                    if ui.button(octa::i18n::t("common.close")).clicked() {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                         close_requested = true;
                     }
-                    if ui.button(octa::i18n::t("dialog.vf_copy_tsv")).clicked() {
+                    if ui.button(dbmaster::i18n::t("dialog.vf_copy_tsv")).clicked() {
                         match build_tsv(&column_name, &freq) {
                             Ok(tsv) => copy_payload = Some(tsv),
                             Err(err) => {
@@ -329,13 +329,13 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                         RichText::new(format!(
                             "{} {} | {} {} | {} {}{}",
                             freq.unique_count,
-                            octa::i18n::t("dialog.vf_distinct"),
+                            dbmaster::i18n::t("dialog.vf_distinct"),
                             freq.total_non_null,
-                            octa::i18n::t("dialog.vf_non_null"),
+                            dbmaster::i18n::t("dialog.vf_non_null"),
                             freq.nulls,
-                            octa::i18n::t("dialog.vf_null"),
+                            dbmaster::i18n::t("dialog.vf_null"),
                             if freq.binned {
-                                format!(" | {}", octa::i18n::t("dialog.vf_binned"))
+                                format!(" | {}", dbmaster::i18n::t("dialog.vf_binned"))
                             } else {
                                 String::new()
                             }
@@ -345,7 +345,7 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                     );
                     if by_words && (on_server || app.tabs[active].source_has_more()) {
                         ui.label(
-                            RichText::new(octa::i18n::t("dialog.vf_words_loaded_rows"))
+                            RichText::new(dbmaster::i18n::t("dialog.vf_words_loaded_rows"))
                                 .size(10.0)
                                 .color(ui.visuals().weak_text_color()),
                         );
@@ -353,9 +353,9 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                     if let Some(total) = server_total {
                         ui.label(
                             RichText::new(
-                                octa::i18n::t("pushdown.vf_server").replace(
+                                dbmaster::i18n::t("pushdown.vf_server").replace(
                                     "{total}",
-                                    &octa::ui::status_bar::format_number(total),
+                                    &dbmaster::ui::status_bar::format_number(total),
                                 ),
                             )
                             .size(10.0)
@@ -363,7 +363,7 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                         );
                         if unsaved_edits {
                             ui.label(
-                                RichText::new(octa::i18n::t("pushdown.note_unsaved"))
+                                RichText::new(dbmaster::i18n::t("pushdown.note_unsaved"))
                                     .size(10.0)
                                     .color(ui.visuals().weak_text_color()),
                             );
@@ -378,7 +378,7 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                 if freq.rows.is_empty() {
                     ui.add_space(12.0);
                     ui.label(
-                        RichText::new(octa::i18n::t("dialog.vf_no_values"))
+                        RichText::new(dbmaster::i18n::t("dialog.vf_no_values"))
                             .color(ui.visuals().weak_text_color()),
                     );
                     return;
@@ -394,7 +394,7 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
 
     if let Some(payload) = copy_payload.or(grid_actions.copy_value) {
         ctx.copy_text(payload);
-        app.status_message = Some((octa::i18n::t("dialog.vf_copied"), std::time::Instant::now()));
+        app.status_message = Some((dbmaster::i18n::t("dialog.vf_copied"), std::time::Instant::now()));
     }
 
     if let Some(value) = grid_actions.filter_to_this {
@@ -413,7 +413,7 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
                 Ok(tab) => Some(tab),
                 Err(err) => {
                     app.status_message = Some((
-                        format!("{}: {err:#}", octa::i18n::t("dialog.vf_title")),
+                        format!("{}: {err:#}", dbmaster::i18n::t("dialog.vf_title")),
                         Instant::now(),
                     ));
                     None
@@ -450,16 +450,16 @@ pub(crate) fn render_value_frequency_dialog(app: &mut OctaApp, ctx: &egui::Conte
 }
 
 fn result_scope_label(rows: usize) -> String {
-    octa::i18n::t("dialog.vf_result_tab_hint")
-        .replace("{n}", &octa::ui::status_bar::format_number(rows))
+    dbmaster::i18n::t("dialog.vf_result_tab_hint")
+        .replace("{n}", &dbmaster::ui::status_bar::format_number(rows))
 }
 
 fn frequency_result_button(ui: &mut egui::Ui, rows: usize) -> egui::Response {
-    let count = octa::ui::status_bar::format_number(rows);
-    let label = format!("{} ({count})", octa::i18n::t("dialog.vf_result_tab"));
+    let count = dbmaster::ui::status_bar::format_number(rows);
+    let label = format!("{} ({count})", dbmaster::i18n::t("dialog.vf_result_tab"));
     ui.add_enabled(rows > 0, egui::Button::new(label))
         .on_hover_text(result_scope_label(rows))
-        .on_disabled_hover_text(octa::i18n::t("dialog.vf_no_values"))
+        .on_disabled_hover_text(dbmaster::i18n::t("dialog.vf_no_values"))
 }
 
 struct FrequencySnapshot {
@@ -526,21 +526,21 @@ fn frequency_result_tab(
     tab.filter_dirty = true;
     tab.custom_tab_label = Some(format!(
         "{} - {} - {}",
-        octa::i18n::t("dialog.vf_title"),
+        dbmaster::i18n::t("dialog.vf_title"),
         source.result_source_label(),
         report.column_name
     ));
     let mut hint = vec![result_scope_label(report.rows.len())];
     if let Some(total) = snapshot.server_total {
         hint.push(
-            octa::i18n::t("pushdown.vf_server")
-                .replace("{total}", &octa::ui::status_bar::format_number(total)),
+            dbmaster::i18n::t("pushdown.vf_server")
+                .replace("{total}", &dbmaster::ui::status_bar::format_number(total)),
         );
         if source.table.is_modified() {
-            tab.parse_error_banner = Some(octa::i18n::t("pushdown.note_unsaved"));
+            tab.parse_error_banner = Some(dbmaster::i18n::t("pushdown.note_unsaved"));
         }
     } else if source.source_has_more() {
-        tab.parse_error_banner = Some(octa::i18n::t("cohort.loaded_note"));
+        tab.parse_error_banner = Some(dbmaster::i18n::t("cohort.loaded_note"));
     }
     if let Some(note) = &tab.parse_error_banner {
         hint.push(note.clone());
@@ -548,13 +548,13 @@ fn frequency_result_tab(
     tab.tab_hint = Some(hint.join(" "));
     tab.table_state.header_tooltips = vec![
         report.column_name.clone(),
-        octa::i18n::t("dialog.vf_col_count"),
+        dbmaster::i18n::t("dialog.vf_col_count"),
         "%".into(),
     ];
     if tab.table.col_count() > 3 {
         tab.table_state
             .header_tooltips
-            .push(octa::i18n::t("chart.pareto_share"));
+            .push(dbmaster::i18n::t("chart.pareto_share"));
     }
     Ok(tab)
 }
@@ -607,8 +607,8 @@ fn draw_frequency_grid(
                 .header(row_height, |mut header| {
                     for title in [
                         "#".to_string(),
-                        octa::i18n::t("dialog.vf_col_value"),
-                        octa::i18n::t("dialog.vf_col_count"),
+                        dbmaster::i18n::t("dialog.vf_col_value"),
+                        dbmaster::i18n::t("dialog.vf_col_count"),
                         "%".to_string(),
                     ] {
                         header.col(|ui| {
@@ -632,16 +632,16 @@ fn draw_frequency_grid(
                                 });
                             if !freq.binned {
                                 value.context_menu(|ui| {
-                                    if ui.button(octa::i18n::t("dialog.vf_copy_value")).clicked() {
+                                    if ui.button(dbmaster::i18n::t("dialog.vf_copy_value")).clicked() {
                                         actions.copy_value = Some(row.label.clone());
                                         ui.close();
                                     }
                                     // Words aren't cell values and cannot be used as a value filter.
                                     let why = by_words
-                                        .then(|| octa::i18n::t("dialog.vf_filter_not_words"));
-                                    if octa::ui::menu_entry::menu_entry(
+                                        .then(|| dbmaster::i18n::t("dialog.vf_filter_not_words"));
+                                    if dbmaster::ui::menu_entry::menu_entry(
                                         ui,
-                                        &octa::i18n::t("dialog.vf_filter_to_value"),
+                                        &dbmaster::i18n::t("dialog.vf_filter_to_value"),
                                         "",
                                         why.as_deref(),
                                     ) {

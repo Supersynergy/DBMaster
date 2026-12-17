@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::compare::{CompareOptions, compare_join, compare_ordered};
+use dbmaster::data::compare::{CompareOptions, compare_join, compare_ordered};
 
 fn table(columns: &[&str], rows: &[&[&str]]) -> DataTable {
     DataTable {

@@ -22,7 +22,7 @@
 //! - a scale-factor mismatch -> the startup line's two `ppp` values disagree.
 //!
 //! Everything is logged through `tracing`, so it lands in the rotating log at
-//! `<config_dir>/logs/octa.log` that [`super::report`] already exports.
+//! `<config_dir>/logs/dbmaster.log` that [`super::report`] already exports.
 //!
 //! The pointer log follows debug mode (the Settings checkbox or
 //! `OCTA_DEBUG=1`). The visual overlays need `OCTA_DEBUG=1` specifically, since

@@ -1,6 +1,6 @@
-use octa::data::CellValue;
-use octa::formats::FormatReader;
-use octa::formats::jupyter_reader::JupyterReader;
+use dbmaster::data::CellValue;
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::jupyter_reader::JupyterReader;
 use std::io::Write;
 
 fn write_temp_notebook(content: &str) -> tempfile::NamedTempFile {

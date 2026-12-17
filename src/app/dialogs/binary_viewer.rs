@@ -1,19 +1,19 @@
 //! The binary cell viewer: what the bytes are, what is inside them, and two
 //! ways out (Save to file, Open in default app). Detection and readers are in
-//! `octa::data::binary_kind`; this file only draws.
+//! `dbmaster::data::binary_kind`; this file only draws.
 
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::CellValue;
-use octa::data::binary_kind::{self, BinaryKind};
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::CellValue;
+use dbmaster::data::binary_kind::{self, BinaryKind};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
-use octa::ui::status_bar::human_size;
+use dbmaster::ui::status_bar::human_size;
 
 use crate::app::state::{BinaryViewerState, GunzipView, OctaApp};
 
@@ -72,7 +72,7 @@ impl OctaApp {
             column,
             row,
             zip: (kind == BinaryKind::Zip).then(|| {
-                octa::formats::archive_reader::list_zip_entries_from(std::io::Cursor::new(
+                dbmaster::formats::archive_reader::list_zip_entries_from(std::io::Cursor::new(
                     bytes.as_slice(),
                 ))
                 .map_err(|e| format!("{e:#}"))
@@ -80,7 +80,7 @@ impl OctaApp {
             gunzip,
             gunzip_done: None,
             json: (kind == BinaryKind::Json)
-                .then(|| octa::data::json_util::pretty_print(&String::from_utf8_lossy(&bytes))),
+                .then(|| dbmaster::data::json_util::pretty_print(&String::from_utf8_lossy(&bytes))),
             bytes,
             kind,
             texture: None,
@@ -119,14 +119,14 @@ pub(crate) fn picture_texture(
     name: &str,
     rgba: image::RgbaImage,
 ) -> egui::TextureHandle {
-    octa::ui::images::picture_texture(ctx, name, rgba)
+    dbmaster::ui::images::picture_texture(ctx, name, rgba)
 }
 
 /// A file name for the cell: column, row and the kind's extension.
 fn file_name(st: &BinaryViewerState) -> String {
     format!(
         "{}_row{}.{}",
-        octa::sql::sanitize_sql_name(&st.column),
+        dbmaster::sql::sanitize_sql_name(&st.column),
         st.row + 1,
         st.kind.extension()
     )
@@ -194,7 +194,7 @@ pub(crate) fn render_binary_viewer(app: &mut OctaApp, ctx: &egui::Context) {
                 if let Some((ok, msg)) = &st.message {
                     draw_result_message(ui, *ok, msg);
                 }
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     save = ui
                         .button(t("binview.save"))
                         .on_hover_text(t("binview.save_hint"))
@@ -254,7 +254,7 @@ pub(crate) fn render_binary_viewer(app: &mut OctaApp, ctx: &egui::Context) {
 }
 
 /// Write a copy into Octa's temp folder (deleted on exit) and hand it to the
-/// system. `open_with_system` runs `xdg-open` / `open` / `start`, which take a
+/// system. `open_with_system` (`xdg-open`, `open`, the Windows shell) takes a
 /// path as readily as a URL.
 fn open_in_default_app(
     dir: &mut Option<tempfile::TempDir>,
@@ -271,10 +271,9 @@ fn open_in_default_app(
     let path = dir
         .as_ref()
         .map(|d| d.path().join(file_name(st)))
-        .ok_or_else(|| octa::i18n::t("gui.no_temp_folder"))?;
+        .ok_or_else(|| dbmaster::i18n::t("gui.no_temp_folder"))?;
     std::fs::write(&path, &st.bytes).map_err(|e| format!("{e:#}"))?;
-    octa::auth::oauth_browser::open_with_system(&path.to_string_lossy())
-        .map_err(|e| format!("{e:#}"))
+    dbmaster::platform::open_with_system(&path.to_string_lossy()).map_err(|e| format!("{e:#}"))
 }
 
 #[cfg(test)]
@@ -302,7 +301,7 @@ fn draw_body(ui: &mut egui::Ui, st: &mut BinaryViewerState) {
         },
         BinaryKind::Pdf => match &st.pdf_done {
             None => {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.spinner();
                     ui.label(t("binview.reading_pdf"));
                 });
@@ -344,7 +343,7 @@ fn draw_body(ui: &mut egui::Ui, st: &mut BinaryViewerState) {
         },
         BinaryKind::Gzip => match &st.gunzip_done {
             None => {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.spinner();
                     ui.label(t("binview.unpacking"));
                 });

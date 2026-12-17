@@ -3,7 +3,7 @@
 //! background. All three do blocking network / process work, so callers run
 //! them on a worker thread (see `chat_panel.rs`), never on the UI thread.
 
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -86,21 +86,21 @@ pub fn stop_local_server() {
         // alive leaks memory until OOM). `-x` with `-f` matches the whole
         // command line exactly; the optional path prefix still catches a
         // server started as e.g. /usr/local/bin/ollama serve.
-        let _ = Command::new("pkill")
+        let _ = dbmaster::platform::tool_command("pkill")
             .args(["-TERM", "-fx", "([^ ]*/)?ollama serve"])
             .status();
         std::thread::sleep(Duration::from_millis(800));
-        let _ = Command::new("pkill")
+        let _ = dbmaster::platform::tool_command("pkill")
             .args(["-KILL", "-fx", "([^ ]*/)?ollama serve"])
             .status();
-        let _ = Command::new("pkill")
+        let _ = dbmaster::platform::tool_command("pkill")
             .args(["-KILL", "-f", "^([^ ]*/)?llama-server( |$)"])
             .status();
     }
     #[cfg(windows)]
     {
         // /T kills the process tree, so the runner child goes too.
-        let _ = Command::new("taskkill")
+        let _ = dbmaster::platform::tool_command("taskkill")
             .args(["/F", "/T", "/IM", "ollama.exe"])
             .status();
     }
@@ -129,18 +129,18 @@ pub fn is_running(base: &str) -> bool {
 pub fn list_models(base: &str) -> Result<Vec<String>, String> {
     let url = format!("{}/api/tags", root(base));
     let mut resp = agent().get(&url).call().map_err(|e| {
-        octa::i18n::t("errs.ollama_unreachable")
+        dbmaster::i18n::t("errs.ollama_unreachable")
             .replace("{url}", &url)
             .replace("{error}", &e.to_string())
     })?;
     if !resp.status().is_success() {
-        return Err(octa::i18n::t("errs.ollama_http")
+        return Err(dbmaster::i18n::t("errs.ollama_http")
             .replace("{status}", &resp.status().as_u16().to_string()));
     }
     let v: Value = resp
         .body_mut()
         .read_json()
-        .map_err(|e| octa::i18n::t("errs.ollama_bad_tags").replace("{error}", &e.to_string()))?;
+        .map_err(|e| dbmaster::i18n::t("errs.ollama_bad_tags").replace("{error}", &e.to_string()))?;
     Ok(names_newest_first(&v))
 }
 
@@ -179,7 +179,7 @@ fn names_newest_first(v: &Value) -> Vec<String> {
 /// Ollama install problem (its model-runner binary is missing), not something
 /// Octa controls - that error is surfaced verbatim to the user in the panel.
 pub fn start_server() -> Result<Child, String> {
-    let mut cmd = Command::new("ollama");
+    let mut cmd = dbmaster::platform::tool_command("ollama");
     cmd.arg("serve")
         .stdin(Stdio::null())
         .stdout(Stdio::null())

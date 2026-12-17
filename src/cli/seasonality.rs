@@ -1,12 +1,12 @@
-//! `octa --seasonality FILE --seasonality-x COL --seasonality-y COL
+//! `dbmaster --seasonality FILE --seasonality-x COL --seasonality-y COL
 //! [--seasonality-season N]` - split one column over time into its trend, its
 //! repeating pattern and the rest. The same split as the chart's Seasonality
 //! to table.
 
 use std::path::PathBuf;
 
-use octa::data::forecast::series_for;
-use octa::data::seasonality::{decompose, decomposition_table};
+use dbmaster::data::forecast::series_for;
+use dbmaster::data::seasonality::{decompose, decomposition_table};
 
 use super::OutputFormat;
 use super::output::write_table;

@@ -8,7 +8,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::widgets::col_combo;
 use crate::app::state::OctaApp;
@@ -45,7 +45,7 @@ pub(crate) fn render_dist_compare_dialog(app: &mut OctaApp, ctx: &egui::Context)
         if dialog_header(
             ui,
             "dist_compare_header",
-            RichText::new(octa::i18n::t("distcmp.title")),
+            RichText::new(dbmaster::i18n::t("distcmp.title")),
             &mut size,
         ) {
             close = true;
@@ -57,17 +57,17 @@ pub(crate) fn render_dist_compare_dialog(app: &mut OctaApp, ctx: &egui::Context)
         egui::Panel::bottom("dist_compare_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if ui
-                        .add_enabled(ready, egui::Button::new(octa::i18n::t("distcmp.compare")))
-                        .on_hover_text(octa::i18n::t("distcmp.compare_hint"))
-                        .on_disabled_hover_text(octa::i18n::t("distcmp.need_columns"))
+                        .add_enabled(ready, egui::Button::new(dbmaster::i18n::t("distcmp.compare")))
+                        .on_hover_text(dbmaster::i18n::t("distcmp.compare_hint"))
+                        .on_disabled_hover_text(dbmaster::i18n::t("distcmp.need_columns"))
                         .clicked()
                     {
                         run = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -75,7 +75,7 @@ pub(crate) fn render_dist_compare_dialog(app: &mut OctaApp, ctx: &egui::Context)
             });
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("distcmp.intro"))
+                RichText::new(dbmaster::i18n::t("distcmp.intro"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -87,8 +87,8 @@ pub(crate) fn render_dist_compare_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     // Both rows say the same thing, because the two columns
                     // are interchangeable: the test does not care which is
                     // which.
-                    let hint = octa::i18n::t("distcmp.column_hint");
-                    ui.label(octa::i18n::t("distcmp.first"))
+                    let hint = dbmaster::i18n::t("distcmp.column_hint");
+                    ui.label(dbmaster::i18n::t("distcmp.first"))
                         .on_hover_text(&hint);
                     ui.scope(|ui| {
                         tab_combo(ui, "dc_tab_a", &mut st.tab_a, &tabs, &mut st.col_a);
@@ -102,7 +102,7 @@ pub(crate) fn render_dist_compare_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     .on_hover_text(&hint);
                     ui.end_row();
 
-                    ui.label(octa::i18n::t("distcmp.second"))
+                    ui.label(dbmaster::i18n::t("distcmp.second"))
                         .on_hover_text(&hint);
                     ui.scope(|ui| {
                         tab_combo(ui, "dc_tab_b", &mut st.tab_b, &tabs, &mut st.col_b);

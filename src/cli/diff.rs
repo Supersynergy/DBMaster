@@ -1,8 +1,8 @@
-//! `octa --diff FILE_A FILE_B [--diff-mode MODE] [--diff-on COLS]` - data
+//! `dbmaster --diff FILE_A FILE_B [--diff-mode MODE] [--diff-on COLS]` - data
 //! comparison of two files.
 //!
-//! Three modes (see [`octa::data::compare::CompareMode`]):
-//! * `set` (default) - whole-row membership via `octa::data::diff::diff_rows`;
+//! Three modes (see [`dbmaster::data::compare::CompareMode`]):
+//! * `set` (default) - whole-row membership via `dbmaster::data::diff::diff_rows`;
 //!   prints rows unique to each side tagged `only_in_a` / `only_in_b`.
 //! * `ordered` - positional row-by-row comparison; prints rows unique to the
 //!   longer side plus paired `changed_a` / `changed_b` rows for matched rows
@@ -17,9 +17,9 @@
 
 use std::path::PathBuf;
 
-use octa::data::compare::{self, CompareMode, CompareOptions};
-use octa::data::diff::diff_rows;
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::compare::{self, CompareMode, CompareOptions};
+use dbmaster::data::diff::diff_rows;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use crate::compare_output::CompareOutput;
 
@@ -122,17 +122,23 @@ fn build_set_table(
 /// Read the B side from a saved database connection. Same cap as any other
 /// read, so a large table is compared on its first `initial_load_rows` rows;
 /// the caller's summary line says so.
-fn read_db_side(conn_name: &str, spec: &str) -> anyhow::Result<octa::data::DataTable> {
-    let settings = octa::ui::settings::AppSettings::load();
-    let conn = settings
-        .db_connections
-        .iter()
-        .find(|c| c.name == conn_name)
-        .ok_or_else(|| anyhow::anyhow!("no saved database connection named '{conn_name}'"))?;
-    let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
-    let ssh_secret = octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
-    let (catalog, schema, table) = octa::db::fetch_table::split_qualified(spec);
-    octa::db::fetch_table::fetch_table(
+fn read_db_side(conn_name: &str, spec: &str) -> anyhow::Result<dbmaster::data::DataTable> {
+    let settings = dbmaster::ui::settings::AppSettings::load();
+    use dbmaster::ui::settings::named::{Named, describe_ambiguous, find_named};
+    let conn = match find_named(&settings.db_connections, conn_name) {
+        Named::Found(c) => c,
+        Named::Ambiguous(found) => {
+            anyhow::bail!(
+                "{}",
+                describe_ambiguous("database connection", conn_name, &found)
+            )
+        }
+        Named::Missing => anyhow::bail!("no saved database connection named '{conn_name}'"),
+    };
+    let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+    let ssh_secret = dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+    let (catalog, schema, table) = dbmaster::db::fetch_table::split_qualified(spec);
+    dbmaster::db::fetch_table::fetch_table(
         conn,
         secret.as_deref(),
         ssh_secret.as_deref(),

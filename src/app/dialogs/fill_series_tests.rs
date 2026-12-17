@@ -1,7 +1,7 @@
 use super::*;
 use egui::accesskit::{Action, ActionRequest, NodeId, Role, TreeId, TreeUpdate};
-use octa::data::ColumnInfo;
-use octa::ui::settings::{AppSettings, IconVariant};
+use dbmaster::data::ColumnInfo;
+use dbmaster::ui::settings::{AppSettings, IconVariant};
 
 fn fixture(rows: usize, cols: usize) -> OctaApp {
     let mut app = OctaApp::new(vec![], AppSettings::default(), IconVariant::Rose);

@@ -1,5 +1,5 @@
 //! MCP tool: `correlation` - pairwise correlation matrix over a table's
-//! numeric columns. Thin wrapper over `octa::data::correlation`.
+//! numeric columns. Thin wrapper over `dbmaster::data::correlation`.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -9,7 +9,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::correlation::{CorrMethod, correlation_matrix, numeric_columns};
+use dbmaster::data::correlation::{CorrMethod, correlation_matrix, numeric_columns};
 
 use crate::mcp::OctaMcpServer;
 
@@ -64,11 +64,11 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
             .collect();
         let mut c = ctx.db_tab_connect(src)?;
         let cancel = AtomicBool::new(false);
-        octa::db::pushdown::correlation::run(&mut *c, src, &columns, method, &cancel)?
+        dbmaster::db::pushdown::correlation::run(&mut *c, src, &columns, method, &cancel)?
     } else {
         let _g = p
             .unlimited
-            .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+            .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
         correlation_matrix(&ctx.resolve(&source)?, method)
     };
 

@@ -24,7 +24,7 @@ fn params<P: serde::de::DeserializeOwned>(value: Value) -> P {
 fn a_tool_that_read_part_of_a_file_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let f = long_csv(dir.path());
-    let _cap = octa::formats::ThreadRowCap::new(3);
+    let _cap = dbmaster::formats::ThreadRowCap::new(3);
     let answer =
         say_if_partial(|| outliers::run(&ctx(), &params(json!({"path": f, "columns": ["id"]}))))
             .unwrap();
@@ -51,7 +51,7 @@ fn a_note_does_not_outlive_its_call() {
     let dir = tempfile::tempdir().unwrap();
     let f = long_csv(dir.path());
     {
-        let _cap = octa::formats::ThreadRowCap::new(3);
+        let _cap = dbmaster::formats::ThreadRowCap::new(3);
         read_with_registry(&f, None).unwrap();
     }
     let answer = say_if_partial(|| Ok::<_, anyhow::Error>(json!({"a": 1}))).unwrap();
@@ -63,7 +63,7 @@ fn a_note_does_not_outlive_its_call() {
 fn a_tool_about_the_columns_says_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let f = long_csv(dir.path());
-    let _cap = octa::formats::ThreadRowCap::new(3);
+    let _cap = dbmaster::formats::ThreadRowCap::new(3);
     let answer = say_if_partial(|| schema::run(&ctx(), &params(json!({"path": f})))).unwrap();
     assert!(answer.get("initial_load_note").is_none(), "{answer}");
 }

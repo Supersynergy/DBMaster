@@ -7,7 +7,7 @@ use eframe::egui;
 use egui::RichText;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -44,7 +44,7 @@ pub(crate) fn render_raw_perf_prompt_dialog(app: &mut OctaApp, ctx: &egui::Conte
         if dialog_header(
             ui,
             "raw_perf_prompt_header",
-            egui::RichText::new(octa::i18n::t("dialog.rawperf_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.rawperf_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -55,19 +55,19 @@ pub(crate) fn render_raw_perf_prompt_dialog(app: &mut OctaApp, ctx: &egui::Conte
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(RichText::new(format!("\"{}\" ({:.1} MB)", file_name, mb)).strong());
             ui.add_space(4.0);
-            ui.label(octa::i18n::t("dialog.rawperf_body"));
+            ui.label(dbmaster::i18n::t("dialog.rawperf_body"));
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                if ui.button(octa::i18n::t("dialog.rawperf_disable")).clicked() {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                if ui.button(dbmaster::i18n::t("dialog.rawperf_disable")).clicked() {
                     disable = true;
                 }
-                if ui.button(octa::i18n::t("dialog.rawperf_keep")).clicked() {
+                if ui.button(dbmaster::i18n::t("dialog.rawperf_keep")).clicked() {
                     keep = true;
                 }
             });
             ui.add_space(4.0);
             ui.label(
-                RichText::new(octa::i18n::t("dialog.rawperf_hint"))
+                RichText::new(dbmaster::i18n::t("dialog.rawperf_hint"))
                     .weak()
                     .size(11.0),
             );

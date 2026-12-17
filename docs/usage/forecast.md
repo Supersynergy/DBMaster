@@ -117,8 +117,8 @@ as X and `sales` as Y, and set **Forecast** to 12.
 
 ## Command line and MCP
 
-`octa --forecast` (see [`--forecast`](../cli/forecast.md)) and the
+`dbmaster --forecast` (see [`--forecast`](../cli/forecast.md)) and the
 [`forecast`](../mcp/tools/forecast.md) MCP tool use the same model;
-`octa --seasonality` (see [`--seasonality`](../cli/seasonality.md)) and the
+`dbmaster --seasonality` (see [`--seasonality`](../cli/seasonality.md)) and the
 [`seasonality`](../mcp/tools/seasonality.md) MCP tool make the same split as
 **Seasonality to table**.

@@ -3,7 +3,7 @@
 //!
 //! Excel write has always been single-sheet, so exporting five related tables
 //! meant five files. The writing itself is
-//! `octa::formats::excel_reader::write_workbook`; this dialog only decides
+//! `dbmaster::formats::excel_reader::write_workbook`; this dialog only decides
 //! which tabs go in and under what sheet names.
 //!
 //! Sheet names are seeded from the tab labels and stay editable: a tab label
@@ -14,12 +14,13 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
 use super::super::state::{OctaApp, TabState, WorkbookState};
+use super::zone_save::{zone_block, zone_warning, zoned_names};
 
 impl OctaApp {
     /// Open the dialog, seeded with every tab that has columns. Chart tabs and
@@ -34,6 +35,7 @@ impl OctaApp {
             names.push(sheet_name(tab));
         }
         self.workbook_dialog = Some(WorkbookState {
+            zones: self.settings.write_options.zones.clone(),
             selected,
             names,
             error: None,
@@ -95,25 +97,34 @@ pub(crate) fn render_workbook_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             return;
         }
 
-        let count = app
-            .workbook_dialog
-            .as_ref()
-            .map(|d| d.selected.iter().filter(|&&v| v).count())
-            .unwrap_or(0);
+        let Some(state) = app.workbook_dialog.as_mut() else {
+            return;
+        };
+        let count = state.selected.iter().filter(|&&v| v).count();
+        let zoned: Vec<String> = app
+            .tabs
+            .iter()
+            .zip(state.selected.iter().zip(&state.names))
+            .filter(|(_, (ticked, _))| **ticked)
+            .flat_map(|(tab, (_, sheet))| {
+                zoned_names(&tab.table)
+                    .into_iter()
+                    .map(move |column| format!("{column} ({sheet})"))
+            })
+            .collect();
+        let zone_why = zone_block(&state.zones, &zoned);
 
         egui::Panel::bottom("workbook_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let btn = ui.add_enabled(
-                        count > 0,
+                        count > 0 && zone_why.is_none(),
                         egui::Button::new(format!("{} ({count})", t("workbook.export"))),
                     );
-                    let btn = if count > 0 {
-                        btn.on_hover_text(t("workbook.export_hint"))
-                    } else {
-                        btn.on_disabled_hover_text(t("workbook.need_one"))
-                    };
+                    let btn = btn
+                        .on_hover_text(t("workbook.export_hint"))
+                        .on_disabled_hover_text(zone_why.unwrap_or_else(|| t("workbook.need_one")));
                     if btn.clicked() {
                         export = true;
                     }
@@ -127,9 +138,6 @@ pub(crate) fn render_workbook_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.label(t("workbook.hint"));
             ui.add_space(6.0);
 
-            let Some(state) = app.workbook_dialog.as_mut() else {
-                return;
-            };
             if ui
                 .small_button(t("workbook.select_all"))
                 .on_hover_text(t("workbook.select_all_hint"))
@@ -137,6 +145,7 @@ pub(crate) fn render_workbook_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             {
                 state.selected.fill(true);
             }
+            zone_warning(ui, "workbook_zones", &mut state.zones, &zoned);
             ui.add_space(4.0);
 
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -167,7 +176,7 @@ pub(crate) fn render_workbook_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
             if let Some(err) = state.error.clone() {
                 ui.add_space(6.0);
-                octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, &err);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, &err);
             }
         });
     });
@@ -221,25 +230,26 @@ impl OctaApp {
 
         // Snapshot first: `apply_edits` must not run on the live tables, and
         // the writer needs owned tables to borrow from.
-        let tables: Vec<octa::data::DataTable> = picks
+        let tables: Vec<dbmaster::data::DataTable> = picks
             .iter()
             .map(|(idx, _)| {
                 let mut snap = self.tabs[*idx].table.clone();
                 snap.apply_edits();
+                dbmaster::data::zone_save::settle(&mut snap, false, &state.zones);
                 snap
             })
             .collect();
         let sheets: Vec<(
             String,
-            &octa::data::DataTable,
-            Option<&octa::formats::write_options::TableStyle>,
+            &dbmaster::data::DataTable,
+            Option<&dbmaster::formats::write_options::TableStyle>,
         )> = picks
             .iter()
             .zip(tables.iter())
             .map(|((_, name), table)| (name.clone(), table, None))
             .collect();
 
-        match octa::formats::excel_reader::write_workbook(&path, &sheets) {
+        match dbmaster::formats::excel_reader::write_workbook(&path, &sheets) {
             Ok(()) => {
                 self.status_message = Some((
                     t("workbook.done")

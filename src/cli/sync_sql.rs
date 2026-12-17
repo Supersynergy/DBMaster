@@ -1,4 +1,4 @@
-//! `octa --sync-sql FILE --db NAME --sync-table SCHEMA.TABLE --sync-on COLS`
+//! `dbmaster --sync-sql FILE --db NAME --sync-table SCHEMA.TABLE --sync-on COLS`
 //!
 //! Prints the SQL that would make the live table match FILE, and sends
 //! nothing to the server beyond the SELECT that reads it. The rendering is
@@ -14,8 +14,8 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-use octa::data::compare::compare_join;
-use octa::db::write_back::{plan_from_comparison, render_plan_sql};
+use dbmaster::data::compare::compare_join;
+use dbmaster::db::write_back::{plan_from_comparison, render_plan_sql};
 
 pub fn run(path: PathBuf, db: String, table_spec: String, on: String) -> Result<()> {
     let keys: Vec<String> = on
@@ -44,10 +44,10 @@ pub fn run(path: PathBuf, db: String, table_spec: String, on: String) -> Result<
     }
 
     let (conn, settings) = super::db::find_connection_pub(&db)?;
-    let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
-    let ssh_secret = octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
-    let (catalog, schema, table) = octa::db::fetch_table::split_qualified(&table_spec);
-    let live = octa::db::fetch_table::fetch_table(
+    let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+    let ssh_secret = dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+    let (catalog, schema, table) = dbmaster::db::fetch_table::split_qualified(&table_spec);
+    let live = dbmaster::db::fetch_table::fetch_table(
         &conn,
         secret.as_deref(),
         ssh_secret.as_deref(),
@@ -61,7 +61,7 @@ pub fn run(path: PathBuf, db: String, table_spec: String, on: String) -> Result<
         &live,
         &file_table,
         &keys,
-        &octa::data::compare::CompareOptions::default(),
+        &dbmaster::data::compare::CompareOptions::default(),
     )?;
     let synced = plan_from_comparison(&live, &file_table, &result, &keys)?;
     let plan = synced.plan;

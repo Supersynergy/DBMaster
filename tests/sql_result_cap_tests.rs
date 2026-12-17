@@ -1,5 +1,5 @@
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::sql::run_query;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::sql::run_query;
 
 /// SQL results honour the initial-load row cap: an unbounded SELECT must
 /// stop collecting at the cap instead of materialising every row (a huge
@@ -14,7 +14,7 @@ fn test_sql_result_stops_at_initial_load_row_cap() {
     }];
     table.rows = (0..10).map(|i| vec![CellValue::Int(i)]).collect();
 
-    let _guard = octa::formats::InitialLoadRowsGuard::new(3);
+    let _guard = dbmaster::formats::InitialLoadRowsGuard::new(3);
     let result = run_query(&table, "SELECT * FROM data").unwrap();
     assert_eq!(
         result.table.row_count(),

@@ -4,7 +4,7 @@
 use eframe::egui;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -37,7 +37,7 @@ pub(crate) fn render_close_confirm_dialog(app: &mut OctaApp, ctx: &egui::Context
         if dialog_header(
             ui,
             "close_confirm_header",
-            egui::RichText::new(octa::i18n::t("dialog.unsaved_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.unsaved_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -51,10 +51,10 @@ pub(crate) fn render_close_confirm_dialog(app: &mut OctaApp, ctx: &egui::Context
             if let Some(tab) = app.tabs.get(about) {
                 ui.strong(tab.name());
             }
-            ui.label(octa::i18n::t("dialog.unsaved_body"));
+            ui.label(dbmaster::i18n::t("dialog.unsaved_body"));
             ui.add_space(12.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                if ui.button(octa::i18n::t("common.save")).clicked() {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                if ui.button(dbmaster::i18n::t("common.save")).clicked() {
                     app.show_close_confirm = false;
                     if let Some(tab_idx) = app.pending_close_tab {
                         // A tab with no file of its own, or a cloud object
@@ -111,7 +111,7 @@ pub(crate) fn render_close_confirm_dialog(app: &mut OctaApp, ctx: &egui::Context
                         }
                     }
                 }
-                if ui.button(octa::i18n::t("dialog.dont_save")).clicked() {
+                if ui.button(dbmaster::i18n::t("dialog.dont_save")).clicked() {
                     app.show_close_confirm = false;
                     if let Some(tab_idx) = app.pending_close_tab {
                         app.close_tab(tab_idx);
@@ -120,7 +120,7 @@ pub(crate) fn render_close_confirm_dialog(app: &mut OctaApp, ctx: &egui::Context
                         app.next_exit_tab(ctx);
                     }
                 }
-                if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                     app.dismiss_close_prompt();
                 }
             });
@@ -171,7 +171,7 @@ pub(crate) fn render_open_confirm_dialog(app: &mut OctaApp, ctx: &egui::Context)
         if dialog_header(
             ui,
             "open_confirm_header",
-            egui::RichText::new(octa::i18n::t("dialog.unsaved_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.unsaved_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -180,10 +180,10 @@ pub(crate) fn render_open_confirm_dialog(app: &mut OctaApp, ctx: &egui::Context)
             return;
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t("dialog.unsaved_body"));
+            ui.label(dbmaster::i18n::t("dialog.unsaved_body"));
             ui.add_space(12.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                if ui.button(octa::i18n::t("common.save")).clicked() {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                if ui.button(dbmaster::i18n::t("common.save")).clicked() {
                     app.show_open_confirm = false;
                     if app.tabs[app.active_tab].saves_in_place() {
                         app.save_file();
@@ -192,13 +192,13 @@ pub(crate) fn render_open_confirm_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     }
                     app.do_open_file_dialog();
                 }
-                if ui.button(octa::i18n::t("dialog.dont_save")).clicked() {
+                if ui.button(dbmaster::i18n::t("dialog.dont_save")).clicked() {
                     app.show_open_confirm = false;
                     app.tabs[app.active_tab].table.clear_modified();
                     app.tabs[app.active_tab].raw_content_modified = false;
                     app.do_open_file_dialog();
                 }
-                if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                     app.show_open_confirm = false;
                     app.pending_open_file = false;
                 }

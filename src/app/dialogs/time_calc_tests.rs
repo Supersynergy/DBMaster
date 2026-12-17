@@ -1,13 +1,13 @@
 //! The working-days column, through the dialog's own state and apply step.
 
 use super::*;
-use octa::data::ColumnInfo;
+use dbmaster::data::ColumnInfo;
 
 fn app() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let date = |s: &str| CellValue::Date(s.to_string());
     let table = &mut app.tabs[0].table;
@@ -127,7 +127,7 @@ fn the_working_days_form_draws_and_names_a_bad_holiday() {
     };
     texts(&mut app);
     let shown = texts(&mut app);
-    let first_day = octa::i18n::t("chart.weekdays");
+    let first_day = dbmaster::i18n::t("chart.weekdays");
     let first_day = first_day.split(',').next().unwrap().to_string();
     assert!(shown.contains(&first_day), "{shown:?}");
     assert!(
@@ -201,6 +201,34 @@ fn a_difference_against_today_gives_an_age() {
 fn every_operation_has_a_hover_text() {
     for kind in KINDS {
         let key = kind_hint(*kind);
-        assert_ne!(octa::i18n::t(key), key, "{key} has no text");
+        assert_ne!(dbmaster::i18n::t(key), key, "{key} has no text");
     }
+}
+
+/// Adding to a clock in `+02:00` gives a clock in `+02:00`: the new column
+/// keeps the zone, or a Parquet save would store it two hours off.
+#[test]
+fn adding_to_a_zoned_column_keeps_its_zone() {
+    let mut app = app();
+    let zoned = dbmaster::data::date_infer::datetime_type(Some("+02:00"));
+    {
+        let table = &mut app.tabs[0].table;
+        table.columns[0].data_type = zoned.clone();
+        for row in &mut table.rows {
+            row[0] = CellValue::DateTime("2020-07-01 09:35:48".into());
+        }
+    }
+    app.open_time_calc_dialog();
+    {
+        let state = app.tabs[0].time_calc.as_mut().unwrap();
+        state.kind = TimeCalcKind::AddSubtract;
+        state.col_a = 0;
+        state.unit = TimeUnit::Hours;
+        state.amount_buf = "1".into();
+        state.new_name = "later".into();
+    }
+    apply_time_calc(&mut app);
+    let table = &app.tabs[0].table;
+    assert_eq!(table.columns[2].data_type, zoned);
+    assert_eq!(column(&app, 2)[0], "2020-07-01 10:35:48");
 }

@@ -1,10 +1,10 @@
-//! Tests for `octa::data::describe::describe_file`. Uses on-disk
+//! Tests for `dbmaster::data::describe::describe_file`. Uses on-disk
 //! fixtures (CSV, JSON) so we exercise the registry → reader →
 //! describe pipeline end-to-end.
 
 use std::io::Write;
 
-use octa::data::describe::{DEFAULT_SAMPLE_ROWS, MAX_SAMPLE_ROWS, describe_file};
+use dbmaster::data::describe::{DEFAULT_SAMPLE_ROWS, MAX_SAMPLE_ROWS, describe_file};
 
 fn write_temp_csv(text: &str) -> tempfile::NamedTempFile {
     let mut tf = tempfile::Builder::new()

@@ -1,4 +1,4 @@
-//! `octa --convert <IN> <OUT>` - read a file in one format, write in another.
+//! `dbmaster --convert <IN> <OUT>` - read a file in one format, write in another.
 //!
 //! Format inference: both ends are resolved via the standard
 //! `FormatRegistry::reader_for_path`. The output reader must support
@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 
 /// The passphrase in environment variable `var`. The error names the
 /// variable, never a value.
@@ -20,11 +20,28 @@ pub(crate) fn passphrase_from_env(var: &str) -> anyhow::Result<String> {
     }
 }
 
+/// Say which time zones `output` does not hold, unless the user asked for
+/// that. On stderr, so piped data stays data.
+pub(crate) fn say_zones_lost(
+    output: &std::path::Path,
+    columns: &[String],
+    opts: &dbmaster::formats::write_options::WriteOptions,
+) {
+    if columns.is_empty() || opts.zones.save != dbmaster::data::zone_save::ZoneSave::Ask {
+        return;
+    }
+    eprintln!(
+        "note: {} does not hold the time zone of {}; --time-zones text or column keeps it",
+        output.display(),
+        columns.join(", ")
+    );
+}
+
 pub fn run(
     input: PathBuf,
     output: PathBuf,
     to: Option<String>,
-    write_options: octa::formats::write_options::WriteOptions,
+    write_options: dbmaster::formats::write_options::WriteOptions,
     sort: super::SortArgs,
     password_env: Option<String>,
 ) -> anyhow::Result<()> {
@@ -41,7 +58,7 @@ pub fn run(
                 .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
             {
                 anyhow::bail!(
-                    "--password-env: name the file inside the zip (e.g. out.csv); Octa adds .zip"
+                    "--password-env: name the file inside the zip (e.g. out.csv); DBMaster adds .zip"
                 );
             }
             Some(passphrase_from_env(var)?)
@@ -54,19 +71,32 @@ pub fn run(
         step.apply(&mut table)?;
     }
 
+    // `-` is written in the format --to names.
+    let named = match &to {
+        Some(ext) if output.as_os_str() == "-" => {
+            PathBuf::from(format!("x.{}", ext.trim_start_matches('.')))
+        }
+        _ => output.clone(),
+    };
+    let keeps = FormatRegistry::new()
+        .reader_for_path(&named)
+        .is_some_and(|r| r.keeps_time_zones());
+    let zones_lost = dbmaster::data::zone_save::settle(&mut table, keeps, &write_options.zones);
+
     if let Some(pass) = &pass {
-        let zip = octa::formats::encrypt::zip_path_for(&output);
+        let zip = dbmaster::formats::encrypt::zip_path_for(&output);
         let entry = output
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "data.csv".to_string());
-        octa::formats::encrypt::write_table_encrypted(&table, &zip, &entry, pass, &write_options)?;
+        dbmaster::formats::encrypt::write_table_encrypted(&table, &zip, &entry, pass, &write_options)?;
         eprintln!(
             "wrote {} rows x {} columns to {} (password-protected zip)",
             table.row_count(),
             table.col_count(),
             zip.display()
         );
+        say_zones_lost(&zip, &zones_lost, &write_options);
         return Ok(());
     }
 
@@ -110,6 +140,7 @@ pub fn run(
             table.row_count(),
             table.col_count()
         );
+        say_zones_lost(std::path::Path::new("stdout"), &zones_lost, &write_options);
         return Ok(());
     }
 
@@ -133,5 +164,6 @@ pub fn run(
         table.col_count(),
         output.display()
     );
+    say_zones_lost(&output, &zones_lost, &write_options);
     Ok(())
 }

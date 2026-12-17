@@ -1,5 +1,5 @@
 use super::*;
-use octa::cloud::{CloudConnection, CloudKind};
+use dbmaster::cloud::{CloudConnection, CloudKind};
 
 fn conn(kind: CloudKind, prefix: Option<&str>) -> CloudConnection {
     CloudConnection {

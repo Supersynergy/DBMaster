@@ -4,7 +4,7 @@
 
 use std::io::{self, Write};
 
-use octa::data::{CellValue, DataTable};
+use dbmaster::data::{CellValue, DataTable};
 
 use super::OutputFormat;
 

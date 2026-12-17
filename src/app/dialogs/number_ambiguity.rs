@@ -6,10 +6,10 @@
 
 use eframe::egui;
 use egui::RichText;
-use octa::data::num_parse::NumberStyle;
+use dbmaster::data::num_parse::NumberStyle;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -48,7 +48,7 @@ pub(crate) fn render_number_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Cont
         if dialog_header(
             ui,
             "number_ambiguity_header",
-            egui::RichText::new(octa::i18n::t("dialog.num_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.num_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -60,15 +60,15 @@ pub(crate) fn render_number_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Cont
             ui.label(
                 RichText::new(format!(
                     "{}: '{}'",
-                    octa::i18n::t("dialog.num_column"),
+                    dbmaster::i18n::t("dialog.num_column"),
                     col_name
                 ))
                 .strong(),
             );
             ui.add_space(4.0);
-            ui.label(octa::i18n::t("dialog.num_body"));
+            ui.label(dbmaster::i18n::t("dialog.num_body"));
             ui.add_space(8.0);
-            ui.label(RichText::new(octa::i18n::t("dialog.num_samples")).strong());
+            ui.label(RichText::new(dbmaster::i18n::t("dialog.num_samples")).strong());
             for s in &samples {
                 ui.label(RichText::new(format!("  {s}")).monospace());
             }
@@ -77,27 +77,27 @@ pub(crate) fn render_number_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Cont
             ui.add_space(4.0);
 
             if ui
-                .button(octa::data::date_infer::label_in_language(
+                .button(dbmaster::data::date_infer::label_in_language(
                     NumberStyle::European.label(),
                 ))
-                .on_hover_text(octa::i18n::t("dialog.num_european_hint"))
+                .on_hover_text(dbmaster::i18n::t("dialog.num_european_hint"))
                 .clicked()
             {
                 choice = Some(Some(NumberStyle::European));
             }
             if ui
-                .button(octa::data::date_infer::label_in_language(
+                .button(dbmaster::data::date_infer::label_in_language(
                     NumberStyle::English.label(),
                 ))
-                .on_hover_text(octa::i18n::t("dialog.num_english_hint"))
+                .on_hover_text(dbmaster::i18n::t("dialog.num_english_hint"))
                 .clicked()
             {
                 choice = Some(Some(NumberStyle::English));
             }
             ui.add_space(8.0);
             if ui
-                .button(octa::i18n::t("dialog.num_leave_as_text"))
-                .on_hover_text(octa::i18n::t("dialog.num_leave_as_text_hint"))
+                .button(dbmaster::i18n::t("dialog.num_leave_as_text"))
+                .on_hover_text(dbmaster::i18n::t("dialog.num_leave_as_text_hint"))
                 .clicked()
             {
                 choice = Some(None);

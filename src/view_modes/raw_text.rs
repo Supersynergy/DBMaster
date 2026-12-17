@@ -1,6 +1,6 @@
 use crate::app::state::{NavDir, RawCsvEscape, RawCsvQuote, TabState};
 use crate::ui;
-use octa::data::search::RowMatcher;
+use dbmaster::data::search::RowMatcher;
 
 use eframe::egui;
 use egui::RichText;
@@ -93,11 +93,11 @@ pub fn render_raw_view(
         let is_tsv = tab.table.format_name.as_deref() == Some("TSV");
         let is_json = tab.table.format_name.as_deref() == Some("JSON");
         if is_csv || is_tsv {
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 if ui
                     .checkbox(
                         &mut tab.raw_view_formatted,
-                        octa::i18n::t("views.align_columns"),
+                        dbmaster::i18n::t("views.align_columns"),
                     )
                     .changed()
                 {
@@ -122,9 +122,9 @@ pub fn render_raw_view(
                 }
                 ui.add_space(16.0);
                 if is_csv {
-                    ui.label(octa::i18n::t("dialog.pnt_delimiter"));
+                    ui.label(dbmaster::i18n::t("dialog.pnt_delimiter"));
                     let sep_label = |d: u8| {
-                        octa::i18n::t(match d {
+                        dbmaster::i18n::t(match d {
                             b';' => "dialog.saveas_sep_semicolon",
                             b'|' => "dialog.saveas_sep_pipe",
                             b'\t' => "dialog.saveas_sep_tab",
@@ -151,9 +151,9 @@ pub fn render_raw_view(
                 }
 
                 ui.add_space(12.0);
-                ui.label(octa::i18n::t("view.rt_quotes"));
+                ui.label(dbmaster::i18n::t("view.rt_quotes"));
                 let quote_name = |q: RawCsvQuote| {
-                    octa::i18n::t(match q {
+                    dbmaster::i18n::t(match q {
                         RawCsvQuote::Double => "views.quote_double",
                         RawCsvQuote::Single => "views.quote_single",
                         RawCsvQuote::Both => "views.quote_either",
@@ -179,9 +179,9 @@ pub fn render_raw_view(
                         }
                     });
 
-                ui.label(octa::i18n::t("view.rt_escape"));
+                ui.label(dbmaster::i18n::t("view.rt_escape"));
                 let escape_name = |e: RawCsvEscape| {
-                    octa::i18n::t(match e {
+                    dbmaster::i18n::t(match e {
                         RawCsvEscape::Doubled => "views.escape_doubled",
                         RawCsvEscape::Backslash => "views.escape_backslash",
                         RawCsvEscape::None => "views.none",
@@ -240,12 +240,12 @@ pub fn render_raw_view(
             // indentation.
             ui.horizontal(|ui| {
                 if ui
-                    .checkbox(&mut tab.raw_view_formatted, octa::i18n::t("view.rt_pretty"))
-                    .on_hover_text(octa::i18n::t("view.rt_pretty_hint"))
+                    .checkbox(&mut tab.raw_view_formatted, dbmaster::i18n::t("view.rt_pretty"))
+                    .on_hover_text(dbmaster::i18n::t("view.rt_pretty_hint"))
                     .changed()
                 {
                     if tab.raw_view_formatted {
-                        *content = octa::data::json_util::pretty_print(content);
+                        *content = dbmaster::data::json_util::pretty_print(content);
                     } else if warn_unalign && tab.raw_content_modified {
                         // Going back to the file on disk would drop edits the
                         // user made in the formatted buffer - confirm first.
@@ -276,12 +276,12 @@ pub fn render_raw_view(
         ui.horizontal(|ui| {
             let blocked = use_col_colors;
             let hint = if blocked {
-                octa::i18n::t("view.rt_wrap_blocked_hint")
+                dbmaster::i18n::t("view.rt_wrap_blocked_hint")
             } else {
-                octa::i18n::t("view.rt_wrap_hint")
+                dbmaster::i18n::t("view.rt_wrap_hint")
             };
             ui.add_enabled_ui(!blocked, |ui| {
-                ui.checkbox(&mut tab.raw_view_wrap, octa::i18n::t("view.rt_wrap"))
+                ui.checkbox(&mut tab.raw_view_wrap, dbmaster::i18n::t("view.rt_wrap"))
                     .on_hover_text(&hint)
                     .on_disabled_hover_text(&hint);
             });
@@ -396,21 +396,21 @@ pub fn render_raw_view(
                         .extension()
                         .and_then(|e| e.to_str())
                         .map(|e| e.to_lowercase())
-                        .and_then(|ext| octa::ui::syntax::syntax_for_extension(&ext));
+                        .and_then(|ext| dbmaster::ui::syntax::syntax_for_extension(&ext));
                     by_ext.or_else(|| {
                         path.file_name()
                             .and_then(|n| n.to_str())
-                            .and_then(octa::ui::syntax::syntax_for_filename)
+                            .and_then(dbmaster::ui::syntax::syntax_for_filename)
                     })
                 })
             })
             .flatten();
-        let syntect_theme = octa::ui::syntax::theme_for_mode(theme_mode);
+        let syntect_theme = dbmaster::ui::syntax::theme_for_mode(theme_mode);
         let syntect_hl_ranges = match_ranges.clone();
         let syntect_hl_current = current_range.clone();
         let syntect_layouter =
             move |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
-                let mut job = octa::ui::syntax::highlight_layout_job(
+                let mut job = dbmaster::ui::syntax::highlight_layout_job(
                     text.as_str(),
                     syntect_syntax.expect("syntect_layouter only used when syntax is Some"),
                     syntect_theme,
@@ -638,7 +638,7 @@ pub fn render_raw_view(
         // Right-click context menu (selection-aware Copy + whole-content Copy All)
         raw_area.context_menu(|ui| {
             let selection = super::text_ops::selected_text(ui.ctx(), editor_id, &content_for_copy);
-            let copy_label = octa::i18n::t(if selection.is_some() {
+            let copy_label = dbmaster::i18n::t(if selection.is_some() {
                 "views.copy"
             } else {
                 "views.copy_no_selection"
@@ -650,7 +650,7 @@ pub fn render_raw_view(
                 }
                 ui.close();
             }
-            if ui.button(octa::i18n::t("view.copy_all")).clicked() {
+            if ui.button(dbmaster::i18n::t("view.copy_all")).clicked() {
                 ui.ctx().copy_text(content_for_copy.clone());
                 ui.close();
             }
@@ -658,7 +658,7 @@ pub fn render_raw_view(
     } else {
         ui.centered_and_justified(|ui| {
             ui.label(
-                RichText::new(octa::i18n::t("view.rt_binary_na"))
+                RichText::new(dbmaster::i18n::t("view.rt_binary_na"))
                     .size(16.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -936,7 +936,7 @@ pub(crate) fn render_parse_error_banner(
         .corner_radius(4.0)
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 ui.label(RichText::new("\u{26a0}").color(fg).size(16.0));
                 ui.add_space(4.0);
                 ui.label(RichText::new(message).color(fg));
@@ -945,7 +945,7 @@ pub(crate) fn render_parse_error_banner(
                     // dismiss icons across the app are visually consistent.
                     if ui
                         .button(RichText::new("\u{00D7}").color(fg).strong().size(16.0))
-                        .on_hover_text(octa::i18n::t("view.dismiss"))
+                        .on_hover_text(dbmaster::i18n::t("view.dismiss"))
                         .clicked()
                     {
                         dismissed = true;

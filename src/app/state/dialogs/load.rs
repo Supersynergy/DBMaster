@@ -89,6 +89,17 @@ pub(crate) struct DateParseFailure {
 pub(crate) struct DateParseWarning {
     pub(crate) tab_idx: usize,
     pub(crate) entries: Vec<DateParseFailure>,
+    /// Columns left as text because their time zones differ.
+    pub(crate) zones: Vec<ZoneColumn>,
+}
+
+/// A column Detect dates left as text because its time zones differ.
+#[derive(Debug, Clone)]
+pub(crate) struct ZoneColumn {
+    /// Where the column was when checked; its name decides if it moved.
+    pub(crate) col: usize,
+    pub(crate) column_name: String,
+    pub(crate) mix: dbmaster::data::date_infer::ZoneMix,
 }
 
 /// Pending whitespace-trim notice surfaced as a dismissible banner above the
@@ -101,14 +112,15 @@ pub(crate) struct TrimWarning {
     pub(crate) columns: Vec<String>,
     /// Pre-trim values for the affected titles/cells. Lets the banner's
     /// "Dismiss" button undo the trim and restore the original whitespace.
-    pub(crate) undo: octa::data::trim::TrimUndo,
+    pub(crate) undo: dbmaster::data::trim::TrimUndo,
 }
 
 /// Pending interactive repair prompt for a malformed delimited file. Raised
 /// from `load_file` only when `offer_repair_on_malformed` is on and
 /// `csv_reader::analyze_delimited` found problems. The dialog
 /// (`dialogs::repair_file`) offers "Repair and open" (apply `options`),
-/// "Open without repair" (lossy-decode only), or "Cancel". `preview` holds the
+/// "Open without repair" (decoded in its character set, nothing else
+/// changed), or "Cancel". `preview` holds the
 /// first rows of the repaired result, header included, for the dialog table.
 pub(crate) struct FileRepair {
     pub(crate) path: std::path::PathBuf,
@@ -119,7 +131,7 @@ pub(crate) struct FileRepair {
     /// Human-readable issues detected (ASCII only).
     pub(crate) issues: Vec<String>,
     /// Options that would repair the file.
-    pub(crate) options: octa::formats::csv_reader::ReadOptions,
+    pub(crate) options: dbmaster::formats::csv_reader::ReadOptions,
     /// First rows of the repaired result (row 0 is the header).
     pub(crate) preview: Vec<Vec<String>>,
 }
@@ -133,8 +145,8 @@ pub(crate) struct DateAmbiguity {
     pub(crate) col_idx: usize,
     pub(crate) col_name: String,
     pub(crate) samples: Vec<String>,
-    pub(crate) date_candidates: Vec<octa::data::date_infer::DateLayout>,
-    pub(crate) datetime_candidates: Vec<octa::data::date_infer::DateTimeLayout>,
+    pub(crate) date_candidates: Vec<dbmaster::data::date_infer::DateLayout>,
+    pub(crate) datetime_candidates: Vec<dbmaster::data::date_infer::DateTimeLayout>,
 }
 
 /// Quoting convention recognized by the raw CSV/TSV alignment view. Drives
@@ -176,8 +188,9 @@ pub(crate) struct SheetPickerState {
     pub(crate) selected: Vec<bool>,
     /// Keep the decoder while the picker is open. An external file change
     /// invalidates it before the selected worksheets are read.
-    pub(crate) workbook: Option<Box<octa::formats::excel_reader::OpenExcelWorkbook>>,
+    pub(crate) workbook: Option<Box<dbmaster::formats::excel_reader::OpenExcelWorkbook>>,
     pub(crate) file_stamp: Option<(std::time::SystemTime, u64)>,
+    pub(crate) lead_file_binding: Option<crate::app::state::LeadFileBinding>,
 }
 
 /// Files being read for the Union dialog on a background thread, so picking 40

@@ -1,5 +1,5 @@
 //! MCP tool: `detect_outliers` - flag numeric outlier cells per column using
-//! IQR or z-score. Thin wrapper over `octa::data::outliers`.
+//! IQR or z-score. Thin wrapper over `dbmaster::data::outliers`.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::outliers::{OutlierMethod, detect_outliers};
+use dbmaster::data::outliers::{OutlierMethod, detect_outliers};
 
 use crate::mcp::OctaMcpServer;
 

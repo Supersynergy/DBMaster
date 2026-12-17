@@ -75,7 +75,7 @@ would never catch.
 ## Command line and MCP
 
 ```bash
-octa --shapes customers.csv --shapes-column postcode
+dbmaster --shapes customers.csv --shapes-column postcode
 ```
 
 prints the same shapes, most common first, with a count and an example

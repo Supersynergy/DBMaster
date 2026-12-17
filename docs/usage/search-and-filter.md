@@ -1,8 +1,22 @@
 # Search & Filter
 
-## DBviewy instant search
+## Recent files on the start screen
 
-DBviewy pins the search field above the table, outside the horizontally
+Type a filename or folder into **Filter recent files**. Press Escape in the
+field to clear it without losing focus. Select a filename to reopen it or
+right-click to copy its path. **Show in file manager** takes you to the file
+outside DBMaster; **Browse folder** uses the DBMaster sidebar instead.
+In that sidebar, **Open folder in file manager** opens the current directory
+in Finder, your Linux file manager or Windows Explorer. For a subfolder,
+right-click it and choose the same action. Neither action imports files.
+The filter ignores accents. Direct matches come first. A word of at least
+four letters or characters (including a letter) can match with one typo
+in the filename or one of its three nearest folders. Removing missing entries cleans
+the history, not the disk.
+
+## DBMaster instant search
+
+DBMaster pins the search field above the table, outside the horizontally
 scrolling menus. It remains centred between the menus and Smartchat, with Smartchat
 separate on the right. Type to search immediately, use **Ctrl+F** to focus
 the field, and **Escape** or **x** to clear it without changing the data.
@@ -11,11 +25,158 @@ Highlight and Ask remain available in the scrolling toolbar. Ask drafts
 are only submitted with Enter and never applied as partial text filters.
 
 
-Octa's search filters the table in real time, so only rows containing
+DBMaster filters the table in real time, so only rows containing
 a match stay visible. The same field doubles as the entry point for
 **Find & Replace**.
 
 ![Search toolbar](../assets/screenshots/search-toolbar.png)
+
+## Open a verified email recipient
+
+For a complete, exact email search, use **Check email recipient** at
+the one verified result. In batch search, select the exact email input
+before using the action. DBMaster checks the original field again and
+shows the recipient and source. Only **Open mail app** hands the address
+to the system mail app. DBMaster does not send anything.
+
+Similar names, ambiguous hits, changed sources, and incomplete evidence
+do not enable an action. This applies to supported DuckDB, SQLite, Parquet,
+CSV/TSV and XLSX/XLSM originals, or unchanged local loaded sources with
+proof of the original email field. For a native Excel hit, the address must
+be verified literal text, not a saved result or a cell filled by a formula
+range. The action does not infer a recipient from a company, a person's
+name or an ID.
+
+## Keep a reviewed lead decision
+
+Compare two verified matches from a complete search of DuckDB, SQLite,
+Parquet, Excel or fully checked CSV and TSV files. The sources can use
+different formats. A loaded page, unsaved edits or incomplete evidence
+do not enable saving. Choose A, choose B or reject both, then use
+**Save decision**. This stores
+the choice on this device for the same search and records. It does not write
+to either database. Changed sources, including changes to SQLite's WAL,
+do not reuse the choice. **Manage saved lead decisions** can remove it,
+even if the source has changed.
+
+## Exact emails and identifiers
+
+Lead Search compares IDs literally, including leading and trailing spaces.
+Email comparisons keep accents and
+ignore case and surrounding spaces. A source database collation cannot
+broaden either comparison.
+
+## Search one name from a batch
+
+When a company or person batch has finished, select a name and choose
+**More name suggestions**. DBMaster runs a fresh single search for that name
+and type in the same selected sources. It can show more alternatives than the
+batch preview. Use **Lead batch search** to return to the same list and entry.
+Exacts-only batches and results from a previous input do not open a new search.
+
+In name batches, suggestions from DuckDB, SQLite and supported CSV, TSV,
+Excel and Parquet scans can show the company and city from the verified
+original row. Hover over a value to see its source field. Empty or
+unverified values and Excel formula results are not shown as context.
+
+## Find a person inside a DuckDB structure
+
+Choose **People** and enter a name. Single Lead Search can use the text
+members `raw_data.ceo_name` and `legal_info.gf` in supported DuckDB STRUCT
+columns. Add **Company** or **City** conditions to narrow the results on
+the same source row. AND/OR groups using those two fields work as well.
+Conditions on a second person field do not search these nested members.
+
+The result names the member. **Original row** first checks that member,
+then highlights its containing column in the original row. The **People**
+batch searches these fields too, without the single search's conditions.
+Two matches on the same row do not make a batch entry ambiguous. **All**,
+company batches and exact email/ID batches do not search these fields.
+
+## Show separate rows for the same spelling
+
+In single Lead Search, **Match quality** shows identical matched company or
+person spellings together. Expand a heading to see the individual rows,
+their sources and match reasons. Exact emails and IDs remain separate and
+come first. Records are not merged. To see all retained rows in a flat list,
+choose **Source** or **Company** as the sort order. The review filter also
+keeps individual rows visible. Grouping does not extend the search result limit. When repeated names fill
+the fuzzy limit of a DuckDB column, single Lead Search can select other
+spellings with verified source rows before filling the remaining places.
+The same selection applies within blocks read from supported CSV, TSV,
+Excel, Parquet or SQLite sources and loaded tables. Exact hits, searches
+with a rule tree and batch searches are unchanged.
+
+## Check which tables were searched
+
+Open **Search coverage** in Lead Search or Lead Batch Search. It shows
+one status per table and phase from the last submitted search. A checked
+table can return zero hits. A skipped table has no field or rule that
+applies to that phase. **Partially checked** means only loaded rows or
+available fields could be checked, or a supported check hit a size limit.
+
+If you cancel, the view keeps completed phases, marks the active scan as
+interrupted, and lists remaining known tables as not reached. A source
+that never opened is listed by filename, without guessed table names.
+A failed or changed source is not proof that there was no match.
+
+In single Lead Search, matches shown during a run are preliminary. More
+tables can change the ranking, including tables in the same file. A stopped
+run leaves incomplete results.
+Use **Source tab** to return to an open source. **Original row** is available
+after the current run delivers and verifies its results.
+
+## Verify an original Excel lead row
+
+On macOS and Linux, **Original row** opens a supported exact or similar
+XLSX/XLSM match in single or batch search. The matching sheet does not
+have to be open. DBMaster checks the same workbook, the sheet and the
+source cell, then reads that sheet up to the physical row.
+
+The read-only preview puts the matched field first and preserves text
+IDs with leading zeros. For a formula cell, it shows the result saved
+in the workbook. DBMaster does not recalculate formulas, run macros or
+open hyperlinks. A replaced workbook or an unsaved edit in an open
+sheet prevents reopening the old result.
+
+## Verify an original CSV or TSV lead row
+
+On macOS and Linux, use **Original row** for a supported exact or
+similar CSV or TSV hit from a complete file search. The matching record
+can be outside the loaded page. DBMaster checks the file version,
+delimiter, header and original cell, then reads the record at the byte
+position found by the CSV parser. It does not navigate by a line number
+or scan the whole file again.
+
+The preview is read-only. It preserves leading zeros, spaces and quoted
+multiline fields. The matched field appears first; other fields may be
+omitted if the preview limit is reached. A closed source, edited tab
+or replaced file cannot open the old result.
+
+## Verify an original Parquet lead row
+
+On macOS and Linux, use **Original row** for a supported exact or
+similar Parquet lead hit in single or batch search. DBMaster checks the
+file version, physical row group and typed source cell, then reads that
+group for the preview. It does not need to rescan the earlier groups or
+load the whole file into the table.
+
+The read-only preview puts the matching field first. Large unsigned IDs
+keep their exact decimal digits. The preview reports how many fields
+were not displayed because their types or size exceeded its limits.
+A replaced or closed source cannot open the old result.
+
+## Verify an original SQLite lead row
+
+On macOS and Linux, select **Original row** in single or batch Lead Search
+to inspect a verified on-disk SQLite record. It can come from another table
+or from outside the loaded rows. The preview is read-only and highlights the
+matched column. A physical row key and the matched cell are checked again;
+a row number shown in a search result is not used as a key.
+
+If the source changed, close the preview and run the search again. A closed
+source or a row without a supported, bounded key cannot be opened this way.
+The preview shortens long values and reports binary values by size.
 
 ## Quick start
 
@@ -96,7 +257,7 @@ searches, a **Recent** dropdown appears beside the search box; pick an
 entry to re-run that query. The number of queries kept is the
 [**Search history size**](../reference/settings.md#search-text-views)
 setting (default 5; `0` disables the history). The list lives in
-`search_history.json` in the
+`state/search_history.json` in the
 [config directory](../reference/settings.md).
 
 ## Filter or highlight
@@ -343,6 +504,19 @@ colour marks, or a highlight-only search.
   entirely.
 - **Cancel** discards the in-progress draft.
 
+### Count colours in the current view
+
+In **Column Filter**, choose a column and open **Colour overview**.
+It counts the visible rows by the colour in that column, with a separate
+**Uncoloured** count. It uses the grid's actual manual and conditional
+colours, not search highlights or validation warnings.
+
+Select a colour to keep rows of that colour. **Clear** here removes only
+this column's colour filter; searches and value filters stay active.
+The overview updates to reflect the remaining rows. **Back to filters**
+returns to your value or shape draft. A preview or database page must be
+fully loaded to use the overview.
+
 ### How filters interact
 
 - Filtered columns get a small accent-colored dot next to the column
@@ -378,78 +552,85 @@ from accidental data loss while you have filters on.
 
 ## Multi-search
 
-The toolbar **Search** field is per-tab. Sometimes you want the
-opposite, to find the same string everywhere at once. **Search →
-Multi-search** (default <kbd>F6</kbd>, remappable) opens a docked
-panel at the bottom of the window with its own query box, mode
-picker, and a scope selector:
+The toolbar **Search** field searches one tab. **Search -> Multi-search**
+(default <kbd>F6</kbd>, remappable) opens a docked panel at the bottom of the
+window that searches many at once. It has its own query box, mode picker and
+scope:
 
-| Scope             | What gets searched                                                                     |
-|-------------------|----------------------------------------------------------------------------------------|
-| **All Open Tabs** | Every loaded tab, searched synchronously with no background thread. Cheap and instant. |
-| **Directory**     | Every readable file in a picked directory (top level only, not recursive).             |
+| Scope                | What gets searched                                                                      |
+|----------------------|-----------------------------------------------------------------------------------------|
+| **All open tabs**    | Every loaded tab, at once, with nothing to confirm.                                     |
+| **Chosen places...** | Databases, cloud folders and folders on this computer that you tick, after you confirm. |
 
 ![Multi-search panel](../assets/screenshots/multi-search-panel.png){ .screenshot-placeholder }
 
-### Running a search
+### Searching open tabs
 
-1. Open the panel (**Search → Multi-search** or <kbd>F6</kbd>).
-2. Pick a scope. Directory scope also asks for a folder via the
-   **Pick directory…** button. The path you pick is remembered for
-   subsequent searches in the same session.
-3. Type a query. Plain / Wildcard / Regex modes are the same as the
-   main search bar.
-4. Press <kbd>Enter</kbd> or click **Search**.
-
-The result list shows one entry per matching cell, formatted as:
+Type a query, pick Plain, Wildcard or Regex (the same modes as the main search
+bar) and press <kbd>Enter</kbd> or **Search**. Every cell that matches is
+listed as
 
 ```
 <source> | row N | <column name> - <snippet>
 ```
 
-`<source>` is the tab title for open-tab hits, the file name for
-directory hits. Clicking any result jumps straight to that cell. If
-a directory result points at a file that isn't open yet, Octa opens
-it as a fresh tab first.
+Clicking a hit switches to that tab and puts the cursor on the cell. For lazy
+formats (Parquet, CSV) only the rows loaded so far are searched.
 
-### Limits and skips
+### Searching chosen places
 
-- **Per-file size cap.** Files larger than
-  [`grep_max_file_size_mb`](../reference/settings.md#performance)
-  (default 50 MB) are skipped during the directory scan and
-  appear in the **N file(s) skipped** chip with the actual size.
-  Tick **Unlimited** next to the setting to scan every file
-  whatever its size.
-- **Unparseable files.** When a reader fails on a specific file
-  (binary blob, malformed text, encoding mismatch, …) Octa moves on
-  to the next file and adds the failing one to the same skipped
-  chip with the reader's error message. Other files still produce
-  results.
-- **Result cap.** A single scan returns at most **10,000** hits; the
-  panel surfaces a `(capped at …)` chip when that happens. Per file
-  is capped at **1,000** so one runaway file can't crowd out
-  everything else.
-- **Non-recursive.** Directory scope walks one level. Hidden files
-  (leading `.`) and subdirectories are skipped. Open the
-  subdirectory in the sidebar (or pick it here) to scope into it.
-- **In-memory rows only.** For lazy formats (Parquet, CSV/TSV) the
-  scan covers whatever's currently loaded; rows still streaming in
-  the background aren't searched until they land. For directory
-  scope, each file is loaded via the same readers Octa would use
-  to open it normally, so binary formats (SQLite, DuckDB, Parquet,
-  …) work, they just take longer.
+Pick **Chosen places...** as the scope and a window opens where you tick what
+to search:
 
-### Reviewing skipped files
+- **Databases**: your saved connections, whole or schema by schema, as in the
+  [Database overview](database-overview.md#where-to-look).
+- **Cloud folders**: each saved cloud connection and the folders at its top
+  level. Tick **Include subfolders** to search everything below the ticked
+  folders too.
+- **Folders on this computer**: **Add folder...** picks one; each has its own
+  **Include subfolders** box. Hidden files and folders are passed over.
 
-The **N file(s) skipped - click to expand** chip appears above the
-result list whenever any file in the directory scope was skipped.
-Expanding it lists every skipped file with its reason, either
-*"X MB exceeds Y MB cap"* or the parser's error message, and the
-full absolute path on hover. The list resets on the next search.
+**Next** lists what the search will touch: tables per connection, files and
+bytes to download per folder, databases that cannot search on their server,
+and how each billed service there charges. Nothing runs until you press
+**Start**, every time. Hits arrive in the panel while the search runs;
+**Cancel** stops it, and the hits found so far stay. Pressing **Search** again
+opens the window with the same places ticked.
 
-The **Cancel** button stops a running directory scan at the next
-file boundary. The panel keeps whatever hits were collected before
-the cancel.
+How each place is searched:
+
+- **Databases that search on their server** (PostgreSQL, MySQL, DuckDB, SQL
+  Server, Snowflake and the other SQL engines) run the same search a database
+  tab runs and send back the first 1,000 matching rows of each table. A hit's
+  row number counts within those matching rows.
+- **SQLite, MongoDB, Cassandra, Elasticsearch, OpenSearch, DynamoDB, Cosmos DB
+  and Firestore** cannot, so Octa reads each table up to the row limit in
+  Settings (all of it with **Unlimited**) and searches the rows itself.
+  DynamoDB, Cosmos DB and Firestore charge for every read.
+- **Files** Octa can open are read the same way, every table of a file that
+  holds several. Cloud files are downloaded first, several at once. Files
+  larger than the multi-search file size limit are skipped before they are
+  downloaded.
+
+A regular expression cannot run on a database server, so in **Regex** mode
+the databases are greyed with that reason.
+
+Clicking a hit opens where it came from: a database hit opens the table as a
+database tab with the search applied there; a file or cloud hit opens the file
+and puts the cursor on the cell, also when the file loads in the background.
+
+### Limits and notes
+
+- At most **1,000** hits per table or file and **10,000** in all; the panel
+  says when the cap was reached, and the places not reached are listed.
+- Everything not searched in full is listed under the hit count, folded into
+  one line that opens to the reasons: a table read only in part ("Only the
+  first 2,000,000 of 5,400,000 rows of ... were searched"), a file too large,
+  a place that could not be read, with the full error.
+
+The command line has the same search as
+[`--search`](../cli/search.md), and agents have
+[`search_sources`](../mcp/tools/search_sources.md).
 
 ## Clearing the search
 
@@ -468,13 +649,18 @@ The search bar has an **Ask** toggle. With it on, what you type is not
 matched against the table; it is sent to a configured
 [assistant](chatbot.md), which turns it into filters.
 
-Turning **Ask** on retargets the search box: it empties, takes focus, and
-its placeholder changes to *Ask a question, then press Enter*. The
-profile that will answer appears beside the toggle.
+Turning **Ask** on retargets the search box: the search and its filter go, the
+box takes focus, and its placeholder changes to *Ask a question, then press
+Enter*. The profile that will answer appears beside the toggle.
 
 ```text
-[ Ask a question, then press Enter ] [Aa] [W] [All columns v] [Ask*] [My model v]
+[ Ask a question, then press Enter ] [x] [Aa] [W] [All columns v] [Ask*] [My model v] [Questions]
 ```
+
+The question has a place of its own. It stays after the answer, when you pick
+another assistant, and when you switch **Ask** off and on again. The **x** beside
+it clears it, and **Questions** lists what you asked before (see
+[Ask in the SQL panel](sql.md#ask) for both).
 
 While Ask is on, typing does **not** filter as you go, so a half-written
 question never empties the table. Nothing happens until you press Enter.
@@ -499,10 +685,16 @@ Two things are deliberate here:
   rather than mysterious.
 
 It is a single request with no tools and no follow-up conversation, so
-typing in the search box can never turn into an autonomous session. If
-the reply cannot be understood, or names a column that does not exist,
-**nothing is applied** and the status bar says why; a half-understood
+typing in the search box can never turn into an autonomous session. A line
+above the table shows who is asked and for how long, with **Cancel**. If
+the reply cannot be understood, or names a column that does not exist, the
+assistant is told once and may correct itself. If that fails too, **nothing is
+applied** and the line says why, until you ask again; a half-understood
 sentence must not half-filter the table.
+
+The assistant gets the column names, their types, the row count and today's
+date. No values, unless **Ask sends example values** is on in
+**Settings > Chat / Assistant > Global options** (off by default).
 
 Only filters and an optional sort come back. The assistant cannot add
 columns or change data from here; that is what the

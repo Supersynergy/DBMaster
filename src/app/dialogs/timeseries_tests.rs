@@ -1,7 +1,7 @@
 //! The dialog drawn headless: its pickers explain themselves on hover.
 
 use super::*;
-use octa::data::{CellValue, ColumnInfo};
+use dbmaster::data::{CellValue, ColumnInfo};
 
 /// Paint frames with the pointer resting at `at` (if any), advancing time so
 /// a tooltip can appear; returns every painted text.
@@ -50,8 +50,8 @@ fn hover_texts(
 fn the_time_column_picker_has_a_tooltip() {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let table = &mut app.tabs[0].table;
     table.columns = [("day", "Date32"), ("sales", "Float64")]
@@ -67,7 +67,7 @@ fn the_time_column_picker_has_a_tooltip() {
     app.timeseries_dialog = Some(crate::app::state::TimeseriesState::default());
     let ctx = egui::Context::default();
     let texts = hover_texts(&ctx, None, |ctx| render_timeseries_dialog(&mut app, ctx));
-    let pick = octa::i18n::t("dialog.pv_pick");
+    let pick = dbmaster::i18n::t("dialog.pv_pick");
     let (_, rect) = texts
         .iter()
         .find(|(t, _)| *t == pick)
@@ -76,6 +76,6 @@ fn the_time_column_picker_has_a_tooltip() {
     let texts = hover_texts(&ctx, Some(rect.center()), |ctx| {
         render_timeseries_dialog(&mut app, ctx)
     });
-    let hint = octa::i18n::t("timeseries.time_col_hint");
+    let hint = dbmaster::i18n::t("timeseries.time_col_hint");
     assert!(texts.iter().any(|(t, _)| *t == hint), "{texts:?}");
 }

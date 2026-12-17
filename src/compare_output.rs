@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use octa::data::compare::{CompareResult, RowChange};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::compare::{CompareResult, RowChange};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 const META_COLUMNS: [&str; 2] = ["status", "changed_columns"];
 

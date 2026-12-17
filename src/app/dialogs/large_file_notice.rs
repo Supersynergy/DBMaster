@@ -14,11 +14,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use eframe::egui;
 use egui::RichText;
 
-use octa::i18n::t;
-use octa::ui::status_bar::human_size;
+use dbmaster::i18n::t;
+use dbmaster::ui::status_bar::human_size;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -35,6 +35,9 @@ pub(crate) struct LargeFileNotice {
 /// A conversion running on a worker thread, with its cancel flag.
 pub(crate) struct LargeConvertJob {
     pub(crate) name: String,
+    /// The file the user picked, and their open of it.
+    pub(crate) from: PathBuf,
+    pub(crate) open: crate::app::file_io::open_order::Open,
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) slot: Arc<std::sync::Mutex<Option<Result<PathBuf, String>>>>,
 }
@@ -97,7 +100,7 @@ pub(crate) fn render_large_file_notice(app: &mut OctaApp, ctx: &egui::Context) {
                     .replace("{size}", &human_size(notice.size_bytes))
                     .replace(
                         "{cap}",
-                        &octa::ui::status_bar::format_number(octa::formats::initial_load_rows()),
+                        &dbmaster::ui::status_bar::format_number(dbmaster::formats::initial_load_rows()),
                     ),
             );
             ui.add_space(8.0);
@@ -120,7 +123,7 @@ pub(crate) fn render_large_file_notice(app: &mut OctaApp, ctx: &egui::Context) {
             ui.checkbox(&mut suppress_future, t("largefile.suppress"))
                 .on_hover_text(t("largefile.suppress_hint"));
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .button(t("largefile.open_large"))
                     .on_hover_text(t("largefile.open_large_hint"))
@@ -195,9 +198,10 @@ fn render_convert_progress(app: &mut OctaApp, ctx: &egui::Context) {
     let mut cancel = false;
 
     if let Some(res) = job.slot.lock().ok().and_then(|mut g| g.take()) {
+        let (from, open) = (job.from.clone(), job.open);
         app.large_convert_job = None;
         match res {
-            Ok(tmp) => app.finish_large_open(tmp, Some(name)),
+            Ok(tmp) => app.finish_large_open(tmp, Some(from), open),
             Err(e) => app.status_message = Some((e, std::time::Instant::now())),
         }
         return;

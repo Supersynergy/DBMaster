@@ -57,7 +57,7 @@ fn mysql_refusal_names_connection_column_and_value() {
         refuse_unwritable_durations("prod", &cols, &[&ok, &bad]).unwrap_err()
     );
     assert!(
-        msg.starts_with("Octa did not send this to 'prod', because"),
+        msg.starts_with("DBMaster did not send this to 'prod', because"),
         "{msg}"
     );
     assert!(

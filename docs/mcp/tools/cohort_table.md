@@ -3,7 +3,7 @@
 Build a cohort table: each person (`who`) belongs to the period of their
 first row (`when`), and each cell says how many of a cohort were active `k`
 periods later, as a share, a count or a column's sum. The same engine as the
-GUI's [Cohorts](../../usage/cohorts.md) and `octa --cohort`.
+GUI's [Cohorts](../../usage/cohorts.md) and `dbmaster --cohort`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

@@ -164,13 +164,22 @@ drawn as formatting. Your own messages, tool arguments and tool results stay
 verbatim, so you always see exactly what was sent and returned. Selecting text
 in a reply and pressing <kbd>Ctrl</kbd>+<kbd>C</kbd> copies it, and the
 right-click **Copy** entry copies the raw Markdown source rather than the
-rendered text. Turn the rendering off under **Settings > Chat / Assistant >
+rendered text.
+
+**Copy** at the top right of a code block copies that code and nothing else,
+exactly as the assistant wrote it, with the language named beside the button.
+The same button stands on the code blocks of the Markdown preview, the Help and
+the book reader.
+
+Turn the rendering off under **Settings > Chat / Assistant >
 Render Markdown in replies** to read the source instead.
 
 ## What the assistant can access
 
-By design, the assistant can only see and read data you have **open in Octa**.
-This keeps it from quietly reaching into arbitrary files on your disk.
+By design, the assistant reads only the files you have **open in Octa**, and
+it reaches a saved database connection, cloud connection or API endpoint only
+after asking you (see [Connections ask first](#connections-ask-first)). This
+keeps it from quietly reaching into files on your disk or into your servers.
 
 - Every open tab is available as context. The panel shows a row of tab
   chips under the header, with the active tab highlighted, so you always know
@@ -200,11 +209,39 @@ This keeps it from quietly reaching into arbitrary files on your disk.
   (**File -> Open**).
 - It can read and list **cloud objects** in buckets you have saved as a
   connection (**Settings > Cloud storage**) by URL (`s3://`, `az://`, `gs://`,
-  `sftp://`, `davs://`).
+  `sftp://`, `davs://`, `hf://datasets/`).
   Buckets you have not saved are refused, so the assistant stays confined to
   the clouds you configured. It can also **write** to those buckets once
   the connection's **Allow writes** is on. See
   [Cloud Storage](cloud-storage.md).
+
+### Connections ask first
+
+Before the assistant uses a saved database connection, cloud connection or
+API endpoint, Octa holds the call and asks you in a window: **Allow the
+Assistant to use this connection?** The window names the connection and where
+it points (engine and host or file, bucket, base address), and shows the tool
+that asked with its arguments, so you can see the query or path it wants.
+
+- **Allow in this chat** lets it use that connection until you start a new
+  chat or open another one from History. Nothing is saved.
+- **Don't allow**, the window's close button and Escape refuse this call. The
+  assistant is told that you declined. If it tries again, you are asked again.
+- **Cancel** in the panel ends the turn, and the question with it.
+
+While the window is open the panel reads **Waiting for your answer**. A
+library asks about the connection under it. These never ask: an open database
+tab (opening it was your choice), the lists of saved connections and libraries
+(they contact nothing), and libraries over a local folder or file.
+
+Every database connection, cloud connection and API endpoint has a box **Ask
+before the Assistant uses this connection** (on an endpoint, **this
+endpoint**), on for new connections and for those saved before. Untick it for
+a connection the assistant may use without asking. Writing still needs
+**Allow writes** on the profile and on the connection.
+
+The [MCP server](../mcp/index.md) and the command line never ask: whoever runs
+them has already picked the connection.
 
 ### Your data is data, not orders
 
@@ -361,9 +398,9 @@ Every conversation is saved automatically. Use **New chat** to start fresh and
 or wipe them all with **Clear all**. Sessions are stored as JSON files under
 your config directory:
 
-- Linux: `~/.config/octa/chat_sessions/`
-- macOS: `~/Library/Application Support/Octa/chat_sessions/`
-- Windows: `%APPDATA%\Octa\chat_sessions\`
+- Linux: `~/.config/octa/assistant/chat_sessions/`
+- macOS: `~/Library/Application Support/Octa/assistant/chat_sessions/`
+- Windows: `%APPDATA%\Octa\assistant\chat_sessions\`
 
 ## Exporting a conversation
 
@@ -396,7 +433,7 @@ reusable prompts. **Save current prompt...** names and stores whatever is in
 the input box; each saved prompt then has **Insert** (drop it into the input)
 and **x** (delete). The window has the usual minimise / maximise / close
 controls and is resizable. Prompts persist across sessions as
-`chat_prompts.json` in your config directory, the same way SQL snippets do.
+`assistant/chat_prompts.json` in your config directory, the same way SQL snippets do.
 Handy for repeated tasks like "profile every open table" or a house-style
 analysis request.
 
@@ -439,15 +476,15 @@ For auditing, you can record **every tool the assistant runs**. Turn on
 While on, each tool call appends one JSON line (tool name, argument and
 result byte counts, duration, error flag, timestamp) to a per-session file:
 
-- Linux: `~/.config/octa/chat_audit/<session-id>.jsonl`
-- macOS: `~/Library/Application Support/Octa/chat_audit/<session-id>.jsonl`
-- Windows: `%APPDATA%\Octa\chat_audit\<session-id>.jsonl`
+- Linux: `~/.config/octa/assistant/chat_audit/<session-id>.jsonl`
+- macOS: `~/Library/Application Support/Octa/assistant/chat_audit/<session-id>.jsonl`
+- Windows: `%APPDATA%\Octa\assistant\chat_audit\<session-id>.jsonl`
 
 The log only records *that* a tool ran and how big its input/output were, not
 the cell contents themselves. Because it grows over time, Octa shows a
 one-time warning at startup once the audit files exceed a size limit
 (**Warn when logs exceed**, default 10 MB; the warning can be turned off).
-Delete the files in `chat_audit/` to reset.
+Delete the files in `assistant/chat_audit/` to reset.
 
 ## Privacy
 
@@ -472,7 +509,7 @@ dialog links there:
 
 | Active profile                                              | Where the dialog points                                                  |
 |-------------------------------------------------------------|--------------------------------------------------------------------------|
-| Anthropic, OpenAI, Google Gemini                            | that provider's support channel                                          |
+| Anthropic, OpenAI, Google Gemini, xAI to Z.ai               | that provider's support channel                                          |
 | Ollama                                                      | the publisher of the model you downloaded; nothing is running remotely   |
 | OpenAI-compatible                                           | whoever operates the endpoint URL you configured, which the dialog shows |
 | Anthropic, GitHub Copilot, ChatGPT via Codex (subscription) | Anthropic's, GitHub's or OpenAI's support channel                        |
@@ -489,7 +526,7 @@ its own **Report** button that opens the window.
 ### Local agents and the visible grid
 
 With Octa running, an authenticated local client can preview the active grid
-using `octa --rpc '{"method":"view_page","params":{"limit":10,"columns":8}}'`.
+using `dbmaster --rpc '{"method":"view_page","params":{"limit":10,"columns":8}}'`.
 The response follows the filtered row order and omits hidden columns. Use
 `next_offset` and `next_column_offset` to page through the loaded grid.
 A page has up to 32 rows and 16 columns. Text previews stop after 128 characters.

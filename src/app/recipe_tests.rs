@@ -1,10 +1,10 @@
-use octa::data::recipe::{RecipeStep, SetCells};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::recipe::{RecipeStep, SetCells};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::TabState;
 
 fn tab(headers: &[&str], rows: &[&[&str]]) -> TabState {
-    let mut t = TabState::new(octa::data::SearchMode::Plain);
+    let mut t = TabState::new(dbmaster::data::SearchMode::Plain);
     let mut d = DataTable::empty();
     d.columns = headers
         .iter()

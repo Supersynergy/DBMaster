@@ -14,14 +14,14 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
-use octa::db::write_back::{
+use dbmaster::db::write_back::{
     DbWriteBackPlan, DbWriteBackReport, Resolution, WriteConflicts, apply_write_back,
     render_plan_sql,
 };
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 use super::super::state::{OctaApp, TabState};
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -37,8 +37,8 @@ pub(crate) struct DbWriteBackPrompt {
     pub(crate) target_label: String,
     pub(crate) plan: DbWriteBackPlan,
     /// Column snapshot matching the plan's row layout.
-    pub(crate) columns: Vec<octa::data::ColumnInfo>,
-    pub(crate) identity: octa::db::write_back::RowIdentity,
+    pub(crate) columns: Vec<dbmaster::data::ColumnInfo>,
+    pub(crate) identity: dbmaster::db::write_back::RowIdentity,
 }
 
 /// Why a write-back did not save.
@@ -55,7 +55,7 @@ pub(crate) struct DbWriteBackJob {
     pub(crate) target_label: String,
     /// The column layout the save writes (the report's merged rows).
     pub(crate) columns: Vec<String>,
-    /// The columns the save adds (`WriteConflicts::adopt_added_columns`).
+    /// The columns the save adds (`WriteConflicts::fit_to`).
     pub(crate) added_columns: Vec<String>,
     pub(crate) result: Arc<Mutex<Option<Result<DbWriteBackReport, WriteBackFailure>>>>,
 }
@@ -72,8 +72,8 @@ impl OctaApp {
     ) -> Result<
         Option<(
             super::super::state::DbOrigin,
-            octa::db::write_back::RowIdentity,
-            octa::data::DataTable,
+            dbmaster::db::write_back::RowIdentity,
+            dbmaster::data::DataTable,
             DbWriteBackPlan,
         )>,
         String,
@@ -96,8 +96,14 @@ impl OctaApp {
         let mut snapshot = self.tabs[tab_idx].table.clone();
         snapshot.apply_edits();
         // Hash columns the database computes are never written back.
-        octa::db::write_back::drop_columns(&mut snapshot, &self.tabs[tab_idx].server_column_seen);
-        let plan = octa::db::write_back::build_write_back_plan(&snapshot, &identity)
+        dbmaster::db::write_back::drop_columns(&mut snapshot, &self.tabs[tab_idx].server_column_seen);
+        let identity = dbmaster::db::write_back::leave_out_locked(
+            &mut snapshot,
+            identity,
+            &self.tabs[tab_idx].variant_columns,
+        )
+        .map_err(|e| format!("{} {e:#}", t("db.wb_failed")))?;
+        let plan = dbmaster::db::write_back::build_write_back_plan(&snapshot, &identity)
             .map_err(|e| format!("{} {e:#}", t("db.wb_failed")))?;
         if plan.is_empty() {
             return Ok(None);
@@ -241,10 +247,10 @@ impl OctaApp {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let outcome = (|| -> anyhow::Result<Result<DbWriteBackReport, WriteConflicts>> {
-                octa::db::ensure_write_allowed(&conn, None)?;
-                let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+                dbmaster::db::ensure_write_allowed(&conn, None)?;
+                let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
                 let ssh_secret =
-                    octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+                    dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
                 // Safe to retry on a stale cached connection: apply_write_back
                 // is one rolled-back-on-error transaction. A conflict is an
                 // answer, not a dead connection, so it is caught in here: the
@@ -285,7 +291,7 @@ impl OctaApp {
         };
         let outcome = match job.result.lock() {
             Ok(mut slot) => slot.take(),
-            Err(_) => Some(Err(WriteBackFailure::Error(octa::i18n::t(
+            Err(_) => Some(Err(WriteBackFailure::Error(dbmaster::i18n::t(
                 "gui.worker_stopped",
             )))),
         };
@@ -330,7 +336,7 @@ impl OctaApp {
                 };
                 // On an engine whose DDL commits, the new columns are on the
                 // server already: the next save must not add them again.
-                w.adopt_added_columns(&mut tab.table, &job.added_columns);
+                w.fit_to(&mut tab.table, &job.added_columns);
                 let key = if w.columns_added {
                     "db.wb_conflicts_cols"
                 } else {
@@ -438,6 +444,36 @@ pub(crate) fn render_db_write_back_dialog(app: &mut OctaApp, ctx: &egui::Context
                     t("dialog.dwb_deletes")
                 ));
             }
+            // The concrete rows, so the user sees what changes, not only how much.
+            let columns: Vec<String> = prompt.columns.iter().map(|c| c.name.clone()).collect();
+            let (lines, total) =
+                dbmaster::db::write_back::change_preview(&prompt.plan, &columns, &prompt.identity, 8);
+            if !lines.is_empty() {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(
+                        t("dialog.dwb_key")
+                            .replace("{columns}", &prompt.identity.columns().join(", ")),
+                    )
+                    .weak(),
+                );
+                egui::ScrollArea::vertical()
+                    .id_salt("dwb_preview")
+                    .max_height(160.0)
+                    .show(ui, |ui| {
+                        for line in &lines {
+                            ui.monospace(line);
+                        }
+                    });
+                if total > lines.len() {
+                    ui.label(
+                        egui::RichText::new(
+                            t("dialog.dwb_more").replace("{n}", &(total - lines.len()).to_string()),
+                        )
+                        .weak(),
+                    );
+                }
+            }
             if !prompt.plan.added_columns.is_empty() {
                 let names: Vec<&str> = prompt
                     .plan
@@ -450,7 +486,7 @@ pub(crate) fn render_db_write_back_dialog(app: &mut OctaApp, ctx: &egui::Context
             ui.add_space(6.0);
             ui.label(egui::RichText::new(t("dialog.dwb_warn")).color(ui.visuals().warn_fg_color));
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui.button(t("dialog.dwb_proceed")).clicked() {
                     proceed = true;
                 }

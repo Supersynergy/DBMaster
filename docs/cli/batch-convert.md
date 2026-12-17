@@ -4,7 +4,7 @@ Convert many files into one target format in a single run. The input files
 are never modified.
 
 ```
-octa --batch-convert --to EXT --out-dir DIR FILE... [--overwrite] [--password-env VAR]
+dbmaster --batch-convert --to EXT --out-dir DIR FILE... [--overwrite] [--password-env VAR]
 ```
 
 | Flag              | Required? | Description                                                               |
@@ -46,7 +46,7 @@ not a data table.
 **1 if any single file failed**, 0 otherwise, so a pipeline can gate on it:
 
 ```
-octa --batch-convert --to parquet --out-dir ./out *.csv || exit 1
+dbmaster --batch-convert --to parquet --out-dir ./out *.csv || exit 1
 ```
 
 A skipped file (the output already exists) is not a failure and does not
@@ -59,7 +59,7 @@ Outputs are `<out-dir>/<input stem>.<EXT>`. Two inputs whose stems collide get
 own earlier output:
 
 ```
-octa --batch-convert --to parquet --out-dir ./out /jan/data.csv /feb/data.csv
+dbmaster --batch-convert --to parquet --out-dir ./out /jan/data.csv /feb/data.csv
 # -> ./out/data.parquet and ./out/data_2.parquet
 ```
 
@@ -73,7 +73,7 @@ A missing or empty variable is an error that names the variable, never its
 value.
 
 ```bash
-OCTA_PW='correct horse' octa --batch-convert --to csv --out-dir ./out \
+OCTA_PW='correct horse' dbmaster --batch-convert --to csv --out-dir ./out \
   data/*.parquet --password-env OCTA_PW
 ```
 
@@ -83,9 +83,9 @@ Keka (Mac). See [Password-protected files](../usage/protected-files.md).
 ## Examples
 
 ```
-octa --batch-convert --to parquet --out-dir ./out a.csv b.csv c.csv
-octa --batch-convert --to json --out-dir ./out --overwrite data/*.csv
-octa --batch-convert --to csv --out-dir ./out archive/*.parquet.zst
+dbmaster --batch-convert --to parquet --out-dir ./out a.csv b.csv c.csv
+dbmaster --batch-convert --to json --out-dir ./out --overwrite data/*.csv
+dbmaster --batch-convert --to csv --out-dir ./out archive/*.parquet.zst
 ```
 
 Gzip and zstd inputs decompress automatically.
@@ -101,8 +101,13 @@ workbook converts sheet one), and files convert sequentially.
 the run, exactly as they do for [`--convert`](convert.md):
 
 ```bash
-octa --batch-convert *.csv --to parquet --out-dir out/ --compression zstd
+dbmaster --batch-convert *.csv --to parquet --out-dir out/ --compression zstd
 ```
+
+`--time-zones lose|text|column` says what becomes of a
+[time zone the target cannot hold](convert.md#time-zones), for every file in
+the run. Without it a note on standard error names the columns of each file
+that lost theirs.
 
 Options a target format cannot honour are ignored rather than rejected,
 since one option set covers the whole batch.

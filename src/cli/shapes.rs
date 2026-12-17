@@ -1,11 +1,11 @@
-//! `octa --shapes FILE --shapes-column COL [--shapes-exact]` - what the
+//! `dbmaster --shapes FILE --shapes-column COL [--shapes-exact]` - what the
 //! column's values look like: one row per shape (`A-99999`), with its count
 //! and one example, most common first. Empty cells are counted on stderr.
 
 use std::path::PathBuf;
 
-use octa::data::shapes::{ShapeDetail, shape_frequency};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::shapes::{ShapeDetail, shape_frequency};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;

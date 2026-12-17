@@ -65,7 +65,7 @@ status bar.
 
 The same information is available without the GUI:
 
-- CLI: [`octa --describe FILE --deep`](../cli/describe.md), facts as
+- CLI: [`dbmaster --describe FILE --deep`](../cli/describe.md), facts as
   `key<tab>value` lines then the chunk table, hints on stderr.
 - MCP: [`describe_file`](../mcp/tools/describe_file.md) with
   `deep: true`, which adds an `internals` object carrying `facts` and

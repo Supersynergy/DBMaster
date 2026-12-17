@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=DBMaster
+Comment=Multi-format data viewer and editor
+Exec=dbmaster %F
+Icon=dbmaster
+Terminal=false
+Type=Application
+StartupWMClass=dbmaster
+StartupNotify=false
+Categories=Office;Utility;DataVisualization;
+MimeType=text/csv;application/json;application/x-parquet;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/xml;application/toml;application/x-yaml;application/avro;

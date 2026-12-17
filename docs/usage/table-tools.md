@@ -73,5 +73,5 @@ when opening a file; this lets you run it at any time.
 
 The same job without the GUI:
 
-- Command line: [`octa --sample`](../cli/sample.md)
+- Command line: [`dbmaster --sample`](../cli/sample.md)
 - MCP: [`sample`](../mcp/tools/sample.md)

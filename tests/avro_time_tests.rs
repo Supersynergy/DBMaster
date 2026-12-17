@@ -1,6 +1,6 @@
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::FormatReader;
-use octa::formats::avro_reader::AvroReader;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::avro_reader::AvroReader;
 
 #[test]
 fn avro_time_roundtrips_and_duration_reads_as_text() {

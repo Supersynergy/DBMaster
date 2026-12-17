@@ -1,4 +1,4 @@
-# `octa --sql`
+# `dbmaster --sql`
 
 Run a DuckDB SQL query against a file and print the result.
 The file is loaded once, registered as a table called **`data`**,
@@ -12,7 +12,7 @@ also be written back to a DuckDB or SQLite file via `--sql-write-to`.
 ## Synopsis
 
 ```bash
-octa --sql FILE -q '<query>' [-f tsv|json|csv]
+dbmaster --sql FILE -q '<query>' [-f tsv|json|csv]
      [--sql-table NAME=PATH ...]
      [--sql-attach ALIAS=PATH ...]
      [--sql-write-to PATH --sql-write-table TABLE
@@ -46,7 +46,7 @@ warning: only 2000000 rows were written, because the row cap stopped the read. P
 ### Basic select
 
 ```bash
-$ octa --sql sales.parquet -q 'SELECT region, SUM(amount) AS total FROM data GROUP BY region'
+$ dbmaster --sql sales.parquet -q 'SELECT region, SUM(amount) AS total FROM data GROUP BY region'
 region   total
 EU       4856732.50
 US       9201443.75
@@ -56,13 +56,13 @@ APAC     3219008.00
 ### Filter + limit
 
 ```bash
-octa --sql sales.csv -q 'SELECT * FROM data WHERE amount > 1000 LIMIT 10'
+dbmaster --sql sales.csv -q 'SELECT * FROM data WHERE amount > 1000 LIMIT 10'
 ```
 
 ### Describe a file's schema
 
 ```bash
-$ octa --sql data.parquet -q 'DESCRIBE data'
+$ dbmaster --sql data.parquet -q 'DESCRIBE data'
 column_name  column_type  null  ...
 region       VARCHAR      YES
 quarter      VARCHAR      YES
@@ -73,7 +73,7 @@ order_id     BIGINT       NO
 ### Top-N
 
 ```bash
-$ octa --sql users.parquet -q '
+$ dbmaster --sql users.parquet -q '
   SELECT country, COUNT(*) AS n
   FROM data
   GROUP BY country
@@ -91,7 +91,7 @@ JP        76140
 ### Window functions (DuckDB's full SQL)
 
 ```bash
-$ octa --sql events.parquet -q '
+$ dbmaster --sql events.parquet -q '
   SELECT user_id,
          event,
          timestamp,
@@ -109,8 +109,8 @@ included. `--explain` only plans, so it is refused together with `--sql-write-to
 and it needs `--sql` or `--db-query`.
 
 ```bash
-octa --sql sales.csv --query "SELECT region, sum(amount) FROM data GROUP BY region" --explain
-octa --sql sales.csv --query "SELECT * FROM data WHERE amount > 100" --explain -f json
+dbmaster --sql sales.csv --query "SELECT region, sum(amount) FROM data GROUP BY region" --explain
+dbmaster --sql sales.csv --query "SELECT * FROM data WHERE amount > 100" --explain -f json
 ```
 
 In the app: [Explain a query](../usage/sql.md#explain-a-query).
@@ -118,7 +118,7 @@ In the app: [Explain a query](../usage/sql.md#explain-a-query).
 ### JSON output for downstream tooling
 
 ```bash
-$ octa --sql data.parquet -q 'SELECT * FROM data LIMIT 3' -f json
+$ dbmaster --sql data.parquet -q 'SELECT * FROM data LIMIT 3' -f json
 [
   { "id": 1, "name": "Alice", "active": true },
   { "id": 2, "name": "Bob", "active": false },
@@ -129,7 +129,7 @@ $ octa --sql data.parquet -q 'SELECT * FROM data LIMIT 3' -f json
 Piping into `jq` or another tool works seamlessly:
 
 ```bash
-octa --sql data.csv -q 'SELECT email FROM data WHERE active' -f json | jq -r '.[].email'
+dbmaster --sql data.csv -q 'SELECT email FROM data WHERE active' -f json | jq -r '.[].email'
 ```
 
 ## Multi-table JOIN
@@ -141,7 +141,7 @@ Excel, SQLite, ...). The flag is repeatable; each pair gets its own
 entry in the workspace.
 
 ```bash
-$ octa --sql sales.parquet \
+$ dbmaster --sql sales.parquet \
        --sql-table customers=customers.csv \
        -q '
   SELECT c.name, SUM(d.amount) AS total
@@ -159,7 +159,7 @@ Alice     150
 Several `--sql-table` flags can be combined:
 
 ```bash
-octa --sql sales.parquet \
+dbmaster --sql sales.parquet \
      --sql-table customers=customers.csv \
      --sql-table regions=regions.json \
      -q '
@@ -179,12 +179,12 @@ prefer `--sql-attach` so every inner table is reachable.
 
 `--sql-attach ALIAS=PATH` runs DuckDB's `ATTACH` against the target
 file. Every table inside is queryable as `ALIAS.schema.tbl` (DuckDB)
-or `ALIAS.tbl` (SQLite via the DuckDB sqlite extension when bundled;
-otherwise the workspace falls back to per-table loading under names
-like `ALIAS__table`).
+or `ALIAS.tbl` (SQLite through DuckDB's `sqlite` add-on, downloaded on
+first use; without it every table is loaded under a name like
+`ALIAS__table`).
 
 ```bash
-$ octa --sql sales.parquet \
+$ dbmaster --sql sales.parquet \
        --sql-attach wh=warehouse.duckdb \
        -q '
   SELECT p.name, SUM(d.amount) AS total
@@ -206,7 +206,7 @@ missing.
 
 ```bash
 # Create a fresh table in a new schema.
-$ octa --sql sales.parquet -q '
+$ dbmaster --sql sales.parquet -q '
   SELECT region, SUM(amount) AS total
   FROM data
   GROUP BY region
@@ -227,11 +227,11 @@ Write modes:
 
 SQLite has no schemas, so `--sql-write-schema` must be omitted (or
 explicitly `main`). The write goes through `rusqlite` directly, so it
-works even on builds where the DuckDB sqlite extension isn't bundled.
+needs no add-on.
 
 ```bash
 # Append into an existing SQLite table.
-octa --sql data.csv -q 'SELECT * FROM data WHERE active=1' \
+dbmaster --sql data.csv -q 'SELECT * FROM data WHERE active=1' \
      --sql-write-to users.sqlite \
      --sql-write-table active_users \
      --sql-write-mode append
@@ -257,8 +257,8 @@ the post-mutation contents of `data` are printed so you can pipe them through
 
 ```bash
 # Filter rows and write the result to a new Parquet file
-octa --sql in.csv -q 'SELECT * FROM data WHERE region = "EU"' -f csv > eu.csv
-octa --convert eu.csv eu.parquet
+dbmaster --sql in.csv -q 'SELECT * FROM data WHERE region = "EU"' -f csv > eu.csv
+dbmaster --convert eu.csv eu.parquet
 ```
 
 A "rows affected" count is written to **stderr** for mutations:
@@ -270,7 +270,7 @@ A "rows affected" count is written to **stderr** for mutations:
 `CREATE TABLE` / `CREATE VIEW` is the one mutation that prints something
 else: the **created table's rows** (with its declared column types) go to
 stdout and `created <name>` to stderr, so
-`octa --sql in.csv -q 'CREATE TABLE top AS SELECT * FROM data LIMIT 10' -f parquet > top.parquet`
+`dbmaster --sql in.csv -q 'CREATE TABLE top AS SELECT * FROM data LIMIT 10' -f parquet > top.parquet`
 writes a typed extract in one step. The table is dropped from the connection
 again after it is printed.
 
@@ -281,7 +281,7 @@ that as a DuckDB table named **`data`** in a fresh in-memory
 connection, then runs your query. Extra `--sql-table` entries land
 as additional tables in the same connection, and `--sql-attach`
 runs `ATTACH` on it, so JOINs across all of them are plain DuckDB
-work. The connection is **single-use**; the next `octa --sql`
+work. The connection is **single-use**; the next `dbmaster --sql`
 invocation starts from scratch.
 
 This is the same execution path as the GUI's SQL view, so:
@@ -295,15 +295,15 @@ This is the same execution path as the GUI's SQL view, so:
 
 - For streaming formats (Parquet, CSV, TSV), the initial-load row
   cap (2,000,000 rows by default) is applied before the query runs.
-  `octa --sql huge.parquet -q 'SELECT count(*) FROM data'` counts
+  `dbmaster --sql huge.parquet -q 'SELECT count(*) FROM data'` counts
   the cap, not the full file. Override per-call with `--rows N|all`:
 
   ```bash
   # Raise the cap to 10 million for this query
-  octa --sql huge.parquet -q 'SELECT count(*) FROM data' --rows 10,000,000
+  dbmaster --sql huge.parquet -q 'SELECT count(*) FROM data' --rows 10,000,000
 
   # Read every row in the file
-  octa --sql huge.parquet -q 'SELECT count(*) FROM data' --rows all
+  dbmaster --sql huge.parquet -q 'SELECT count(*) FROM data' --rows all
   ```
 
 - Parquet files with very many row groups (> 32,767, common with
@@ -325,7 +325,10 @@ This is the same execution path as the GUI's SQL view, so:
 
 - [SQL panel](../usage/sql.md) is the same engine inside
   the GUI.
-- [`octa --convert`](convert.md) writes the result to a different
+- [Libraries](libraries.md): your saved libraries are there by name in
+  every `--sql` query, and FILE may be left out when the query reads only
+  them.
+- [`dbmaster --convert`](convert.md) writes the result to a different
   format.
 - [MCP `run_sql` tool](../mcp/tools/run_sql.md) is the same query
   path via MCP.
@@ -336,7 +339,7 @@ This is the same execution path as the GUI's SQL view, so:
 rows:
 
 ```bash
-octa --sql huge.parquet --query 'SELECT count(*) FROM data' --stream
+dbmaster --sql huge.parquet --query 'SELECT count(*) FROM data' --stream
 ```
 
 `data` then scans the file where it lies, so an aggregate covers every

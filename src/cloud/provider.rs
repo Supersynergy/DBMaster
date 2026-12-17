@@ -16,6 +16,7 @@ use chrono::{DateTime, Utc};
 use object_store::{ObjectStore, ObjectStoreExt, PutPayload, path::Path as ObjPath};
 
 use super::runtime;
+use super::versions::{NO_VERSIONS, ObjectVersion, Versioning};
 
 /// One entry in a cloud listing: a folder (prefix) or a file (object).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +61,15 @@ pub trait CloudProvider: Send + Sync {
         let _ = stop;
         self.list_recursive(prefix, cap)
     }
+    /// Whether the object `key` is there. Object stores ask for it alone;
+    /// the default lists its folder, one request on a file server.
+    fn exists(&self, key: &str) -> Result<bool> {
+        let parent = key.rfind('/').map_or("", |i| &key[..=i]);
+        Ok(self
+            .list(parent)?
+            .iter()
+            .any(|e| !e.is_prefix && e.key == key))
+    }
     /// Download an object's full bytes.
     fn get(&self, key: &str) -> Result<Vec<u8>>;
     /// Upload bytes to `key` (overwrites).
@@ -71,6 +81,12 @@ pub trait CloudProvider: Send + Sync {
     /// supports it (S3/Azure/GCS all do), so the bytes never travel through
     /// this process. Overwrites `to`.
     fn copy(&self, from: &str, to: &str) -> Result<()>;
+
+    /// Whether [`Self::copy`] runs on the server. SFTP has no copy, so its
+    /// `copy` streams the bytes through Octa and says no here.
+    fn copies_on_server(&self) -> bool {
+        true
+    }
 
     /// Move `from` to `to` inside this store, overwriting `to`. The default is
     /// the copy + delete every object store needs; SFTP overrides it with the
@@ -100,6 +116,20 @@ pub trait CloudProvider: Send + Sync {
     /// silently reverting to "read it all into memory" is exactly the failure
     /// mode streaming exists to avoid.
     fn put_streaming(&self, key: &str) -> Result<Box<dyn CloudUpload + '_>>;
+
+    /// The stored versions of `key`, newest first. Only a bucket with
+    /// versioning on keeps any; every other store says so.
+    fn versions(&self, key: &str) -> Result<Vec<ObjectVersion>> {
+        let _ = key;
+        anyhow::bail!(NO_VERSIONS)
+    }
+
+    /// The bytes of one stored version of `key`, by its id from
+    /// [`Self::versions`].
+    fn get_version(&self, key: &str, id: &str) -> Result<Vec<u8>> {
+        let _ = (key, id);
+        anyhow::bail!(NO_VERSIONS)
+    }
 }
 
 /// An in-progress streaming upload. Dropping one without calling
@@ -213,11 +243,21 @@ pub(crate) fn walk_recursive(
 /// (S3/Azure/GCS in production, InMemory/LocalFileSystem in tests).
 pub struct ObjectStoreProvider {
     store: Arc<dyn ObjectStore>,
+    /// How to list versions; `None` for stores that keep none.
+    versioning: Option<Versioning>,
 }
 
 impl ObjectStoreProvider {
     pub fn new(store: Arc<dyn ObjectStore>) -> Self {
-        Self { store }
+        Self {
+            store,
+            versioning: None,
+        }
+    }
+
+    pub(crate) fn with_versioning(mut self, v: Versioning) -> Self {
+        self.versioning = Some(v);
+        self
     }
 }
 
@@ -320,6 +360,14 @@ impl CloudProvider for ObjectStoreProvider {
         Ok(bytes.to_vec())
     }
 
+    fn exists(&self, key: &str) -> Result<bool> {
+        match runtime().block_on(self.store.head(&ObjPath::from(key))) {
+            Ok(_) => Ok(true),
+            Err(object_store::Error::NotFound { .. }) => Ok(false),
+            Err(e) => Err(e).with_context(|| format!("looking up cloud object {key}")),
+        }
+    }
+
     fn put(&self, key: &str, bytes: Vec<u8>) -> Result<()> {
         let path = ObjPath::from(key);
         runtime()
@@ -373,6 +421,28 @@ impl CloudProvider for ObjectStoreProvider {
                 None => return Ok(()),
             }
         }
+    }
+
+    fn versions(&self, key: &str) -> Result<Vec<ObjectVersion>> {
+        match &self.versioning {
+            Some(v) => v.list(key),
+            None => anyhow::bail!(NO_VERSIONS),
+        }
+    }
+
+    fn get_version(&self, key: &str, id: &str) -> Result<Vec<u8>> {
+        if self.versioning.is_none() {
+            anyhow::bail!(NO_VERSIONS);
+        }
+        let path = ObjPath::from(key);
+        let opts = object_store::GetOptions {
+            version: Some(id.to_string()),
+            ..Default::default()
+        };
+        let bytes = runtime()
+            .block_on(async { self.store.get_opts(&path, opts).await?.bytes().await })
+            .with_context(|| format!("downloading version {id} of cloud object {key}"))?;
+        Ok(bytes.to_vec())
     }
 
     fn put_streaming(&self, key: &str) -> Result<Box<dyn CloudUpload + '_>> {

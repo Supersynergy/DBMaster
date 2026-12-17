@@ -18,7 +18,30 @@ const UPDATE_BODY_LIMIT: u64 = 512 * 1024 * 1024;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub(crate) const DBVIEWY_RELEASES_URL: &str = "https://github.com/Supersynergy/DBviewy/releases";
+const GET_OCTA: &str =
+    "curl -fsSL https://raw.githubusercontent.com/Supersynergy/DBviewy/master/get-octa.sh | bash";
+
+/// The command a Mac user runs to update. Octa cannot update itself there:
+/// the release is a signed `DBMaster.app`, and swapping the binary inside it the
+/// way Linux and Windows do breaks the seal, so the update dialog shows the
+/// one-line installer instead. It names the folder the running bundle sits in,
+/// unless that is the default `~/Applications`. The installer preserves an
+/// older DBviewy bundle during the change of name.
+pub(crate) fn mac_update_command(exe: &std::path::Path, home: &std::path::Path) -> String {
+    // .../DBMaster.app/Contents/MacOS/DBMaster
+    let dir = exe
+        .ancestors()
+        .nth(3)
+        .filter(|bundle| bundle.extension().is_some_and(|e| e == "app"))
+        .and_then(std::path::Path::parent);
+    match dir {
+        Some(dir) if dir != home.join("Applications") => {
+            let quoted = dir.to_string_lossy().replace('\'', r"'\''");
+            format!("{GET_OCTA} -s -- '{quoted}'")
+        }
+        _ => GET_OCTA.to_string(),
+    }
+}
 
 /// Hex SHA-256 of a byte slice.
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
@@ -62,7 +85,7 @@ fn fetch_sha256sums(new_version: &str) -> Option<String> {
         "https://github.com/Supersynergy/DBviewy/releases/download/{new_version}/SHA256SUMS"
     );
     ureq::get(&url)
-        .header("User-Agent", &format!("octa/{}", VERSION))
+        .header("User-Agent", &format!("dbmaster/{}", VERSION))
         .call()
         .ok()?
         .body_mut()
@@ -89,15 +112,15 @@ fn verify_archive_checksum(
     bytes: &[u8],
 ) -> Result<(), String> {
     let Some(text) = fetch_sha256sums(new_version) else {
-        return Err(octa::i18n::t("errs.upd_sums_missing").replace("{version}", new_version));
+        return Err(dbmaster::i18n::t("errs.upd_sums_missing").replace("{version}", new_version));
     };
     let sums = parse_sha256sums(&text);
     let Some(expected) = sums.get(archive_name) else {
-        return Err(octa::i18n::t("errs.upd_sums_unlisted").replace("{file}", archive_name));
+        return Err(dbmaster::i18n::t("errs.upd_sums_unlisted").replace("{file}", archive_name));
     };
     let got = sha256_hex(bytes);
     if &got != expected {
-        return Err(octa::i18n::t("errs.upd_sums_mismatch")
+        return Err(dbmaster::i18n::t("errs.upd_sums_mismatch")
             .replace("{file}", archive_name)
             .replace("{expected}", expected)
             .replace("{got}", &got));
@@ -107,7 +130,7 @@ fn verify_archive_checksum(
 
 /// A failure message in the user's language: `key`'s text with the cause.
 fn failed(key: &str, e: impl std::fmt::Display) -> String {
-    octa::i18n::t(key).replace("{error}", &e.to_string())
+    dbmaster::i18n::t(key).replace("{error}", &e.to_string())
 }
 
 /// Pull the version out of the address `releases/latest` redirects to
@@ -120,7 +143,7 @@ fn parse_release(location: &str) -> Result<String, String> {
         .rsplit_once("/releases/tag/")
         .map(|(_, tag)| tag.trim_start_matches('v').to_string())
         .filter(|version| !version.is_empty())
-        .ok_or_else(|| octa::i18n::t("errs.upd_no_release").replace("{detail}", location))
+        .ok_or_else(|| dbmaster::i18n::t("errs.upd_no_release").replace("{detail}", location))
 }
 
 /// Ask GitHub which release is the newest. The release page, not
@@ -134,8 +157,8 @@ fn fetch_latest_version() -> Result<String, String> {
         .build()
         .into();
     let resp = agent
-        .get(format!("{DBVIEWY_RELEASES_URL}/latest"))
-        .header("User-Agent", &format!("octa/{}", VERSION))
+        .get("https://github.com/Supersynergy/DBviewy/releases/latest")
+        .header("User-Agent", &format!("dbmaster/{}", VERSION))
         .call()
         .map_err(|e| failed("errs.upd_request_failed", e))?;
     let location = resp
@@ -143,7 +166,7 @@ fn fetch_latest_version() -> Result<String, String> {
         .get("location")
         .and_then(|v| v.to_str().ok())
         .ok_or_else(|| {
-            octa::i18n::t("errs.upd_no_release")
+            dbmaster::i18n::t("errs.upd_no_release")
                 .replace("{detail}", &format!("HTTP {}", resp.status().as_u16()))
         })?;
     parse_release(location)
@@ -264,13 +287,13 @@ impl OctaApp {
 
         #[cfg(target_os = "linux")]
         {
-            let archive_name = format!("octa-{new_version}-linux-x86_64.tar.gz");
+            let archive_name = format!("dbmaster-{new_version}-linux-x86_64.tar.gz");
             let url = format!(
                 "https://github.com/Supersynergy/DBviewy/releases/download/{new_version}/{archive_name}"
             );
 
             let bytes = ureq::get(&url)
-                .header("User-Agent", &format!("octa/{}", VERSION))
+                .header("User-Agent", &format!("dbmaster/{}", VERSION))
                 .call()
                 .map_err(|e| failed("errs.upd_download_failed", e))?
                 .body_mut()
@@ -288,7 +311,7 @@ impl OctaApp {
             ));
             let decoder = flate2::read::GzDecoder::new(std::io::Cursor::new(bytes));
             let mut archive = tar::Archive::new(decoder);
-            let binary_name = format!("octa-{}-linux-x86_64/octa", new_version);
+            let binary_name = format!("dbmaster-{}-linux-x86_64/dbmaster", new_version);
 
             let mut found = false;
             for entry in archive
@@ -318,7 +341,7 @@ impl OctaApp {
             if !found {
                 let _ = std::fs::remove_file(&staging_path);
                 return Err(
-                    octa::i18n::t("errs.upd_not_in_archive").replace("{name}", &binary_name)
+                    dbmaster::i18n::t("errs.upd_not_in_archive").replace("{name}", &binary_name)
                 );
             }
 
@@ -348,13 +371,13 @@ impl OctaApp {
 
         #[cfg(target_os = "windows")]
         {
-            let archive_name = format!("octa-{new_version}-windows-x86_64.zip");
+            let archive_name = format!("dbmaster-{new_version}-windows-x86_64.zip");
             let url = format!(
                 "https://github.com/Supersynergy/DBviewy/releases/download/{new_version}/{archive_name}"
             );
 
             let bytes = ureq::get(&url)
-                .header("User-Agent", &format!("octa/{}", VERSION))
+                .header("User-Agent", &format!("dbmaster/{}", VERSION))
                 .call()
                 .map_err(|e| failed("errs.upd_download_failed", e))?
                 .body_mut()
@@ -369,7 +392,7 @@ impl OctaApp {
             let mut archive =
                 zip::ZipArchive::new(cursor).map_err(|e| failed("errs.upd_archive_failed", e))?;
 
-            let binary_name = "octa.exe";
+            let binary_name = "dbmaster.exe";
             let mut found = false;
             for i in 0..archive.len() {
                 let mut file = archive
@@ -391,7 +414,7 @@ impl OctaApp {
                         && let Err(e) = std::fs::remove_file(&old_path)
                     {
                         let _ = std::fs::remove_file(&tmp_path);
-                        return Err(octa::i18n::t("errs.upd_old_leftover")
+                        return Err(dbmaster::i18n::t("errs.upd_old_leftover")
                             .replace("{path}", &old_path.display().to_string())
                             .replace("{error}", &e.to_string()));
                     }
@@ -406,7 +429,7 @@ impl OctaApp {
             }
 
             if !found {
-                return Err(octa::i18n::t("errs.upd_not_in_archive").replace("{name}", binary_name));
+                return Err(dbmaster::i18n::t("errs.upd_not_in_archive").replace("{name}", binary_name));
             }
         }
 

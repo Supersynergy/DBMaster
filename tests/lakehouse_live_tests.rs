@@ -5,8 +5,8 @@
 
 use std::path::Path;
 
-use octa::formats::lakehouse_history::{self, VersionId};
-use octa::formats::lakehouse_reader::{self, LakehouseKind};
+use dbmaster::formats::lakehouse_history::{self, VersionId};
+use dbmaster::formats::lakehouse_reader::{self, LakehouseKind};
 use serde_json::{Value, json};
 
 fn enabled() -> bool {
@@ -131,7 +131,7 @@ fn delta_versions_read_and_compare() {
     assert_eq!(d.table.columns[0].name, "change");
     assert_eq!(
         d.table.get(0, 0),
-        Some(&octa::data::CellValue::String("added".into()))
+        Some(&dbmaster::data::CellValue::String("added".into()))
     );
     let d = diff(1, 2);
     assert_eq!((d.added, d.removed), (0, 1));

@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::folder_compare::{FileEntry, FolderListing, compare_table};
+use dbmaster::data::folder_compare::{FileEntry, FolderListing, compare_table};
 
 fn listing(label: &str, files: &[(&str, u64)]) -> FolderListing {
     FolderListing {

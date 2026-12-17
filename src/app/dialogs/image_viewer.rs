@@ -4,11 +4,11 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::links::{detect_image_url, detect_url};
-use octa::data::{CellValue, DataTable};
-use octa::i18n::t;
-use octa::ui::icons::{self, Icon};
-use octa::ui::settings::{
+use dbmaster::data::links::{detect_image_url, detect_url};
+use dbmaster::data::{CellValue, DataTable};
+use dbmaster::i18n::t;
+use dbmaster::ui::icons::{self, Icon};
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
 
@@ -56,7 +56,7 @@ fn row_images(table: &DataTable, row: usize) -> Vec<ImageItem> {
         .filter_map(|(_, _, url)| url.strip_prefix("dbviewy-media:"))
         .collect();
     if !embedded.is_empty() {
-        use octa::data::transform::hash_columns::HashColumnsAlgo;
+        use dbmaster::data::transform::hash_columns::HashColumnsAlgo;
         images.retain(|(_, _, url)| {
             detect_url(url).is_none()
                 || !embedded.contains(HashColumnsAlgo::Sha256.hex(url.as_bytes()).as_str())
@@ -67,10 +67,10 @@ fn row_images(table: &DataTable, row: usize) -> Vec<ImageItem> {
     if table
         .db_meta
         .as_ref()
-        .is_some_and(|meta| meta.table_name == octa::data::embedded_media::ALBUM)
+        .is_some_and(|meta| meta.table_name == dbmaster::data::embedded_media::ALBUM)
         && images
             .iter()
-            .any(|(_, _, url)| octa::data::embedded_media::is_reference(url))
+            .any(|(_, _, url)| dbmaster::data::embedded_media::is_reference(url))
     {
         images.retain(|(col, _, _)| table.columns[*col].name != "Quelle");
     }
@@ -234,11 +234,12 @@ pub(crate) fn render_image_viewer(app: &mut OctaApp, ctx: &egui::Context) {
                             .position(|table| table.name == meta.table_name)
                     })
                     .unwrap_or(0);
-                app.pending_table_picker = Some(octa::ui::table_picker::TablePickerState {
+                app.pending_table_picker = Some(dbmaster::ui::table_picker::TablePickerState {
                     path,
                     format_name: "SQLite".into(),
                     tables,
                     selected,
+                    ticked: Default::default(),
                     visible_rows: app.settings.table_picker_visible_rows,
                 });
                 app.gallery_table_picker = true;
@@ -360,7 +361,7 @@ fn draw_toolbar(ui: &mut egui::Ui, tab: &TabState, st: &mut ImageViewerState, cl
     let mut fit = false;
     let mut pct = false;
     let mut open_url = false;
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         first = icons::icon_button(
             ui,
             st.row_pos > 0 || st.pos > 0,
@@ -561,7 +562,7 @@ fn draw_picture(
                 ui.label(RichText::new(err).weak().monospace());
                 if item.as_ref().is_some_and(|it| {
                     detect_url(&it.url).is_none()
-                        && !octa::data::embedded_media::is_reference(&it.url)
+                        && !dbmaster::data::embedded_media::is_reference(&it.url)
                 }) && ui.button(t("dialog.dbx_choose")).clicked()
                     && let Some(dir) = rfd::FileDialog::new().pick_folder()
                     && let Err(e) = app.image_cache.allow_local_directory(&dir)
@@ -621,7 +622,7 @@ fn draw_filmstrip(ui: &mut egui::Ui, app: &OctaApp, st: &mut ImageViewerState) {
                 let preview =
                     row_sources(&tab.table, tab.filtered_rows[i]).min_by_key(|(_, thumb, url)| {
                         (
-                            !octa::data::embedded_media::is_reference(url),
+                            !dbmaster::data::embedded_media::is_reference(url),
                             !thumb,
                             detect_url(url).is_some(),
                         )

@@ -6,20 +6,20 @@
 //!
 //! The conditions reuse the conditional-formatting comparison operators
 //! ([`CondOp`]); the evaluation is the pure
-//! [`octa::data::transform::build_case_column`]. Apply materialises the result
+//! [`dbmaster::data::transform::build_case_column`]. Apply materialises the result
 //! as a new column via [`DataTable::insert_column`] + [`DataTable::set`] (so it
 //! is undoable, like the Insert-column and Transform dialogs).
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::conditional_format::CondOp;
-use octa::data::retype::TargetType;
-use octa::data::transform::{
+use dbmaster::data::conditional_format::CondOp;
+use dbmaster::data::retype::TargetType;
+use dbmaster::data::transform::{
     CaseCond, CaseRule, CaseSpec, build_case_column, infer_case_column_type,
 };
-use octa::data::value_frequency::{BinningMode, compute_value_frequency};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::value_frequency::{BinningMode, compute_value_frequency};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{ConditionalColumnState, OctaApp};
 
@@ -60,7 +60,7 @@ pub(crate) fn render_conditional_column_dialog(app: &mut OctaApp, ctx: &egui::Co
         if dialog_header(
             ui,
             "ccol_header",
-            RichText::new(octa::i18n::t("ccol.title")),
+            RichText::new(dbmaster::i18n::t("ccol.title")),
             &mut size,
         ) {
             close = true;
@@ -73,12 +73,12 @@ pub(crate) fn render_conditional_column_dialog(app: &mut OctaApp, ctx: &egui::Co
         egui::Panel::bottom("ccol_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("ccol.apply")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("ccol.apply")).clicked() {
                         apply = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.close")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                             close = true;
                         }
                     });
@@ -87,7 +87,7 @@ pub(crate) fn render_conditional_column_dialog(app: &mut OctaApp, ctx: &egui::Co
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("ccol.desc"))
+                RichText::new(dbmaster::i18n::t("ccol.desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -104,19 +104,19 @@ pub(crate) fn render_conditional_column_dialog(app: &mut OctaApp, ctx: &egui::Co
                 .num_columns(2)
                 .spacing([12.0, 6.0])
                 .show(ui, |ui| {
-                    octa::ui::control_row::pin_control_height(ui);
-                    ui.label(octa::i18n::t("ccol.new_name"));
+                    dbmaster::ui::control_row::pin_control_height(ui);
+                    ui.label(dbmaster::i18n::t("ccol.new_name"));
                     field(
                         ui,
                         180.0,
                         egui::TextEdit::singleline(&mut st.new_name)
-                            .hint_text(octa::i18n::t("ccol.default_name")),
+                            .hint_text(dbmaster::i18n::t("ccol.default_name")),
                     );
                     ui.end_row();
 
-                    ui.label(octa::i18n::t("ccol.type_label"));
+                    ui.label(dbmaster::i18n::t("ccol.type_label"));
                     let type_label = |t: Option<TargetType>| {
-                        octa::i18n::t(t.map_or("ccol.type_auto", TargetType::i18n_key))
+                        dbmaster::i18n::t(t.map_or("ccol.type_auto", TargetType::i18n_key))
                     };
                     egui::ComboBox::from_id_salt("ccol_type")
                         .selected_text(type_label(st.output_type))
@@ -133,11 +133,11 @@ pub(crate) fn render_conditional_column_dialog(app: &mut OctaApp, ctx: &egui::Co
                             }
                         })
                         .response
-                        .on_hover_text(octa::i18n::t("ccol.type_hint"));
+                        .on_hover_text(dbmaster::i18n::t("ccol.type_hint"));
                     ui.end_row();
 
-                    ui.label(octa::i18n::t("ccol.position"));
-                    octa::ui::control_row::control_line(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("ccol.position"));
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
                         let buf_empty = st.insert_pos_text.is_empty();
                         let valid = buf_empty
                             || st
@@ -158,7 +158,7 @@ pub(crate) fn render_conditional_column_dialog(app: &mut OctaApp, ctx: &egui::Co
 
             if let Some(err) = &st.error {
                 ui.add_space(6.0);
-                octa::ui::message::selectable_message_sized(
+                dbmaster::ui::message::selectable_message_sized(
                     ui,
                     ui.visuals().error_fg_color,
                     err,
@@ -216,7 +216,7 @@ enum RuleEdit {
 /// a fixed `+ 10` was shorter than a plain button under the themes that pad
 /// buttons by 6-7px, so the title bar and footer buttons stood taller.
 fn control_h(ui: &egui::Ui) -> f32 {
-    octa::ui::control_row::control_height(ui)
+    dbmaster::ui::control_row::control_height(ui)
 }
 
 /// A text field of exactly `w` x [`control_h`], its text centred vertically.
@@ -285,7 +285,7 @@ fn keyword_width(ui: &egui::Ui) -> f32 {
     ["ccol.if", "ccol.elseif", "ccol.then", "ccol.else"]
         .into_iter()
         .map(|k| {
-            ui.fonts_mut(|f| f.layout_no_wrap(octa::i18n::t(k), font.clone(), colour))
+            ui.fonts_mut(|f| f.layout_no_wrap(dbmaster::i18n::t(k), font.clone(), colour))
                 .size()
                 .x
         })
@@ -298,14 +298,14 @@ fn keyword(text: String) -> RichText {
 }
 
 fn join_label(all: bool) -> String {
-    octa::i18n::t(if all { "ccol.and" } else { "ccol.or" })
+    dbmaster::i18n::t(if all { "ccol.and" } else { "ccol.or" })
 }
 
 /// What the rule list's lines share while it draws.
 struct RuleCtx<'a> {
     kw_w: f32,
     cols: &'a [String],
-    table: &'a octa::data::DataTable,
+    table: &'a dbmaster::data::DataTable,
     lists: &'a mut std::collections::HashMap<usize, ValueList>,
     edit: Option<RuleEdit>,
 }
@@ -318,7 +318,7 @@ fn rule_list(
     ui: &mut egui::Ui,
     st: &mut ConditionalColumnState,
     cols: &[String],
-    table: &octa::data::DataTable,
+    table: &dbmaster::data::DataTable,
 ) {
     // Taken out for the list's duration: the rules are borrowed mutably there.
     let mut value_lists = std::mem::take(&mut st.value_lists);
@@ -350,13 +350,13 @@ fn rule_list(
                     card(ui, |ui| {
                         control_row(ui, |ui| {
                             keyword_cell(ui, cx.kw_w, |ui| {
-                                ui.label(keyword(octa::i18n::t("ccol.else")))
+                                ui.label(keyword(dbmaster::i18n::t("ccol.else")))
                             });
                             field(
                                 ui,
                                 FIELD_W,
                                 egui::TextEdit::singleline(&mut st.else_output)
-                                    .hint_text(octa::i18n::t("ccol.output_hint")),
+                                    .hint_text(dbmaster::i18n::t("ccol.output_hint")),
                             );
                         });
                     });
@@ -367,7 +367,7 @@ fn rule_list(
     st.value_lists = value_lists;
 
     if ui
-        .button(format!("+ {}", octa::i18n::t("ccol.add_rule")))
+        .button(format!("+ {}", dbmaster::i18n::t("ccol.add_rule")))
         .clicked()
     {
         st.rules.push(CaseRule::new());
@@ -404,8 +404,8 @@ fn rule_card(
     control_row(ui, |ui| {
         blank(ui, cx.kw_w);
         if ui
-            .button(format!("+ {}", octa::i18n::t("ccol.add_condition")))
-            .on_hover_text(octa::i18n::t("ccol.add_condition_hint"))
+            .button(format!("+ {}", dbmaster::i18n::t("ccol.add_condition")))
+            .on_hover_text(dbmaster::i18n::t("ccol.add_condition_hint"))
             .clicked()
         {
             cx.edit = Some(RuleEdit::AddCond(i));
@@ -414,29 +414,29 @@ fn rule_card(
 
     control_row(ui, |ui| {
         keyword_cell(ui, cx.kw_w, |ui| {
-            ui.label(keyword(octa::i18n::t("ccol.then")))
+            ui.label(keyword(dbmaster::i18n::t("ccol.then")))
         });
         field(
             ui,
             FIELD_W,
             egui::TextEdit::singleline(&mut rule.output)
-                .hint_text(octa::i18n::t("ccol.output_hint")),
+                .hint_text(dbmaster::i18n::t("ccol.output_hint")),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_button(ui, true, "\u{2715}")
-                .on_hover_text(octa::i18n::t("dialog.cnf_remove"))
+                .on_hover_text(dbmaster::i18n::t("dialog.cnf_remove"))
                 .clicked()
             {
                 cx.edit = Some(RuleEdit::Remove(i));
             }
             if icon_button(ui, i + 1 < rule_count, "v")
-                .on_hover_text(octa::i18n::t("dialog.cnf_move_down"))
+                .on_hover_text(dbmaster::i18n::t("dialog.cnf_move_down"))
                 .clicked()
             {
                 cx.edit = Some(RuleEdit::Down(i));
             }
             if icon_button(ui, i > 0, "^")
-                .on_hover_text(octa::i18n::t("dialog.cnf_move_up"))
+                .on_hover_text(dbmaster::i18n::t("dialog.cnf_move_up"))
                 .clicked()
             {
                 cx.edit = Some(RuleEdit::Up(i));
@@ -469,7 +469,7 @@ fn condition_lines(
             if k == 0 {
                 keyword_cell(ui, cx.kw_w, |ui| match j {
                     0 => {
-                        ui.label(keyword(octa::i18n::t(if i == 0 {
+                        ui.label(keyword(dbmaster::i18n::t(if i == 0 {
                             "ccol.if"
                         } else {
                             "ccol.elseif"
@@ -487,7 +487,7 @@ fn condition_lines(
                                 }
                             })
                             .response
-                            .on_hover_text(octa::i18n::t("ccol.combine_hint"));
+                            .on_hover_text(dbmaster::i18n::t("ccol.combine_hint"));
                     }
                     _ => {
                         ui.label(keyword(join_label(*match_all)));
@@ -497,7 +497,7 @@ fn condition_lines(
                 let col_label = cond
                     .cond_col
                     .and_then(|c| cx.cols.get(c).cloned())
-                    .unwrap_or_else(|| octa::i18n::t("ccol.pick_column"));
+                    .unwrap_or_else(|| dbmaster::i18n::t("ccol.pick_column"));
                 egui::ComboBox::from_id_salt(("ccol_col", i, j))
                     .selected_text(col_label)
                     .width(FIELD_W)
@@ -526,16 +526,16 @@ fn condition_lines(
                     ui,
                     VALUE_W,
                     egui::TextEdit::singleline(&mut cond.values[k])
-                        .hint_text(octa::i18n::t("dialog.cnf_value")),
+                        .hint_text(dbmaster::i18n::t("dialog.cnf_value")),
                 )
-                .on_hover_text(octa::i18n::t("ccol.values_hint"));
+                .on_hover_text(dbmaster::i18n::t("ccol.values_hint"));
             });
 
             // Remove-value keeps its slot while there is one value, so the
             // buttons after it do not jump when a second one is added.
             if cond.values.len() > 1 {
                 if icon_button(ui, true, "\u{2715}")
-                    .on_hover_text(octa::i18n::t("ccol.remove_value_hint"))
+                    .on_hover_text(dbmaster::i18n::t("ccol.remove_value_hint"))
                     .clicked()
                 {
                     remove_value = Some(k);
@@ -547,15 +547,15 @@ fn condition_lines(
             if k == 0 {
                 value_picker(ui, id, cond, uses, cx.table, cx.lists);
                 if icon_button(ui, uses, "+")
-                    .on_hover_text(octa::i18n::t("ccol.add_value_hint"))
-                    .on_disabled_hover_text(octa::i18n::t("ccol.pick_value_no_value"))
+                    .on_hover_text(dbmaster::i18n::t("ccol.add_value_hint"))
+                    .on_disabled_hover_text(dbmaster::i18n::t("ccol.pick_value_no_value"))
                     .clicked()
                 {
                     cond.values.push(String::new());
                 }
                 if cond_count > 1
                     && icon_button(ui, true, "\u{2715}")
-                        .on_hover_text(octa::i18n::t("ccol.remove_condition_hint"))
+                        .on_hover_text(dbmaster::i18n::t("ccol.remove_condition_hint"))
                         .clicked()
                 {
                     cx.edit = Some(RuleEdit::RemoveCond(i, j));
@@ -581,7 +581,7 @@ fn value_picker(
     id: (usize, usize),
     cond: &mut CaseCond,
     uses_value: bool,
-    table: &octa::data::DataTable,
+    table: &dbmaster::data::DataTable,
     lists: &mut std::collections::HashMap<usize, ValueList>,
 ) {
     let enabled = uses_value && cond.cond_col.is_some();
@@ -612,7 +612,7 @@ fn value_picker(
                         .unwrap_or_default()
                 });
                 if list.values.is_empty() {
-                    ui.weak(octa::i18n::t("ccol.pick_value_empty"));
+                    ui.weak(dbmaster::i18n::t("ccol.pick_value_empty"));
                 }
                 // A click adds the value (into the first blank field, else a
                 // new one) or, when it is already there, takes it out again.
@@ -635,15 +635,15 @@ fn value_picker(
                 if list.unique > list.values.len() {
                     ui.separator();
                     ui.weak(
-                        octa::i18n::t("ccol.pick_value_capped")
+                        dbmaster::i18n::t("ccol.pick_value_capped")
                             .replace("{n}", &list.values.len().to_string())
                             .replace("{total}", &list.unique.to_string()),
                     );
                 }
             })
             .response;
-        resp.on_hover_text(octa::i18n::t("ccol.pick_value_hint"))
-            .on_disabled_hover_text(octa::i18n::t(disabled_hint));
+        resp.on_hover_text(dbmaster::i18n::t("ccol.pick_value_hint"))
+            .on_disabled_hover_text(dbmaster::i18n::t(disabled_hint));
     });
 }
 
@@ -662,13 +662,13 @@ fn apply_conditional_column(
     col_names: &[String],
 ) -> Result<(), String> {
     if app.is_readonly() {
-        return Err(octa::i18n::t("transform.readonly"));
+        return Err(dbmaster::i18n::t("transform.readonly"));
     }
     // At least one usable rule, or an else output, must be present, otherwise
     // the column would be all-empty.
     let usable_rules = st.rules.iter().any(|r| r.is_usable());
     if !usable_rules && st.else_output.trim().is_empty() {
-        return Err(octa::i18n::t("ccol.need_rule"));
+        return Err(dbmaster::i18n::t("ccol.need_rule"));
     }
 
     let active = app.active_tab;
@@ -681,7 +681,7 @@ fn apply_conditional_column(
 
     let base = st.new_name.trim();
     let name =
-        octa::data::recipe::unique_name(col_names, if base.is_empty() { "derived" } else { base });
+        dbmaster::data::recipe::unique_name(col_names, if base.is_empty() { "derived" } else { base });
     let idx = st
         .insert_pos_text
         .trim()
@@ -707,7 +707,7 @@ fn apply_conditional_column(
     // A chosen type goes through Change type, so values that do not fit keep
     // their text as problem cells (F10) and the status line says how many.
     if let Some(target) = st.output_type {
-        app.run_retype(idx, target);
+        app.run_retype(&[idx], target);
     }
     Ok(())
 }

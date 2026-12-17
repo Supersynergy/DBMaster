@@ -1,17 +1,17 @@
 //! Data-validation dialog. Edits the active tab's session-scoped list of
 //! [`ValidationRule`]s. Cells that fail a rule are painted red by the table
 //! renderer (the violation set is recomputed in `recompute_filter`, see
-//! `octa::data::validation`). Rules apply live: any change marks the tab
+//! `dbmaster::data::validation`). Rules apply live: any change marks the tab
 //! `filter_dirty` so the violation set is rebuilt, so there is no Apply step.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::DataTable;
-use octa::data::conditional_format::CondOp;
-use octa::data::validation::rules_file;
-use octa::data::validation::{ValidationKind, ValidationRule};
-use octa::ui::settings::{
+use dbmaster::data::DataTable;
+use dbmaster::data::conditional_format::CondOp;
+use dbmaster::data::validation::rules_file;
+use dbmaster::data::validation::{ValidationKind, ValidationRule};
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
 
@@ -50,7 +50,7 @@ struct ValueList {
 
 /// The values of `col`, recomputed only when the table changes.
 fn value_list(ctx: &egui::Context, table: &DataTable, col: usize) -> ValueList {
-    use octa::data::value_frequency::{BinningMode, compute_value_frequency};
+    use dbmaster::data::value_frequency::{BinningMode, compute_value_frequency};
     // The rows' address tells two tabs apart whose counts happen to match.
     let key = (
         table.rows.as_ptr() as usize,
@@ -97,7 +97,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         .table
         .columns
         .iter()
-        .map(|c| octa::data::times::TimeKind::of_type(&c.data_type).is_some())
+        .map(|c| dbmaster::data::times::TimeKind::of_type(&c.data_type).is_some())
         .collect();
 
     let mut rules = app.tabs[app.active_tab].validation_rules.clone();
@@ -143,7 +143,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "val_header",
-            RichText::new(octa::i18n::t("dialog.val_title")),
+            RichText::new(dbmaster::i18n::t("dialog.val_title")),
             &mut size,
         ) {
             close_requested = true;
@@ -156,8 +156,8 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("val_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("dialog.cnf_add_rule")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("dialog.cnf_add_rule")).clicked() {
                         rules.push(ValidationRule {
                             column: None,
                             kind: ValidationKind::NotNull,
@@ -165,22 +165,22 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         changed = true;
                     }
                     if !rules.is_empty()
-                        && ui.button(octa::i18n::t("dialog.cnf_clear_all")).clicked()
+                        && ui.button(dbmaster::i18n::t("dialog.cnf_clear_all")).clicked()
                     {
                         rules.clear();
                         changed = true;
                     }
                     if !rules.is_empty()
                         && ui
-                            .button(octa::i18n::t("rules.save"))
-                            .on_hover_text(octa::i18n::t("rules.save_hint"))
+                            .button(dbmaster::i18n::t("rules.save"))
+                            .on_hover_text(dbmaster::i18n::t("rules.save_hint"))
                             .clicked()
                     {
                         save_requested = true;
                     }
                     if ui
-                        .button(octa::i18n::t("rules.load"))
-                        .on_hover_text(octa::i18n::t("rules.load_hint"))
+                        .button(dbmaster::i18n::t("rules.load"))
+                        .on_hover_text(dbmaster::i18n::t("rules.load_hint"))
                         .clicked()
                     {
                         load_requested = true;
@@ -189,7 +189,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     if !rules.is_empty() {
                         ui.label(
                             RichText::new(
-                                octa::i18n::t("dialog.val_violations")
+                                dbmaster::i18n::t("dialog.val_violations")
                                     .replace("{n}", &violation_count.to_string()),
                             )
                             .size(11.0)
@@ -197,7 +197,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.close")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                             close_requested = true;
                         }
                     });
@@ -206,7 +206,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("dialog.val_desc"))
+                RichText::new(dbmaster::i18n::t("dialog.val_desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -223,12 +223,12 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         .num_columns(4)
                         .spacing([8.0, 6.0])
                         .show(ui, |ui| {
-                            octa::ui::control_row::pin_control_height(ui);
+                            dbmaster::ui::control_row::pin_control_height(ui);
                             for (i, rule) in rules.iter_mut().enumerate() {
                                 {
                                     // Column picker: "(any)" or a specific column.
                                     let col_label = match rule.column {
-                                        None => octa::i18n::t("dialog.cnf_any_column"),
+                                        None => dbmaster::i18n::t("dialog.cnf_any_column"),
                                         Some(c) => col_names
                                             .get(c)
                                             .cloned()
@@ -241,7 +241,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                             if ui
                                                 .selectable_label(
                                                     rule.column.is_none(),
-                                                    octa::i18n::t("dialog.cnf_any_column"),
+                                                    dbmaster::i18n::t("dialog.cnf_any_column"),
                                                 )
                                                 .clicked()
                                             {
@@ -261,17 +261,17 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
                                     // Kind picker.
                                     let kind_combo = egui::ComboBox::from_id_salt(("val_kind", i))
-                                        .selected_text(octa::i18n::t(rule.kind.i18n_key()))
+                                        .selected_text(dbmaster::i18n::t(rule.kind.i18n_key()))
                                         .width(150.0)
                                         .show_ui(ui, |ui| {
                                             for kind in ValidationKind::all() {
                                                 let selected = rule.kind.same_variant(&kind);
                                                 let mut item = ui.selectable_label(
                                                     selected,
-                                                    octa::i18n::t(kind.i18n_key()),
+                                                    dbmaster::i18n::t(kind.i18n_key()),
                                                 );
                                                 if let Some(h) = kind.hint_key() {
-                                                    item = item.on_hover_text(octa::i18n::t(h));
+                                                    item = item.on_hover_text(dbmaster::i18n::t(h));
                                                 }
                                                 if item.clicked() && !selected {
                                                     rule.kind = kind;
@@ -280,13 +280,13 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                             }
                                         });
                                     if let Some(h) = rule.kind.hint_key() {
-                                        kind_combo.response.on_hover_text(octa::i18n::t(h));
+                                        kind_combo.response.on_hover_text(dbmaster::i18n::t(h));
                                     }
 
                                     // Per-kind parameter widgets, kept in one grid
                                     // cell so a rule with two of them (Range) does not
                                     // shift the remove button out of its column.
-                                    octa::ui::control_row::control_line(ui, |ui| {
+                                    dbmaster::ui::control_row::control_line(ui, |ui| {
                                         if kind_params(ui, i, rule, &col_names, &time_cols) {
                                             changed = true;
                                         }
@@ -301,7 +301,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                             [24.0, ui.spacing().interact_size.y],
                                             egui::Button::new("X"),
                                         )
-                                        .on_hover_text(octa::i18n::t("dialog.cnf_remove"))
+                                        .on_hover_text(dbmaster::i18n::t("dialog.cnf_remove"))
                                         .clicked()
                                     {
                                         remove_idx = Some(i);
@@ -330,7 +330,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     }
                     if rules.is_empty() {
                         ui.label(
-                            RichText::new(octa::i18n::t("dialog.val_empty"))
+                            RichText::new(dbmaster::i18n::t("dialog.val_empty"))
                                 .size(11.0)
                                 .color(ui.visuals().weak_text_color()),
                         );
@@ -354,7 +354,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         let msg = match rules_file::save(&path, &file) {
             Ok(()) => (
                 true,
-                octa::i18n::t("rules.saved").replace("{path}", &path.display().to_string()),
+                dbmaster::i18n::t("rules.saved").replace("{path}", &path.display().to_string()),
             ),
             Err(e) => (false, format!("{e:#}")),
         };
@@ -374,7 +374,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 if unknown.is_empty() {
                     (
                         true,
-                        octa::i18n::t("rules.loaded").replace("{n}", &n.to_string()),
+                        dbmaster::i18n::t("rules.loaded").replace("{n}", &n.to_string()),
                     )
                 } else {
                     // Naming what could not be applied, rather than dropping it
@@ -382,7 +382,7 @@ pub(crate) fn render_validation_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     // otherwise look like it still checks everything.
                     (
                         false,
-                        octa::i18n::t("rules.unknown_columns")
+                        dbmaster::i18n::t("rules.unknown_columns")
                             .replace("{n}", &unknown.len().to_string())
                             .replace("{names}", &unknown.join(", ")),
                     )
@@ -435,9 +435,9 @@ fn kind_params(
             // No parameters.
         }
         ValidationKind::Range { min, max } => {
-            ui.label(octa::i18n::t("dialog.val_min"));
+            ui.label(dbmaster::i18n::t("dialog.val_min"));
             changed |= opt_f64_field(ui, ui.id().with(("val_min", idx, time)), min, time);
-            ui.label(octa::i18n::t("dialog.val_max"));
+            ui.label(dbmaster::i18n::t("dialog.val_max"));
             changed |= opt_f64_field(ui, ui.id().with(("val_max", idx, time)), max, time);
         }
         ValidationKind::Regex(pattern) => {
@@ -445,7 +445,7 @@ fn kind_params(
                 .add(
                     egui::TextEdit::singleline(pattern)
                         .desired_width(160.0)
-                        .hint_text(octa::i18n::t("dialog.val_pattern")),
+                        .hint_text(dbmaster::i18n::t("dialog.val_pattern")),
                 )
                 .changed()
             {
@@ -458,7 +458,7 @@ fn kind_params(
         ValidationKind::CompareColumn { op, other } => {
             if !has_column {
                 ui.label(
-                    egui::RichText::new(octa::i18n::t("valrule.needs_column"))
+                    egui::RichText::new(dbmaster::i18n::t("valrule.needs_column"))
                         .weak()
                         .size(11.0),
                 );
@@ -475,7 +475,7 @@ fn kind_params(
                     }
                 })
                 .response
-                .on_hover_text(octa::i18n::t("valrule.cmp_op_hint"));
+                .on_hover_text(dbmaster::i18n::t("valrule.cmp_op_hint"));
             egui::ComboBox::from_id_salt(("val_cmp_other", idx))
                 .selected_text(col_names.get(*other).cloned().unwrap_or_default())
                 .width(120.0)
@@ -488,14 +488,14 @@ fn kind_params(
                     }
                 })
                 .response
-                .on_hover_text(octa::i18n::t("valrule.cmp_other_hint"));
+                .on_hover_text(dbmaster::i18n::t("valrule.cmp_other_hint"));
         }
         ValidationKind::OneOf(values) => {
-            let label = octa::i18n::t("valrule.values").replace("{n}", &values.len().to_string());
+            let label = dbmaster::i18n::t("valrule.values").replace("{n}", &values.len().to_string());
             let button = ui.add_enabled(has_column, egui::Button::new(label));
             if button
-                .on_hover_text(octa::i18n::t("valrule.values_hint"))
-                .on_disabled_hover_text(octa::i18n::t("valrule.needs_column"))
+                .on_hover_text(dbmaster::i18n::t("valrule.values_hint"))
+                .on_disabled_hover_text(dbmaster::i18n::t("valrule.needs_column"))
                 .clicked()
             {
                 ui.data_mut(|d| d.insert_temp(one_of_id(), Some(idx)));
@@ -518,15 +518,15 @@ fn one_of_panel(
     let mut find: String = ui.data(|d| d.get_temp(find_id)).unwrap_or_default();
     let mut add: String = ui.data(|d| d.get_temp(add_id)).unwrap_or_default();
 
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         ui.label(
-            egui::RichText::new(octa::i18n::t("valrule.values_title").replace("{column}", column))
+            egui::RichText::new(dbmaster::i18n::t("valrule.values_title").replace("{column}", column))
                 .strong(),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .button(octa::i18n::t("valrule.done"))
-                .on_hover_text(octa::i18n::t("valrule.done_hint"))
+                .button(dbmaster::i18n::t("valrule.done"))
+                .on_hover_text(dbmaster::i18n::t("valrule.done_hint"))
                 .clicked()
             {
                 ui.data_mut(|d| d.insert_temp(one_of_id(), None::<usize>));
@@ -535,7 +535,7 @@ fn one_of_panel(
     });
     if list.partial {
         ui.label(
-            egui::RichText::new(octa::i18n::t("valrule.loaded_only"))
+            egui::RichText::new(dbmaster::i18n::t("valrule.loaded_only"))
                 .weak()
                 .size(11.0),
         );
@@ -543,18 +543,18 @@ fn one_of_panel(
     if list.unique > MAX_LISTED {
         ui.label(
             egui::RichText::new(
-                octa::i18n::t("valrule.too_many").replace("{n}", &list.unique.to_string()),
+                dbmaster::i18n::t("valrule.too_many").replace("{n}", &list.unique.to_string()),
             )
             .weak()
             .size(11.0),
         );
     } else {
-        octa::ui::control_row::control_text_edit(
+        dbmaster::ui::control_row::control_text_edit(
             ui,
             220.0,
-            egui::TextEdit::singleline(&mut find).hint_text(octa::i18n::t("valrule.find")),
+            egui::TextEdit::singleline(&mut find).hint_text(dbmaster::i18n::t("valrule.find")),
         )
-        .on_hover_text(octa::i18n::t("valrule.find_hint"));
+        .on_hover_text(dbmaster::i18n::t("valrule.find_hint"));
         let needle = find.trim().to_lowercase();
         egui::ScrollArea::vertical()
             .id_salt("octa_validation_one_of_list")
@@ -586,7 +586,7 @@ fn one_of_panel(
                     .collect();
                 for value in extra {
                     let mut on = true;
-                    let label = format!("{value}  ({})", octa::i18n::t("valrule.not_in_data"));
+                    let label = format!("{value}  ({})", dbmaster::i18n::t("valrule.not_in_data"));
                     if ui.checkbox(&mut on, label).changed() && !on {
                         values.retain(|v| *v != value);
                         changed = true;
@@ -594,17 +594,17 @@ fn one_of_panel(
                 }
             });
     }
-    octa::ui::control_row::control_line(ui, |ui| {
-        octa::ui::control_row::control_text_edit(
+    dbmaster::ui::control_row::control_line(ui, |ui| {
+        dbmaster::ui::control_row::control_text_edit(
             ui,
             180.0,
-            egui::TextEdit::singleline(&mut add).hint_text(octa::i18n::t("valrule.add_value")),
+            egui::TextEdit::singleline(&mut add).hint_text(dbmaster::i18n::t("valrule.add_value")),
         )
-        .on_hover_text(octa::i18n::t("valrule.add_value_hint"));
+        .on_hover_text(dbmaster::i18n::t("valrule.add_value_hint"));
         let ready = !add.is_empty() && !values.contains(&add);
         if ui
-            .add_enabled(ready, egui::Button::new(octa::i18n::t("valrule.add")))
-            .on_hover_text(octa::i18n::t("valrule.add_value_hint"))
+            .add_enabled(ready, egui::Button::new(dbmaster::i18n::t("valrule.add")))
+            .on_hover_text(dbmaster::i18n::t("valrule.add_value_hint"))
             .clicked()
         {
             values.push(std::mem::take(&mut add));
@@ -624,7 +624,7 @@ fn one_of_panel(
 /// With `time`, the value is seconds, typed and shown as a clock time or
 /// duration (`08:30`, `26:00:00`); a plain number still reads as seconds.
 fn opt_f64_field(ui: &mut egui::Ui, id: egui::Id, value: &mut Option<f64>, time: bool) -> bool {
-    use octa::data::times::{DurationStyle, format_duration, read_time_text};
+    use dbmaster::data::times::{DurationStyle, format_duration, read_time_text};
     let shown = |v: f64| {
         if time {
             format_duration((v * 1e9).round() as i64, DurationStyle::Clock)
@@ -661,7 +661,7 @@ fn usize_field(ui: &mut egui::Ui, id: egui::Id, value: &mut usize) -> bool {
     let resp = ui.add(
         egui::TextEdit::singleline(&mut buf)
             .desired_width(60.0)
-            .hint_text(octa::i18n::t("dialog.val_max")),
+            .hint_text(dbmaster::i18n::t("dialog.val_max")),
     );
     let mut changed = false;
     if resp.changed() {

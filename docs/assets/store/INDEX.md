@@ -6,10 +6,10 @@ assembles these into an import folder; nothing here is copied by hand.
 ## Images
 
 - `store-tile-300x300.png` - the 300x300 Store logo. Rendered from
-  `assets/octa-rose.svg` (not from `assets/octa-rose.png`, which is 256px and
+  `assets/dbmaster-rose.svg` (not from `assets/dbmaster-rose.png`, which is 256px and
   would have to be upscaled):
 
-      magick -background none -density 1200 assets/octa-rose.svg \
+      magick -background none -density 1200 assets/dbmaster-rose.svg \
              -resize 300x300 -depth 8 \
              PNG32:docs/assets/store/store-tile-300x300.png
 
@@ -23,9 +23,9 @@ assembles these into an import folder; nothing here is copied by hand.
 - `store-tile-150x150.png` and `store-tile-71x71.png` - the two smaller Store
   logos, in emerald and blue rather than the rose of the 300x300 one:
 
-      rsvg-convert -w 150 -h 150 assets/octa-emerald.svg \
+      rsvg-convert -w 150 -h 150 assets/dbmaster-emerald.svg \
                    -o docs/assets/store/store-tile-150x150.png
-      rsvg-convert -w 71 -h 71 assets/octa-blue.svg \
+      rsvg-convert -w 71 -h 71 assets/dbmaster-blue.svg \
                    -o docs/assets/store/store-tile-71x71.png
 
   Partner Center only uses them when `OverrideLogosForWin10` is `True`, so

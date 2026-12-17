@@ -19,9 +19,9 @@ impl ChatPanelState {
         let send = ui
             .add_enabled(
                 !running && !self.input.trim().is_empty(),
-                egui::Button::image(octa::ui::icons::icon_image(ui, octa::ui::icons::Icon::Send)),
+                egui::Button::image(dbmaster::ui::icons::icon_image(ui, dbmaster::ui::icons::Icon::Send)),
             )
-            .on_hover_text(octa::i18n::t("chat.send"))
+            .on_hover_text(dbmaster::i18n::t("chat.send"))
             .clicked();
         self.voice
             .show_with_label(ui, &mut self.input, &mut self.focus_input, source, "🎙");

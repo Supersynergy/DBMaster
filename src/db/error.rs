@@ -1,14 +1,14 @@
 //! Who stopped a database action, said in front of its error.
 //!
-//! An error the database returned, a conversation that broke off and Octa's
+//! An error the database returned, a conversation that broke off and DBMaster's
 //! own refusal (see [`super::ensure_write_allowed`]) used to read alike, so
 //! nobody could tell whether to fix the statement, the network or a setting.
 //! Every connector [`super::connect`] opens is wrapped here, so each of its
 //! errors starts with one sentence naming the source:
 //!
 //! - "Databricks returned an error." for what the server itself sent,
-//! - "Octa could not finish talking to 'name'." (or "could not connect to")
-//!   for everything else: the network, a timeout, a cancel, an answer Octa
+//! - "DBMaster could not finish talking to 'name'." (or "could not connect to")
+//!   for everything else: the network, a timeout, a cancel, an answer DBMaster
 //!   could not read.
 //!
 //! The sentence ends in a line break rather than anyhow's ": ", which keeps
@@ -22,7 +22,7 @@ use std::fmt;
 use super::{DbConnector, DbEngine, DbWriteMode, DbWriteReport};
 use crate::data::DataTable;
 
-/// An error in the server's own words, for the engines Octa talks to over
+/// An error in the server's own words, for the engines DBMaster talks to over
 /// HTTP itself. The wire drivers have error types of their own, recognised
 /// in [`from_server`].
 #[derive(Debug)]
@@ -36,8 +36,22 @@ impl fmt::Display for ServerError {
 
 impl std::error::Error for ServerError {}
 
+/// Octa's own refusal from inside a connector ("Octa did not send this to
+/// 'name', because ..."), passed on as written: it is neither the server's
+/// error nor a failed conversation, and a lead naming either would mislead.
+#[derive(Debug)]
+pub struct Refusal(pub String);
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
 /// Whether the server itself sent `e` (as opposed to the network, a timeout,
-/// a cancel or Octa failing to read the answer).
+/// a cancel or DBMaster failing to read the answer).
 fn from_server(e: &anyhow::Error) -> bool {
     e.chain().any(|c| {
         c.is::<ServerError>()
@@ -101,13 +115,16 @@ impl fmt::Display for FromSink {
 
 impl std::error::Error for FromSink {}
 
-/// `e` led by who stopped it. `failed` is what Octa says when the server did
+/// `e` led by who stopped it. `failed` is what DBMaster says when the server did
 /// not: "could not connect to 'name'" or "could not finish talking to 'name'".
 fn label(engine: DbEngine, failed: &str, e: anyhow::Error) -> anyhow::Error {
+    if e.chain().any(|c| c.is::<Refusal>()) {
+        return e;
+    }
     let lead = if from_server(&e) {
         format!("{} returned an error.", engine.label())
     } else {
-        format!("Octa {failed}.")
+        format!("DBMaster {failed}.")
     };
     anyhow::Error::new(Labelled(format!("{lead}\n{e:#}")))
 }
@@ -160,6 +177,39 @@ impl DbConnector for LabelledConnector {
         });
         self.label(r)
     }
+    fn query_with_documents(
+        &mut self,
+        sql: &str,
+    ) -> anyhow::Result<(DataTable, Option<serde_json::Value>)> {
+        let r = self.inner.query_with_documents(sql).map(|(mut t, docs)| {
+            crate::data::decimal::settle_server_decimals(&mut t);
+            (t, docs)
+        });
+        self.label(r)
+    }
+    fn describe_table(
+        &mut self,
+        catalog: Option<&str>,
+        schema: &str,
+        table: &str,
+    ) -> anyhow::Result<DataTable> {
+        let r = self
+            .inner
+            .describe_table(catalog, schema, table)
+            .map(|mut t| {
+                crate::data::decimal::settle_server_decimals(&mut t);
+                t
+            });
+        self.label(r)
+    }
+    fn table_facts(
+        &mut self,
+        catalog: Option<&str>,
+        schema: &str,
+    ) -> anyhow::Result<super::overview::SchemaFacts> {
+        let r = self.inner.table_facts(catalog, schema);
+        self.label(r)
+    }
     fn engine(&self) -> DbEngine {
         self.inner.engine()
     }
@@ -181,6 +231,9 @@ impl DbConnector for LabelledConnector {
             },
         }
     }
+    fn table_stamp(&mut self, catalog: Option<&str>, schema: &str, table: &str) -> Option<String> {
+        self.inner.table_stamp(catalog, schema, table)
+    }
     fn execute(&mut self, sql: &str) -> anyhow::Result<u64> {
         let r = self.inner.execute(sql);
         self.label(r)
@@ -196,6 +249,19 @@ impl DbConnector for LabelledConnector {
         let r = self.inner.write_table(catalog, schema, table, mode, data);
         self.label(r)
     }
+    fn own_key(&mut self, schema: &str, table: &str) -> anyhow::Result<Vec<String>> {
+        let r = self.inner.own_key(schema, table);
+        self.label(r)
+    }
+    fn present(
+        &mut self,
+        schema: &str,
+        table: &str,
+        data: &DataTable,
+    ) -> anyhow::Result<std::collections::HashSet<usize>> {
+        let r = self.inner.present(schema, table, data);
+        self.label(r)
+    }
     fn check_rows_writable(
         &self,
         columns: &[crate::data::ColumnInfo],
@@ -208,6 +274,10 @@ impl DbConnector for LabelledConnector {
     }
     fn dry_run_bytes(&mut self, sql: &str) -> anyhow::Result<u64> {
         let r = self.inner.dry_run_bytes(sql);
+        self.label(r)
+    }
+    fn explain_json(&mut self, query: &str) -> anyhow::Result<serde_json::Value> {
+        let r = self.inner.explain_json(query);
         self.label(r)
     }
 }

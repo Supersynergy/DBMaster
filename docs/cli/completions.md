@@ -3,11 +3,11 @@
 Print a shell completion script to stdout.
 
 ```bash
-octa --completions zsh
-octa --completions bash
-octa --completions fish
-octa --completions powershell
-octa --completions elvish
+dbmaster --completions zsh
+dbmaster --completions bash
+dbmaster --completions fish
+dbmaster --completions powershell
+dbmaster --completions elvish
 ```
 
 The script is generated from Octa's own argument list, so every flag `--help`
@@ -20,9 +20,9 @@ Nothing is written to disk, so you can wire it into the shell you are sitting
 in:
 
 ```bash
-eval "$(octa --completions zsh)"      # zsh
-eval "$(octa --completions bash)"     # bash
-octa --completions fish | source      # fish
+eval "$(dbmaster --completions zsh)"      # zsh
+eval "$(dbmaster --completions bash)"     # bash
+dbmaster --completions fish | source      # fish
 ```
 
 Put the same line in `~/.zshrc`, `~/.bashrc` or
@@ -35,9 +35,9 @@ under the prefix it is installing to:
 
 | Shell | File                                                |
 |-------|-----------------------------------------------------|
-| bash  | `$PREFIX/share/bash-completion/completions/octa`    |
+| bash  | `$PREFIX/share/bash-completion/completions/dbmaster`    |
 | zsh   | `$PREFIX/share/zsh/site-functions/_octa`            |
-| fish  | `$PREFIX/share/fish/vendor_completions.d/octa.fish` |
+| fish  | `$PREFIX/share/fish/vendor_completions.d/dbmaster.fish` |
 
 A system-wide install (`sudo ./install.sh`, prefix `/usr` or `/usr/local`)
 lands in the directories every shell already reads. A user-local install

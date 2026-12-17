@@ -6,7 +6,7 @@ what comes back into a new column. This is the CLI surface of the app's
 per-host limits and cooldowns, a six-hour page cache.
 
 ```
-octa --enrich FILE --enrich-on COL [--enrich-target NAME] \
+dbmaster --enrich FILE --enrich-on COL [--enrich-target NAME] \
      [--enrich-extract status|text|pattern|search] [--enrich-pattern RE] \
      [--enrich-limit N] [--enrich-top-k N] [--enrich-cell-chars N] \
      [--enrich-provenance] [--enrich-refresh] [--enrich-only-missing] \
@@ -44,10 +44,10 @@ stderr.
 ## Examples
 
 ```
-octa --enrich lots.csv --enrich-on url -f csv > live.csv
-octa --enrich lots.csv --enrich-on url --enrich-extract pattern \
+dbmaster --enrich lots.csv --enrich-on url -f csv > live.csv
+dbmaster --enrich lots.csv --enrich-on url --enrich-extract pattern \
      --enrich-pattern '([0-9]+) Lose' --enrich-provenance
-octa --enrich lots.csv --enrich-on title --enrich-extract search \
+dbmaster --enrich lots.csv --enrich-on title --enrich-extract search \
      --enrich-pattern '([0-9]+[,.][0-9]+) ?€' --enrich-top-k 3 \
      --enrich-target live_price --enrich-provenance
 ```

@@ -24,8 +24,7 @@ impl OctaApp {
             tabs: ticked,
             folder: None,
             recursive: false,
-            positions: Vec::new(),
-            chip_offsets: Vec::new(),
+            canvas: layout::Canvas::default(),
             min_score_buf: format!("{:.2}", RelMapOptions::default().min_score),
             min_score: RelMapOptions::default().min_score,
             map: None,
@@ -38,9 +37,11 @@ impl OctaApp {
             db_tables: Vec::new(),
             db_columns: Vec::new(),
             db_fks: Vec::new(),
+            catalog_scope: None,
+            trail: None,
+            native_review: None,
             skipped_edges: 0,
             declared: false,
-            expanded: HashSet::new(),
             export_result: None,
             job: None,
             tab_sources: Vec::new(),
@@ -51,7 +52,7 @@ impl OctaApp {
     }
 
     /// The connection picked for the database source, if it still exists.
-    fn rel_map_conn(&self, st: &RelMapState) -> Option<octa::db::DbConnection> {
+    fn rel_map_conn(&self, st: &RelMapState) -> Option<dbmaster::db::DbConnection> {
         st.conn_id
             .as_ref()
             .and_then(|id| self.settings.db_connections.iter().find(|c| &c.id == id))
@@ -74,11 +75,11 @@ impl OctaApp {
         let settings = self.settings.clone();
         let ctx = ctx.clone();
 
-        let task = self.long_tasks.start(octa::i18n::t("relmap.title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("relmap.title"));
         std::thread::spawn(move || {
             let _task = task;
-            let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
-            let ssh_secret = octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+            let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+            let ssh_secret = dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
             let outcome = cache
                 .with_conn(&conn, secret.as_deref(), ssh_secret.as_deref(), |c| {
                     if conn.engine.has_catalogs() && catalog.is_none() {
@@ -120,18 +121,18 @@ impl OctaApp {
         let settings = self.settings.clone();
         let ctx = ctx.clone();
 
-        let task = self.long_tasks.start(octa::i18n::t("relmap.title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("relmap.title"));
         std::thread::spawn(move || {
             let _task = task;
             let outcome = (|| -> anyhow::Result<RelMapJob> {
-                let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+                let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
                 let ssh_secret =
-                    octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+                    dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
                 // One connection for every table, not one per table: a map of
                 // twenty boxes would otherwise open twenty connections.
                 let tables =
                     cache.with_conn(&conn, secret.as_deref(), ssh_secret.as_deref(), |c| {
-                        let mut out: Vec<(String, octa::data::DataTable)> = Vec::new();
+                        let mut out: Vec<(String, dbmaster::data::DataTable)> = Vec::new();
                         for node in &map.nodes {
                             if cancel.load(Ordering::Relaxed) {
                                 anyhow::bail!("cancelled");
@@ -140,7 +141,7 @@ impl OctaApp {
                                 .name
                                 .split_once('.')
                                 .unwrap_or(("", node.name.as_str()));
-                            let sql = octa::db::select_sample_sql(
+                            let sql = dbmaster::db::select_sample_sql(
                                 conn.engine,
                                 catalog.as_deref(),
                                 schema,
@@ -184,7 +185,7 @@ impl OctaApp {
         } else if st.declared && self.settings.db_pushdown {
             self.rel_map_conn(st).map(|conn| {
                 let froms =
-                    octa::db::pushdown::rel_measure::node_froms(&conn, st.catalog.as_deref(), &map);
+                    dbmaster::db::pushdown::rel_measure::node_froms(&conn, st.catalog.as_deref(), &map);
                 (conn, froms)
             })
         } else {
@@ -213,7 +214,7 @@ impl OctaApp {
         st.measure = Some(
             self.spawn_server_task(conn, t("relmap.measure"), move |c, stop| {
                 let mut m = map.clone();
-                octa::db::pushdown::rel_measure::run(c, engine, &froms, &mut m, stop)?;
+                dbmaster::db::pushdown::rel_measure::run(c, engine, &froms, &mut m, stop)?;
                 Ok(m)
             }),
         );
@@ -223,9 +224,9 @@ impl OctaApp {
         // Resolve the source on the UI thread: nothing is spawned for a
         // request that cannot run.
         enum Work {
-            Tables(Vec<(String, octa::data::DataTable)>),
+            Tables(Vec<(String, dbmaster::data::DataTable)>),
             Folder(PathBuf, bool),
-            Database(Box<octa::db::DbConnection>, Option<String>, Vec<String>),
+            Database(Box<dbmaster::db::DbConnection>, Option<String>, Vec<String>),
         }
         // A new map: the old Measure, its note and its error belonged to the
         // one this replaces.
@@ -294,37 +295,52 @@ impl OctaApp {
         st.job = Some((slot.clone(), cancel.clone()));
         st.error = None;
         st.map = None;
-        st.positions.clear();
-        st.chip_offsets.clear();
+        st.canvas = layout::Canvas::default();
         st.db_tables.clear();
         st.db_columns.clear();
         st.db_fks.clear();
+        st.catalog_scope = None;
         st.skipped_edges = 0;
         let min_score = st.min_score;
         let cache = self.db_conn_cache.clone();
         let settings = self.settings.clone();
         let ctx = ctx.clone();
 
-        let task = self.long_tasks.start(octa::i18n::t("relmap.title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("relmap.title"));
         std::thread::spawn(move || {
             let _task = task;
             let outcome = (|| -> anyhow::Result<RelMapJob> {
                 // The database source builds its map from declared keys, so it
                 // never reaches the value scorer below.
                 if let Work::Database(conn, catalog, schemas) = work {
-                    let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+                    let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
                     let ssh_secret =
-                        octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
-                    let (columns, fks) =
-                        cache.with_conn(&conn, secret.as_deref(), ssh_secret.as_deref(), |c| {
-                            scan_db(c, catalog.as_deref(), &schemas)
-                        })?;
+                        dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+                    let ((columns, fks), tag) = cache.with_tagged(
+                        &conn,
+                        secret.as_deref(),
+                        ssh_secret.as_deref(),
+                        |c| scan_db(c, catalog.as_deref(), &schemas),
+                    )?;
                     let built = build_db_map(&columns, &fks, None, DEFAULT_MAX_FILES);
+                    static NEXT_SCAN: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1);
+                    let scan = NEXT_SCAN.fetch_add(1, Ordering::Relaxed);
                     return Ok(RelMapJob::Map(Box::new(ScanResult {
                         map: built.map,
                         truncated: built.truncated,
                         skipped_edges: built.skipped_edges,
-                        db_data: Some((columns, fks)),
+                        db_data: Some((
+                            trail::CatalogScope {
+                                connection: conn.id.clone(),
+                                engine: conn.engine,
+                                tag,
+                                scan,
+                                catalog,
+                            },
+                            columns,
+                            fks,
+                        )),
                     })));
                 }
 
@@ -342,7 +358,7 @@ impl OctaApp {
                         if found.tables.len() < 2 {
                             anyhow::bail!(
                                 "{}",
-                                octa::i18n::t("gui.relmap_few")
+                                dbmaster::i18n::t("gui.relmap_few")
                                     .replace("{path}", &dir.display().to_string())
                             );
                         }
@@ -350,7 +366,7 @@ impl OctaApp {
                     }
                     Work::Database(..) => unreachable!("handled above"),
                 };
-                let refs: Vec<(String, &octa::data::DataTable)> =
+                let refs: Vec<(String, &dbmaster::data::DataTable)> =
                     named.iter().map(|(n, t)| (n.clone(), t)).collect();
                 Ok(RelMapJob::Map(Box::new(ScanResult {
                     map: build_map(

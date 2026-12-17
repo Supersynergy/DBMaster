@@ -140,6 +140,13 @@ fn chat_provider_ids_are_stable_and_distinct() {
             "openai_compat",
             "syc_free",
             "gemini",
+            "xai",
+            "mistral",
+            "deepseek",
+            "openrouter",
+            "groq",
+            "moonshot",
+            "zai",
             "claude_cli",
             "copilot_cli",
             "codex_cli"
@@ -242,4 +249,7 @@ fn a_settings_file_without_the_new_keys_gets_their_defaults() {
     assert!(!s.keep_versions);
     assert_eq!((s.versions_per_file, s.versions_total_mb), (10, 1024));
     assert!(!s.versions_per_file_unlimited && !s.versions_total_unlimited);
+    // A copy takes hidden columns along, as spreadsheets do.
+    assert!(s.copy_hidden_columns);
+    assert!(AppSettings::default().copy_hidden_columns);
 }

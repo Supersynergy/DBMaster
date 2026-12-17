@@ -4,12 +4,12 @@
 //! cover that pipeline end to end without a GUI.
 use std::io::Write;
 
-use octa::data::DataTable;
+use dbmaster::data::DataTable;
 
 /// Read a file the way `open_union_for_files` does: registry lookup by path,
 /// then `read_file`.
 fn read(path: &std::path::Path) -> DataTable {
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     registry
         .reader_for_path(path)
         .expect("a reader for this extension")
@@ -18,10 +18,10 @@ fn read(path: &std::path::Path) -> DataTable {
 }
 
 fn union_all(tables: &[&DataTable]) -> DataTable {
-    let schemas: Vec<&[octa::data::ColumnInfo]> =
+    let schemas: Vec<&[dbmaster::data::ColumnInfo]> =
         tables.iter().map(|t| t.columns.as_slice()).collect();
-    let plan = octa::data::union::plan_union(&schemas, false);
-    octa::data::union::union_tables(tables, &plan).expect("union succeeds")
+    let plan = dbmaster::data::union::plan_union(&schemas, false);
+    dbmaster::data::union::union_tables(tables, &plan).expect("union succeeds")
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn union_works_across_formats() {
 fn shared_format_name_only_when_every_input_agrees() {
     // The union result tab inherits the format so Save As can default back to
     // it. Unanimous inputs -> that format; a mixed selection -> no suggestion.
-    use octa::data::union::shared_format_name;
+    use dbmaster::data::union::shared_format_name;
 
     let mut a = tempfile::Builder::new().suffix(".json").tempfile().unwrap();
     write!(a, r#"[{{"id": 1}}]"#).unwrap();

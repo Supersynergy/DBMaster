@@ -30,6 +30,23 @@ fn the_run_is_read_only_and_reads_the_prompt_from_stdin() {
     );
 }
 
+/// Told about a table, Codex would otherwise go and look for it.
+#[test]
+fn its_own_tools_are_switched_off() {
+    let a = args(&cfg(""), Path::new("/tmp/x"));
+    for name in ["shell_tool", "unified_exec", "apps", "browser_use"] {
+        let at = a
+            .iter()
+            .position(|s| *s == format!("features.{name}=false"))
+            .unwrap_or_else(|| panic!("{name} is left on"));
+        assert_eq!(a[at - 1], "-c");
+    }
+    assert!(
+        !a.iter().any(|s| s == "--disable" || s == "--strict-config"),
+        "both refuse a name this Codex does not know"
+    );
+}
+
 #[test]
 fn a_model_named_in_the_profile_is_passed_on() {
     let a = args(&cfg("gpt-6-luna"), Path::new("/tmp/x"));
@@ -38,7 +55,7 @@ fn a_model_named_in_the_profile_is_passed_on() {
 }
 
 /// Talks to the real service on the signed-in account, so it only runs when
-/// asked for: `OCTA_TEST_CODEX_CLI=1 cargo test --bin octa codex_cli -- --ignored`.
+/// asked for: `OCTA_TEST_CODEX_CLI=1 cargo test --bin dbmaster codex_cli -- --ignored`.
 #[test]
 #[ignore = "needs a signed-in Codex CLI and spends plan allowance"]
 fn the_real_program_answers_and_asks_for_a_tool() {

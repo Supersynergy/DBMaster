@@ -5,9 +5,9 @@
 
 use eframe::egui;
 
-use octa::i18n::t;
-use octa::ui::theme::ThemeColors;
-use octa::ui::tiles::{GAP, MIN_TILE, shape, sizes_along, tile_rects};
+use dbmaster::i18n::t;
+use dbmaster::ui::theme::ThemeColors;
+use dbmaster::ui::tiles::{GAP, MIN_TILE, shape, sizes_along, tile_rects};
 
 use crate::app::state::OctaApp;
 use crate::app::tabs::TabId;

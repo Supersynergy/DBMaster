@@ -30,6 +30,18 @@ The form fields:
 | **AWS profile**        | A named profile for SSO sign-in (resolved through the AWS CLI). Leave empty for ambient credentials.                                                             |
 | **Storage account**    | Azure only.                                                                                                                                                      |
 
+### Test the connection
+
+**Test connection**, beside **Save connection**, connects with what the form
+holds now, saved or not, and saves nothing. It asks one short question
+where the connection starts, so it stays quick however big the bucket is: a
+bucket or its path prefix is asked for its first object, an SFTP or WebDAV
+folder is listed, and an account-level connection lists the account's
+buckets. It says **Connection OK**, or why it could not connect. A secret typed into the
+form is tried before the stored one, so a new key can be tried before you
+save it. An SFTP test always signs in afresh, so a session the sidebar
+already holds never answers for a wrong password.
+
 ### Connection scope
 
 When you add a connection, the **Scope** field controls what it targets:
@@ -73,7 +85,12 @@ Octa resolves credentials in this order:
   CLI.
 - **GCS**: uses application-default credentials
   (`gcloud auth application-default login`) or `GOOGLE_*` environment
-  variables. There is no static-key field.
+  variables. The only keys the form takes are an **HMAC access ID** and
+  **HMAC secret**, which nothing but Delta and Iceberg tables in a
+  [library](libraries.md#delta-iceberg-and-lance-tables) uses: DuckDB reaches
+  Google Cloud Storage with HMAC keys alone. Google issues them under Cloud
+  Storage settings, Interoperability. They are kept like any saved secret,
+  and **Clear secret** removes them too.
 
 Saved secrets are stored in your operating system keyring when available,
 otherwise in `settings.toml`. **Clear secret** removes a stored secret.
@@ -85,6 +102,20 @@ access** in the connection form. Octa then skips request signing entirely, so
 it opens with no credentials and no sign-in. Without it, a public Azure
 container would redirect to a login and fail. The sidebar shows the connection
 as `(public)`.
+
+**Change the order** of saved connections with the `::` handle in front of
+each one: drag it up or down, or click the arrows to move it one place. The
+Cloud sidebar and every connection picker show them in this order once you
+press **Apply** or **Save**.
+
+When two saved connections cover the same address, the most specific one is
+used, whatever the order: a connection for the bucket over an account-level
+one, and of two for the same bucket the one with the longer folder. Its
+credentials, **Allow writes** and **Ask before the Assistant uses this
+connection** apply. Two that are equally specific, for example two
+connections to one bucket without a folder, or two account-level connections
+of one kind, are refused with both named: give one of them a **Path prefix**
+or remove one. Connection names are unique too, ignoring capitals.
 
 ## SFTP and WebDAV servers
 
@@ -103,9 +134,11 @@ folder** is where the sidebar opens, for example `/home/anna`.
 
 Saving back writes a hidden `.octa-part` file next to the target first and
 swaps it in when the upload is complete, so a dropped connection never
-leaves a half-written file under the real name. Copying within one server
-moves the bytes through Octa (SFTP has no server-side copy); moving is the
-server's own rename.
+leaves a half-written file under the real name. On a server that offers it
+(OpenSSH does) the swap is one step, so the old file keeps its name until
+the new one replaces it. Other servers have the old file removed just
+before the swap. Copying within one server moves the bytes through Octa
+(SFTP has no server-side copy); moving is the server's own rename.
 
 **WebDAV** asks for the server address, your user name and an app password.
 For Nextcloud and ownCloud the address is
@@ -114,6 +147,46 @@ settings** in the Files app; create the app password under **Settings >
 Security**. Synology, QNAP and other NAS boxes show their WebDAV address in
 their own settings. Plain `http://` is refused unless you tick **Allow
 HTTP**.
+
+## Hugging Face datasets
+
+**Hugging Face dataset** in the same list reads a dataset from the
+[Hugging Face Hub](https://huggingface.co/datasets), where many public
+datasets live. Its files show up in the sidebar like a bucket's: open them,
+use them in [SQL](sql.md) or a [library](libraries.md), union them, list them
+as a table, or copy them to your own storage.
+
+- **Hugging Face dataset**: the dataset as `owner/name`, for example
+  `nyu-mll/glue`. Pasting its address from the website works too, also one
+  that already points at a branch (`.../tree/v1.0/...`).
+- **Revision**: the branch, tag or commit to read. Empty means `main`.
+- **Mirror**: only for a Hugging Face mirror or a private Hub. Empty means
+  `huggingface.co` (or `HF_ENDPOINT` when it is set).
+- **Access token**: only for private and gated datasets. Public ones need no
+  account. Make a read token under **Settings > Access Tokens** on
+  huggingface.co, and accept a gated dataset's terms on its page first. Without
+  a token in the connection, Octa uses `HF_TOKEN` when it is set, as the Hub's
+  own tools do. The token goes into the system keyring.
+
+A dataset is **read-only** in Octa: Move, Delete, **Save here** and **Allow
+writes on this connection** are greyed. Copying its files to another
+connection works.
+
+Large CSV and JSON datasets usually also have a **Parquet copy** that the Hub
+keeps for you: set **Revision** to `refs/convert/parquet` (or write
+`@~parquet` in an address). Parquet opens faster and keeps the column types.
+
+The same dataset works without a saved connection as an address in DuckDB's
+form, `hf://datasets/owner/name/path/file.parquet`, with `@revision` after the
+name for another branch:
+
+```bash
+dbmaster --head hf://datasets/nyu-mll/glue/cola/train-00000-of-00001.parquet
+dbmaster --cloud-ls "hf://datasets/nyu-mll/glue@~parquet/"
+```
+
+Only datasets are read, not models or spaces. Big datasets stay big: the
+usual row limit and **Load whole table** apply to every file you open.
 
 ## Signing in: CLI or browser
 
@@ -138,6 +211,10 @@ keeps a long-lived session on disk that it refreshes for you:
 The CLI path needs no setup in Octa and rarely re-prompts (it refreshes
 automatically), so it is recommended on a workstation you control. Its one
 requirement is that the CLI is installed and signed in.
+
+Octa keeps what `az` and `aws` hand it until shortly before it runs out, so it
+does not ask again on every click. After switching to another account in a
+terminal, use **Refresh** on the connection.
 
 When the CLI is missing, the connection shows a **"Sign in needs CLI"** note
 instead of the button (hover it for the reason).
@@ -196,6 +273,14 @@ its bucket root, expand folders to drill in, and click a file to open it.
   [Sidebar Search](sidebar-search.md).
 - To read an opened object again from the bucket, right-click its tab and
   choose **Refresh**. See [Refresh a Tab](refresh-tab.md).
+
+**Hide a connection** you rarely open: right-click it and choose **Hide**.
+It leaves the tree, and a greyed **Hidden (n)** line at the bottom counts what
+is hidden. Click that line to see them, then **Show** beside one (or **Show** on
+its right-click menu) puts it back. Hiding only tidies the tree: the connection
+stays in Settings, in every picker, in the command line and the MCP server, and
+libraries built on it keep working. **Search all** leaves hidden connections
+out.
 
 ## Union several objects
 
@@ -262,7 +347,8 @@ Two things happen behind that dialog, and the difference matters for large
 objects:
 
 - **Within one bucket**, the provider copies server-side. No bytes travel
-  through Octa, so a 100 GB object costs one API call.
+  through Octa, so a 100 GB object costs one API call. An SFTP server is the
+  exception: it has no copy of its own, so there the bytes pass through Octa.
 - **Across buckets, accounts or providers** (S3 to GCS, a bucket to an SFTP
   server, one account to another), the object is streamed in 8 MiB blocks
   straight into the destination. Memory stays flat no matter how big the
@@ -299,18 +385,18 @@ The same operations without the GUI, using saved connections when one covers
 the URL and ambient credentials otherwise:
 
 ```bash
-octa --cloud-ls s3://bucket/prefix/            # one folder level
-octa --cloud-ls s3://bucket/ --recursive       # everything under it
+dbmaster --cloud-ls s3://bucket/prefix/            # one folder level
+dbmaster --cloud-ls s3://bucket/ --recursive       # everything under it
 
-octa --cloud-get s3://bucket/data.parquet --out ./data.parquet
-octa --cloud-put ./data.parquet --to s3://bucket/data.parquet
+dbmaster --cloud-get s3://bucket/data.parquet --out ./data.parquet
+dbmaster --cloud-put ./data.parquet --to s3://bucket/data.parquet
 
-octa --cloud-copy s3://a/data/ --to gs://b/backup/     # streamed across clouds
-octa --cloud-move s3://a/old.csv --to s3://a/archive/old.csv
-octa --cloud-delete s3://a/old.csv
-octa --cloud-delete s3://a/scratch/ --recursive
+dbmaster --cloud-copy s3://a/data/ --to gs://b/backup/     # streamed across clouds
+dbmaster --cloud-move s3://a/old.csv --to s3://a/archive/old.csv
+dbmaster --cloud-delete s3://a/old.csv
+dbmaster --cloud-delete s3://a/scratch/ --recursive
 
-octa --list-connections                        # saved cloud + database connections
+dbmaster --list-connections                        # saved cloud + database connections
 ```
 
 `--cloud-delete` on a folder requires `--recursive`, so a stray trailing slash
@@ -319,8 +405,12 @@ cannot turn a one-object delete into a recursive one.
 ### From the assistant or MCP
 
 The tools `copy_object`, `move_object` and `delete_object` do the same thing,
-and `list_objects` browses. They are **write tools**: `octa --mcp-read-only`
+and `list_objects` browses. They are **write tools**: `dbmaster --mcp-read-only`
 drops them, and a chat profile without **Allow writes** never sees them.
+
+The in-app assistant asks you before it uses a connection, once per chat,
+unless the connection's **Ask before the Assistant uses this connection** box
+is off. See [Connections ask first](chatbot.md#connections-ask-first).
 
 ### How many objects at once
 
@@ -370,10 +460,17 @@ URL (`s3://bucket/out.parquet`, `gs://...`, `az://...`) and tools like
 `write_table`, `convert`, and `run_sql` (with `write_to`) upload it, to buckets
 you have saved as a connection.
 
-The headless [MCP server](../mcp/index.md) (`octa --mcp`) also writes to cloud
+The headless [MCP server](../mcp/index.md) (`dbmaster --mcp`) also writes to cloud
 URLs, using ambient credentials (the same chain its reads use). There is no
 in-app switch for the MCP server; run it with `--mcp-read-only` to drop every
 write tool entirely.
+
+## Earlier versions of a file
+
+With versioning turned on for a bucket, right-click a file and pick
+**Earlier versions...** (or use **File > Earlier versions...** on its tab) to
+open, compare or restore a version the bucket keeps. See
+[Earlier versions: files in cloud storage](earlier-versions.md#files-in-cloud-storage).
 
 ## Save an open table to the cloud or SFTP
 
@@ -408,7 +505,7 @@ write (CSV, TSV, Parquet, JSON, JSON Lines).
 
 Without any cloud connection, the dialog says so and has a button that opens
 **Settings > Cloud storage**. On the command line, save locally and use
-`octa --cloud-put FILE --to URL`.
+`dbmaster --cloud-put FILE --to URL`.
 
 ## Connection status and signing out
 
@@ -438,7 +535,7 @@ address is downloaded to a temporary file and then read like any other file, so
 it needs no configuration at all:
 
 ```bash
-octa --schema https://example.org/exports/sales.csv
+dbmaster --schema https://example.org/exports/sales.csv
 ```
 
 The format is taken from the URL's path and any query string is ignored, so a

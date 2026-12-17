@@ -1,4 +1,4 @@
-//! `octa --impute COL=STRATEGY [--impute COL=STRATEGY ...] FILE`
+//! `dbmaster --impute COL=STRATEGY [--impute COL=STRATEGY ...] FILE`
 //!
 //! Fills missing/empty cells in one or more columns of a tabular file.
 //! Each `--impute` flag takes a `COL=STRATEGY` pair:
@@ -16,7 +16,7 @@
 
 use std::path::PathBuf;
 
-use octa::data::impute::{ImputeStrategy, impute_column};
+use dbmaster::data::impute::{ImputeStrategy, impute_column};
 
 use super::OutputFormat;
 use super::output::write_table;

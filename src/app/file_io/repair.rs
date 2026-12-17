@@ -3,8 +3,8 @@
 //! failure. Split out of `file_io/mod.rs`.
 
 use crate::app::state::OctaApp;
-use octa::data::{DataTable, ViewMode};
-use octa::formats::{self, FormatReader};
+use dbmaster::data::{DataTable, ViewMode};
+use dbmaster::formats::{self, FormatReader};
 
 /// Build a small preview grid (row 0 is the header) from a table, capped to
 /// `max_rows` data rows and `max_cols` columns. Used by the malformed-file
@@ -125,8 +125,8 @@ impl OctaApp {
     }
 
     /// Resolve a pending repair prompt. `apply_repair = true` applies the
-    /// suggested fixes; `false` opens the file without repair (lossy decode
-    /// only, so a bad-encoding file still loads). Clears the pending state.
+    /// suggested fixes; `false` opens the file without repair (decoded in its
+    /// character set, nothing else changed). Clears the pending state.
     pub(crate) fn resolve_file_repair(&mut self, apply_repair: bool) {
         let Some(repair) = self.pending_file_repair.take() else {
             return;
@@ -135,7 +135,6 @@ impl OctaApp {
             repair.options.clone()
         } else {
             formats::csv_reader::ReadOptions {
-                lossy_utf8: true,
                 delimiter: Some(repair.default_delimiter),
                 strip_bom_controls: false,
                 preserve_ragged: false,
@@ -150,7 +149,7 @@ impl OctaApp {
             Ok(table) => self.apply_loaded_table(repair.path, table),
             Err(e) => {
                 self.status_message = Some((
-                    octa::i18n::t("msg.open_failed")
+                    dbmaster::i18n::t("msg.open_failed")
                         .replace("{file}", &repair.path.display().to_string())
                         .replace("{error}", &format!("{e:#}")),
                     std::time::Instant::now(),
@@ -172,19 +171,19 @@ impl OctaApp {
         let file_size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         if !self.settings.raw_view_allows(file_size) {
             self.status_message = Some((
-                octa::i18n::t("msg.parse_failed_big")
+                dbmaster::i18n::t("msg.parse_failed_big")
                     .replace("{format}", &format_name)
                     .replace("{error}", &format!("{err:#}"))
                     .replace(
                         "{place}",
-                        &octa::i18n::t("msg.settings_place")
-                            .replace("{section}", &octa::i18n::t("settings.sec_performance")),
+                        &dbmaster::i18n::t("msg.settings_place")
+                            .replace("{section}", &dbmaster::i18n::t("settings.sec_performance")),
                     ),
                 std::time::Instant::now(),
             ));
             return;
         }
-        let banner = octa::i18n::t("msg.parse_failed")
+        let banner = dbmaster::i18n::t("msg.parse_failed")
             .replace("{format}", &format_name)
             .replace("{error}", &format!("{err:#}"));
         match formats::text_reader::TextReader.read_file(&path) {
@@ -196,7 +195,7 @@ impl OctaApp {
             }
             Err(text_err) => {
                 self.status_message = Some((
-                    octa::i18n::t("msg.parse_failed_raw")
+                    dbmaster::i18n::t("msg.parse_failed_raw")
                         .replace("{format}", &format_name)
                         .replace("{error}", &format!("{err:#}"))
                         .replace("{raw_error}", &format!("{text_err:#}")),

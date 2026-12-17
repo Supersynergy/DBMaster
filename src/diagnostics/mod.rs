@@ -13,17 +13,13 @@ use std::sync::OnceLock;
 use tracing_subscriber::prelude::*;
 use tracing_subscriber::{EnvFilter, fmt, reload};
 
-use crate::ui::settings::AppSettings;
-
 /// Stored once `init_logging` runs; flips the filter live when debug mode toggles.
 static RELOAD: OnceLock<Box<dyn Fn(bool) + Send + Sync>> = OnceLock::new();
 
 /// Directory for all diagnostic files (rolling log, crash report, run lock):
-/// `config_dir/logs`. Keeps the config directory itself uncluttered.
-/// ponytail: old files left directly in config_dir from before this move are
-/// not migrated; a fresh log just starts under logs/.
+/// `config_dir/logs`.
 pub fn logs_dir() -> Option<PathBuf> {
-    AppSettings::config_dir().map(|d| d.join("logs"))
+    crate::config_paths::logs_dir()
 }
 
 fn directive(debug: bool) -> &'static str {
@@ -36,7 +32,7 @@ fn directive(debug: bool) -> &'static str {
     }
 }
 
-/// Initialise GUI file logging to `config_dir/logs/octa.log` (size-capped).
+/// Initialise GUI file logging to `config_dir/logs/dbmaster.log` (size-capped).
 /// Best effort: if the directory or file is unavailable, logging is simply off.
 /// Call once, early, on the GUI path only (the MCP path keeps its stderr setup).
 pub fn init_logging(debug_mode: bool) {
@@ -44,7 +40,7 @@ pub fn init_logging(debug_mode: bool) {
         return;
     };
     let _ = std::fs::create_dir_all(&dir);
-    let Ok(writer) = RotatingWriter::open(&dir.join("octa.log")) else {
+    let Ok(writer) = RotatingWriter::open(&dir.join("dbmaster.log")) else {
         return;
     };
 

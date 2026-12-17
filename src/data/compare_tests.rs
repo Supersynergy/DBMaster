@@ -75,12 +75,75 @@ fn build_table_emits_paired_changed_rows() {
     let a = table(&["id", "v"], &[&["1", "x"]]);
     let b = table(&["id", "v"], &[&["1", "X"]]);
     let r = compare_ordered(&a, &b, &CompareOptions::default());
-    let out = build_compare_table(&a, &b, &r);
+    let out = build_compare_table(&a, &b, &r, &CompareLabels::default());
     assert_eq!(out.col_count(), 4); // status, changed_columns, id, v
     assert_eq!(out.row_count(), 2); // changed_a + changed_b
     assert_eq!(out.get(0, 0).unwrap().to_string(), "changed_a");
     assert_eq!(out.get(1, 0).unwrap().to_string(), "changed_b");
     assert_eq!(out.get(0, 1).unwrap().to_string(), "v");
+}
+
+/// The text of every output row, cells joined by `|`, for one-line asserts.
+fn output_rows(out: &DataTable) -> Vec<String> {
+    (0..out.row_count())
+        .map(|r| {
+            (0..out.col_count())
+                .map(|c| out.get(r, c).map(|v| v.to_string()).unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .collect()
+}
+
+#[test]
+fn a_keyed_result_shows_b_under_its_own_headings_when_b_orders_them_differently() {
+    let a = table(
+        &["id", "name", "qty"],
+        &[&["1", "apple", "5"], &["2", "pear", "3"]],
+    );
+    let b = table(
+        &["id", "qty", "name"],
+        &[&["1", "6", "apple"], &["3", "9", "plum"]],
+    );
+    let r = compare_join(&a, &b, &["id".to_string()], &opts()).unwrap();
+    let out = build_compare_table(&a, &b, &r, &CompareLabels::default());
+    assert_eq!(
+        output_rows(&out),
+        [
+            "only_in_a||2|pear|3",
+            "only_in_b||3|plum|9",
+            "changed_a|qty|1|apple|5",
+            "changed_b|qty|1|apple|6",
+        ]
+    );
+}
+
+#[test]
+fn a_keyed_result_leaves_a_column_b_lacks_empty_and_drops_columns_only_b_has() {
+    let a = table(&["id", "name", "note"], &[&["1", "apple", "ripe"]]);
+    let b = table(&["extra", "name", "id"], &[&["x", "plum", "2"]]);
+    let r = compare_join(&a, &b, &["id".to_string()], &opts()).unwrap();
+    let out = build_compare_table(&a, &b, &r, &CompareLabels::default());
+    assert_eq!(
+        output_rows(&out),
+        ["only_in_a||1|apple|ripe", "only_in_b||2|plum|"]
+    );
+}
+
+#[test]
+fn an_ordered_result_keeps_b_by_position_because_it_compared_by_position() {
+    let a = table(&["id", "name"], &[&["1", "apple"]]);
+    let b = table(&["name", "id"], &[&["apple", "1"], &["pear", "2"]]);
+    let r = compare_ordered(&a, &b, &opts());
+    let out = build_compare_table(&a, &b, &r, &CompareLabels::default());
+    assert_eq!(
+        output_rows(&out),
+        [
+            "only_in_b||pear|2",
+            "changed_a|id, name|1|apple",
+            "changed_b|id, name|apple|1",
+        ]
+    );
 }
 
 fn opts() -> CompareOptions {
@@ -397,4 +460,30 @@ fn repeated_join_keys_pair_in_input_order_without_losing_rows() {
             .collect::<Vec<_>>(),
         [(0, 0), (24_999, 24_999)]
     );
+}
+
+#[test]
+fn the_app_labels_rows_by_the_names_of_the_two_sides() {
+    let a = table(&["id", "qty"], &[&["1", "5"], &["2", "3"]]);
+    let b = table(&["id", "qty"], &[&["1", "6"], &["3", "9"]]);
+    let r = compare_join(&a, &b, &["id".to_string()], &opts()).unwrap();
+    let labels = CompareLabels::named("sales.csv", "sales_old.csv");
+    let out = build_compare_table(&a, &b, &r, &labels);
+    let only = |n: &str| crate::i18n::t("compare.only_in").replace("{name}", n);
+    assert_eq!(
+        output_rows(&out),
+        [
+            format!("{}||2|3", only("sales.csv")),
+            format!("{}||3|9", only("sales_old.csv")),
+            "sales.csv|qty|1|5".to_string(),
+            "sales_old.csv|qty|1|6".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn two_sides_of_one_name_still_read_apart() {
+    let labels = CompareLabels::named("data.csv", "data.csv");
+    assert_ne!(labels.changed_a, labels.changed_b);
+    assert_ne!(labels.only_a, labels.only_b);
 }

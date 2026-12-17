@@ -8,8 +8,8 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::rename_map::{parse_mapping, plan_dedupe, plan_renames};
-use octa::ui::settings::{
+use dbmaster::data::rename_map::{parse_mapping, plan_dedupe, plan_renames};
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -66,7 +66,7 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
         if dialog_header(
             ui,
             "rename_columns_header",
-            RichText::new(octa::i18n::t("dialog.rename_title")),
+            RichText::new(dbmaster::i18n::t("dialog.rename_title")),
             &mut size,
         ) {
             close = true;
@@ -78,7 +78,7 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("dialog.rename_input_hint"))
+                RichText::new(dbmaster::i18n::t("dialog.rename_input_hint"))
                     .size(11.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -98,10 +98,10 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
 
             ui.add_space(4.0);
             if ui
-                .button(octa::i18n::t("dialog.rename_load_file"))
+                .button(dbmaster::i18n::t("dialog.rename_load_file"))
                 .clicked()
                 && let Some(path) = rfd::FileDialog::new().pick_file()
-                && let Ok(text) = std::fs::read_to_string(&path)
+                && let Ok(text) = dbmaster::data::encoding::read_to_string_detected(&path)
             {
                 if !state.input_buf.is_empty() && !state.input_buf.ends_with('\n') {
                     state.input_buf.push('\n');
@@ -118,20 +118,20 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(
                     &mut state.fix_duplicates,
-                    octa::i18n::t("dialog.rename_dedupe"),
+                    dbmaster::i18n::t("dialog.rename_dedupe"),
                 )
-                .on_hover_text(octa::i18n::t("dialog.rename_dedupe_hint"));
+                .on_hover_text(dbmaster::i18n::t("dialog.rename_dedupe_hint"));
                 ui.add_space(8.0);
                 ui.add_enabled_ui(state.fix_duplicates, |ui| {
                     ui.checkbox(
                         &mut state.dedupe_ignore_case,
-                        octa::i18n::t("dialog.rename_dedupe_case"),
+                        dbmaster::i18n::t("dialog.rename_dedupe_case"),
                     )
-                    .on_hover_text(octa::i18n::t("dialog.rename_dedupe_case_hint"));
+                    .on_hover_text(dbmaster::i18n::t("dialog.rename_dedupe_case_hint"));
                 });
                 if state.fix_duplicates && dedupe.is_empty() {
                     ui.label(
-                        RichText::new(octa::i18n::t("dialog.rename_dedupe_none"))
+                        RichText::new(dbmaster::i18n::t("dialog.rename_dedupe_none"))
                             .size(11.0)
                             .color(ui.visuals().weak_text_color()),
                     );
@@ -148,7 +148,7 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
                     ui.label(
                         RichText::new(format!(
                             "{} ({})",
-                            octa::i18n::t("dialog.rename_matched"),
+                            dbmaster::i18n::t("dialog.rename_matched"),
                             plan.matched.len()
                         ))
                         .strong(),
@@ -161,7 +161,7 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
                         ui.label(
                             RichText::new(format!(
                                 "{} ({})",
-                                octa::i18n::t("dialog.rename_dedupe_found"),
+                                dbmaster::i18n::t("dialog.rename_dedupe_found"),
                                 dedupe.len()
                             ))
                             .strong(),
@@ -175,7 +175,7 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
                         ui.label(
                             RichText::new(format!(
                                 "{} ({})",
-                                octa::i18n::t("dialog.rename_unmatched"),
+                                dbmaster::i18n::t("dialog.rename_unmatched"),
                                 plan.unmatched.len()
                             ))
                             .strong()
@@ -190,7 +190,7 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
                         ui.label(
                             RichText::new(format!(
                                 "{} ({})",
-                                octa::i18n::t("dialog.rename_collisions"),
+                                dbmaster::i18n::t("dialog.rename_collisions"),
                                 plan.collisions.len()
                             ))
                             .strong()
@@ -203,13 +203,13 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
                 });
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 let can_apply =
                     plan.collisions.is_empty() && !(plan.matched.is_empty() && dedupe.is_empty());
                 if ui
                     .add_enabled(
                         can_apply,
-                        egui::Button::new(octa::i18n::t("dialog.rename_apply")),
+                        egui::Button::new(dbmaster::i18n::t("dialog.rename_apply")),
                     )
                     .clicked()
                 {
@@ -217,13 +217,13 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
                 }
                 if !plan.collisions.is_empty() {
                     ui.label(
-                        RichText::new(octa::i18n::t("dialog.rename_blocked"))
+                        RichText::new(dbmaster::i18n::t("dialog.rename_blocked"))
                             .size(10.0)
                             .color(ui.visuals().error_fg_color),
                     );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -246,12 +246,12 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
     });
 
     if apply {
-        let mut renames: Vec<octa::data::recipe::RenamePair> = Vec::new();
+        let mut renames: Vec<dbmaster::data::recipe::RenamePair> = Vec::new();
         if let Some(tab) = app.tabs.get_mut(app.active_tab) {
             let start = tab.table.undo_stack.len();
             for (index, old, new) in &plan.matched {
                 tab.table.rename_column(*index, new.clone());
-                renames.push(octa::data::recipe::RenamePair {
+                renames.push(dbmaster::data::recipe::RenamePair {
                     from: old.clone(),
                     to: new.clone(),
                 });
@@ -263,7 +263,7 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
                 let names: Vec<String> = tab.table.columns.iter().map(|c| c.name.clone()).collect();
                 for (index, old, new) in plan_dedupe(&names, state.dedupe_ignore_case) {
                     tab.table.rename_column(index, new.clone());
-                    renames.push(octa::data::recipe::RenamePair { from: old, to: new });
+                    renames.push(dbmaster::data::recipe::RenamePair { from: old, to: new });
                 }
             }
             tab.table.coalesce_undo_since(start);
@@ -275,12 +275,12 @@ pub(crate) fn render_rename_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
             tab.table_state.widths_initialized = false;
         }
         if !renames.is_empty() {
-            app.record_step(octa::data::recipe::RecipeStep::Rename(
-                octa::data::recipe::Rename { renames },
+            app.record_step(dbmaster::data::recipe::RecipeStep::Rename(
+                dbmaster::data::recipe::Rename { renames },
             ));
         }
         app.status_message = Some((
-            octa::i18n::t("dialog.rename_done"),
+            dbmaster::i18n::t("dialog.rename_done"),
             std::time::Instant::now(),
         ));
         return; // state consumed

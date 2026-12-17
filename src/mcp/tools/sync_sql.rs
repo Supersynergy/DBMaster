@@ -14,8 +14,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::compare::compare_join;
-use octa::db::write_back::{plan_from_comparison, render_plan_sql};
+use dbmaster::data::compare::compare_join;
+use dbmaster::db::write_back::{plan_from_comparison, render_plan_sql};
 
 use crate::mcp::OctaMcpServer;
 
@@ -77,14 +77,14 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
 
     let conn = ctx.find_db_connection(&p.connection)?;
-    let (catalog, schema, table) = octa::db::fetch_table::split_qualified(&p.target);
+    let (catalog, schema, table) = dbmaster::db::fetch_table::split_qualified(&p.target);
     let mut c = ctx.db_connect(&conn)?;
-    let sql = octa::db::select_sample_sql(
+    let sql = dbmaster::db::select_sample_sql(
         conn.engine,
         catalog.as_deref(),
         &schema,
         &table,
-        octa::formats::initial_load_rows(),
+        dbmaster::formats::initial_load_rows(),
     );
     let live = c.query(&sql)?;
 
@@ -93,7 +93,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         &live,
         &desired,
         &keys,
-        &octa::data::compare::CompareOptions::default(),
+        &dbmaster::data::compare::CompareOptions::default(),
     )?;
     let synced = plan_from_comparison(&live, &desired, &result, &keys)?;
     let plan = synced.plan;

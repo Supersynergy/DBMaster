@@ -4,9 +4,9 @@
 
 use eframe::egui;
 
-use octa::data::num_parse::{self, NumberStyle};
-use octa::data::{CellValue, ColumnInfo};
-use octa::ui;
+use dbmaster::data::num_parse::{self, NumberStyle};
+use dbmaster::data::{CellValue, ColumnInfo};
+use dbmaster::ui;
 
 use super::file_io::passes::Promotion;
 use super::state::OctaApp;
@@ -74,20 +74,20 @@ impl OctaApp {
                 let total_fmt = ui::status_bar::format_number(total_loaded);
                 if loading_done && file_exhausted {
                     self.status_message = Some((
-                        octa::i18n::t("msg.loaded_all").replace("{n}", &total_fmt),
+                        dbmaster::i18n::t("msg.loaded_all").replace("{n}", &total_fmt),
                         std::time::Instant::now(),
                     ));
                     self.tabs[self.active_tab].table.total_rows = None;
                     self.tabs[self.active_tab].bg_can_load_more = false;
                 } else if loading_done {
                     self.status_message = Some((
-                        octa::i18n::t("msg.loaded_scroll_more").replace("{n}", &total_fmt),
+                        dbmaster::i18n::t("msg.loaded_scroll_more").replace("{n}", &total_fmt),
                         std::time::Instant::now(),
                     ));
                     self.tabs[self.active_tab].bg_can_load_more = true;
                 } else {
                     self.status_message = Some((
-                        octa::i18n::t("msg.loading_so_far").replace("{n}", &total_fmt),
+                        dbmaster::i18n::t("msg.loading_so_far").replace("{n}", &total_fmt),
                         std::time::Instant::now(),
                     ));
                 }
@@ -97,7 +97,7 @@ impl OctaApp {
             // while its end arrives would defeat the point of asking for all of it.
             let evict_count = rows_to_evict(
                 self.tabs[self.active_tab].table.rows.len(),
-                octa::formats::initial_load_rows(),
+                dbmaster::formats::initial_load_rows(),
             );
             if evict_count > 0 && !self.tabs[self.active_tab].loading_all {
                 self.tabs[self.active_tab]
@@ -107,7 +107,21 @@ impl OctaApp {
             }
         }
         if loading_done {
+            let failure = self.tabs[self.active_tab].bg_csv_error.take()
+                .and_then(|slot| slot.lock().ok()?.take());
             self.tabs[self.active_tab].bg_row_buffer = None;
+            if let Some(error) = failure {
+                // A failed decode is not an end-of-file result. Keep the
+                // partial-save warning and stop automatic retries.
+                let tab = &mut self.tabs[self.active_tab];
+                tab.bg_can_load_more = false;
+                tab.loading_all = false;
+                self.status_message = Some((
+                    dbmaster::i18n::t("msg.read_file_failed").replace("{error}", &error),
+                    std::time::Instant::now(),
+                ));
+                return;
+            }
             // A whole-table load that was cancelled or failed keeps what
             // arrived, and the tab must still be able to scroll for the rest.
             // The scroll path itself stays off after a failed page (see
@@ -151,7 +165,7 @@ fn rows_to_evict(len: usize, cap: usize) -> usize {
 pub(crate) enum ChunkCast {
     Date(Promotion),
     Number(NumberStyle),
-    Times(octa::data::times::TimeKind),
+    Times(dbmaster::data::times::TimeKind),
 }
 
 /// Convert `rows` the way the load converted the rows already held: trim
@@ -194,12 +208,12 @@ pub(crate) fn cast_chunk(
                 }
             }
             ChunkCast::Times(kind) => {
-                if octa::data::times::TimeKind::of_type(&column.data_type) != Some(kind) {
+                if dbmaster::data::times::TimeKind::of_type(&column.data_type) != Some(kind) {
                     continue;
                 }
                 for cell in rows.iter_mut().filter_map(|r| r.get_mut(col)) {
                     if let CellValue::String(s) = cell
-                        && let Some(v) = octa::data::times::text_to_cell(kind, s)
+                        && let Some(v) = dbmaster::data::times::text_to_cell(kind, s)
                     {
                         *cell = v;
                     }
@@ -207,7 +221,7 @@ pub(crate) fn cast_chunk(
             }
             ChunkCast::Number(style) => {
                 let typed = matches!(column.data_type.as_str(), "Int64" | "Float64")
-                    || octa::data::decimal::decimal_parts(&column.data_type).is_some();
+                    || dbmaster::data::decimal::decimal_parts(&column.data_type).is_some();
                 if !typed {
                     continue;
                 }
@@ -238,8 +252,8 @@ pub(crate) fn cast_chunk(
     // Rows past the first chunk can hold more digits than the load saw, in any
     // decimal column, whatever made it one.
     for (col, column) in columns.iter_mut().enumerate() {
-        if octa::data::decimal::decimal_parts(&column.data_type).is_some() {
-            octa::data::decimal::widen_type(
+        if dbmaster::data::decimal::decimal_parts(&column.data_type).is_some() {
+            dbmaster::data::decimal::widen_type(
                 &mut column.data_type,
                 rows.iter().filter_map(|r| r.get(col)),
             );

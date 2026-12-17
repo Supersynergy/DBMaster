@@ -30,25 +30,25 @@ type changes, and writes a properly-typed Parquet file (see
 ### Via the CLI
 
 ```bash
-octa --convert messy.csv clean.parquet
+dbmaster --convert messy.csv clean.parquet
 ```
 
 Type inference still applies: CSV column types are inferred at
 read time and become the Parquet schema. See
-[`octa --convert`](../cli/convert.md) for the full reference.
+[`dbmaster --convert`](../cli/convert.md) for the full reference.
 
 For larger jobs:
 
 ```bash
 # Run a SQL pre-process first, then convert the result
-octa --sql messy.csv -q 'SELECT id, name, CAST(amount AS DOUBLE) AS amount FROM data' -f csv > clean.csv
-octa --convert clean.csv clean.parquet
+dbmaster --sql messy.csv -q 'SELECT id, name, CAST(amount AS DOUBLE) AS amount FROM data' -f csv > clean.csv
+dbmaster --convert clean.csv clean.parquet
 rm clean.csv
 ```
 
 ### Via MCP
 
-With Octa registered as an MCP server (`octa --mcp`), ask your client
+With Octa registered as an MCP server (`dbmaster --mcp`), ask your client
 (Claude Desktop, Claude Code, MCP Inspector, ...) to convert the file
 and it calls the `convert` tool:
 
@@ -81,7 +81,7 @@ removal every time. Do it once, then let a
 Or in a script, all or nothing:
 
 ```bash
-octa --recipe sales_export.ocp sales_april.csv --recipe-out sales_april.parquet
+dbmaster --recipe sales_export.ocp sales_april.csv --recipe-out sales_april.parquet
 ```
 
 ## Merge copies several people edited
@@ -98,10 +98,10 @@ save it as xlsx or csv. From the shell, `--convert` takes the first
 table:
 
 ```bash
-octa --convert invoice.pdf invoice.csv
+dbmaster --convert invoice.pdf invoice.csv
 ```
 
-A scanned PDF has no text to read; Octa says so. See
+A scanned PDF is read by [text recognition](../usage/text-recognition.md). See
 [Tables from PDFs](../usage/pdf-tables.md).
 
 ## Open a huge file without blowing memory
@@ -116,7 +116,7 @@ Octa's streaming readers (Parquet, CSV, TSV) load only the first
    DuckDB at the file directly outside of Octa, since it streams
    Parquet / CSV / JSON natively without any cap. The Octa
    [SQL panel](../usage/sql.md) and
-   [`octa --sql`](../cli/sql.md) both honour the initial-load cap,
+   [`dbmaster --sql`](../cli/sql.md) both honour the initial-load cap,
    so neither bypasses it.
 
 ## Find duplicate rows in a CSV
@@ -247,15 +247,15 @@ The [CLI](../cli/index.md)'s `-f json` output is `jq`-friendly:
 
 ```bash
 # Extract email addresses
-octa --sql users.parquet -q 'SELECT email FROM data WHERE active' -f json \
+dbmaster --sql users.parquet -q 'SELECT email FROM data WHERE active' -f json \
   | jq -r '.[].email'
 
 # Count rows per group
-octa --head sales.csv -n 1000 -f json \
+dbmaster --head sales.csv -n 1000 -f json \
   | jq 'group_by(.region) | map({region: .[0].region, n: length})'
 
 # Sample 10 random rows
-octa --sql data.csv -q 'SELECT * FROM data USING SAMPLE 10 ROWS' -f json \
+dbmaster --sql data.csv -q 'SELECT * FROM data USING SAMPLE 10 ROWS' -f json \
   | jq '.[0]'
 ```
 
@@ -268,13 +268,13 @@ When someone hands you a file with no documentation:
 
 ```bash
 # 1. Schema (cheap)
-octa --schema mystery.dat
+dbmaster --schema mystery.dat
 
 # 2. First few rows
-octa --head mystery.dat -n 5
+dbmaster --head mystery.dat -n 5
 
 # 3. Row count
-octa --sql mystery.dat -q 'SELECT count(*) FROM data'
+dbmaster --sql mystery.dat -q 'SELECT count(*) FROM data'
 
 # 4. Open in GUI for visual exploration
 octa mystery.dat
@@ -295,8 +295,8 @@ source. To export every table:
 ```bash
 # (Pseudo-script; adapt for your shell)
 for table in users orders products; do
-  octa --sql app.sqlite -q "SELECT * FROM ${table}" -f json > /tmp/dump.json
-  octa --convert /tmp/dump.json "${table}.json"
+  dbmaster --sql app.sqlite -q "SELECT * FROM ${table}" -f json > /tmp/dump.json
+  dbmaster --convert /tmp/dump.json "${table}.json"
 done
 rm /tmp/dump.json
 ```
@@ -338,6 +338,6 @@ F8 again.
   Wildcard, and Regex modes.
 - [SQL panel](../usage/sql.md) is the full DuckDB surface
   inside the GUI.
-- [`octa --sql`](../cli/sql.md) is the same surface from the shell.
+- [`dbmaster --sql`](../cli/sql.md) is the same surface from the shell.
 - [Compare view](../usage/view-modes/compare.md) covers the Text
   Diff and Row Hash Diff sub-modes.

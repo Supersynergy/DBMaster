@@ -10,9 +10,9 @@
 use std::path::Path;
 
 use duckdb::Connection;
-use octa::data::{CellValue, DataTable};
-use octa::formats::duckdb_reader::DuckDbReader;
-use octa::formats::{FormatReader, read_table_auto};
+use dbmaster::data::{CellValue, DataTable};
+use dbmaster::formats::duckdb_reader::DuckDbReader;
+use dbmaster::formats::{FormatReader, read_table_auto};
 
 const SETUP: &str = "CREATE TABLE t AS SELECT i::INTEGER id, [i * 0.5, 1.5]::FLOAT[2] vec, \
     [i, 2] lst, {'x': i, 'y': 'a, b'} st, MAP {'k': i} mp, ['p', 'r,s', 'it''s'] words, \
@@ -97,7 +97,7 @@ fn a_file_reads_with_its_real_types_and_each_rows_own_values() {
 fn converting_to_any_format_keeps_the_values() {
     let dir = tempfile::tempdir().unwrap();
     let table = read(&sample(dir.path()));
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
 
     for ext in [
         "csv", "tsv", "parquet", "json", "jsonl", "orc", "avro", "arrow", "xlsx",
@@ -129,7 +129,7 @@ fn parquet_holds_the_text_and_duckdb_can_read_it_back() {
     let dir = tempfile::tempdir().unwrap();
     let table = read(&sample(dir.path()));
     let out = dir.path().join("out.parquet");
-    octa::formats::parquet_reader::ParquetReader
+    dbmaster::formats::parquet_reader::ParquetReader
         .write_file(&out, &table)
         .unwrap();
 
@@ -225,14 +225,14 @@ fn a_schema_change_rewrites_nested_cells_without_changing_them() {
 #[test]
 fn a_query_shows_nested_values_as_text() {
     let table = DataTable {
-        columns: vec![octa::data::ColumnInfo {
+        columns: vec![dbmaster::data::ColumnInfo {
             name: "id".to_string(),
             data_type: "Int64".to_string(),
         }],
         rows: vec![vec![CellValue::Int(1)]],
         ..DataTable::empty()
     };
-    let out = octa::sql::run_query(
+    let out = dbmaster::sql::run_query(
         &table,
         "SELECT [id, 2] l, {'x': id} s, MAP {'k': id} m, [0.5, 1.5]::FLOAT[2] v FROM data",
     )
@@ -259,7 +259,7 @@ fn large_file_mode_shows_nested_values_as_text() {
         ))
         .unwrap();
 
-    let large = octa::formats::large::open(&path).unwrap();
+    let large = dbmaster::formats::large::open(&path).unwrap();
     assert_eq!(large.columns()[1].data_type, "INTEGER[]");
     let page = large.page(0, 10, None, None).unwrap();
 
@@ -269,7 +269,7 @@ fn large_file_mode_shows_nested_values_as_text() {
 }
 
 /// The driver panics on this type, which ended the process: `--sql` exited 101.
-/// SQL cannot be rewritten, so it says what to do. The rest read it as text.
+/// Everything reads it as text, and SQL that cannot be rewritten says what to do.
 #[test]
 fn a_nanosecond_time_is_never_a_crash() {
     let dir = tempfile::tempdir().unwrap();
@@ -283,23 +283,18 @@ fn a_nanosecond_time_is_never_a_crash() {
     let time = "12:34:56.123456789";
 
     let table = read(&parquet);
-    let result = octa::sql::run_query(&table, "SELECT '12:34:56.123456789'::TIME_NS AS v");
-    let Err(err) = result else {
+    let select = "SELECT '12:34:56.123456789'::TIME_NS AS v";
+    let result = dbmaster::sql::run_query(&table, select).unwrap().table;
+    assert_eq!(cell(&result, 0, "v"), time);
+    let Err(err) = dbmaster::sql::run_query(&table, &format!("SELECT 1; {select}; -- end")) else {
         panic!("refused, not read");
     };
     assert!(
-        format!("{err:#}").contains("CAST(\"v\" AS VARCHAR)"),
+        format!("{err:#}").contains("CAST(.. AS VARCHAR)"),
         "{err:#}"
     );
-    let as_text = octa::sql::run_query(
-        &table,
-        "SELECT CAST('12:34:56.123456789'::TIME_NS AS VARCHAR) AS v",
-    )
-    .unwrap()
-    .table;
-    assert_eq!(cell(&as_text, 0, "v"), time);
 
-    let large = octa::formats::large::open(&parquet).unwrap();
+    let large = dbmaster::formats::large::open(&parquet).unwrap();
     let page = large.page(0, 10, None, None).unwrap();
     assert_eq!(cell(&page, 0, "t"), time);
     let values = large.value_frequency_job(1, "", 10).unwrap()().unwrap();
@@ -308,8 +303,8 @@ fn a_nanosecond_time_is_never_a_crash() {
     let parts = dir.path().join("parts");
     std::fs::create_dir(&parts).unwrap();
     std::fs::copy(&parquet, parts.join("part-0.parquet")).unwrap();
-    let kind = octa::formats::lakehouse_reader::detect(&parts).unwrap();
-    let dataset = octa::formats::lakehouse_reader::read_dir(&parts, kind).unwrap();
+    let kind = dbmaster::formats::lakehouse_reader::detect(&parts).unwrap();
+    let dataset = dbmaster::formats::lakehouse_reader::read_dir(&parts, kind).unwrap();
     assert_eq!(cell(&dataset, 0, "t"), time);
 }
 
@@ -319,7 +314,7 @@ fn the_command_line_shows_values_and_converts_without_losing_them() {
     let dir = tempfile::tempdir().unwrap();
     let path = sample(dir.path());
     let octa = || {
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_octa"));
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_dbmaster"));
         command.env("OCTA_CONFIG_DIR", dir.path());
         command
     };

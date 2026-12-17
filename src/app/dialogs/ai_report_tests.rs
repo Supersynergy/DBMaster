@@ -8,8 +8,8 @@ use super::*;
 fn app() -> OctaApp {
     OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     )
 }
 
@@ -58,14 +58,14 @@ fn the_report_dialog_names_typesafe_for_jev_labels() {
     let has = |needle: &str| texts.iter().any(|(t, _)| t.contains(needle));
     assert!(has("TypeSafe AI's Jev model"), "{texts:?}");
     assert!(has("Report to TypeSafe AI"), "{texts:?}");
-    assert!(octa::api::jev::REPORT_URL.starts_with("https://typesafe.ai/"));
+    assert!(dbmaster::api::jev::REPORT_URL.starts_with("https://typesafe.ai/"));
 }
 
 #[test]
 fn the_classify_dialog_has_a_report_button_that_opens_it() {
     let mut app = app();
     // Set directly: the menu entry opens it only once Jev is switched on.
-    app.tabs[0].table.columns = vec![octa::data::ColumnInfo {
+    app.tabs[0].table.columns = vec![dbmaster::data::ColumnInfo {
         name: "msg".into(),
         data_type: "Utf8".into(),
     }];

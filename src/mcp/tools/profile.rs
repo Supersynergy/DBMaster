@@ -1,7 +1,7 @@
 //! MCP tool: `profile` - per-column statistics via DuckDB `SUMMARIZE`.
 //!
 //! The table is registered as the DuckDB temp table `data` (types are
-//! preserved by `octa::sql::register_table`, so numeric columns get real
+//! preserved by `dbmaster::sql::register_table`, so numeric columns get real
 //! numeric stats) and `SUMMARIZE data` is run. The result - one row per
 //! source column - is reshaped into an object keyed by SUMMARIZE's own
 //! column names (`min`, `max`, `avg`, `std`, `q25`/`q50`/`q75`,
@@ -15,10 +15,10 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::summary::SummaryStat;
-use octa::data::{CellValue, DataTable};
-use octa::db::pushdown::ServerSource;
-use octa::sql::run_query;
+use dbmaster::data::summary::SummaryStat;
+use dbmaster::data::{CellValue, DataTable};
+use dbmaster::db::pushdown::ServerSource;
+use dbmaster::sql::run_query;
 
 use crate::mcp::OctaMcpServer;
 
@@ -80,9 +80,9 @@ fn on_server(ctx: &ToolContext, snap: &TableSnapshot, src: &ServerSource) -> any
         .collect();
     let mut c = ctx.db_tab_connect(src)?;
     let cancel = AtomicBool::new(false);
-    let rows = octa::db::pushdown::count_rows(&mut *c, src, &cancel)?;
+    let rows = dbmaster::db::pushdown::count_rows(&mut *c, src, &cancel)?;
     let (summary, local) =
-        octa::db::pushdown::summary::run(&mut *c, src, &snap.table, rows, &enabled, &cancel)?;
+        dbmaster::db::pushdown::summary::run(&mut *c, src, &snap.table, rows, &enabled, &cancel)?;
     let columns = columns_of(&summary);
     let mut out = Map::new();
     out.insert("on_server".to_string(), Value::Bool(true));
@@ -111,7 +111,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let dt = ctx.resolve(&source)?;
     if dt.col_count() == 0 {
         anyhow::bail!("file has no columns to profile");

@@ -11,7 +11,7 @@
 use super::*;
 
 /// Which column-shaping transform the dialog is configured for. Maps onto the
-/// pure functions in [`octa::data::transform`] when the user applies.
+/// pure functions in [`dbmaster::data::transform`] when the user applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TransformOp {
     /// One column -> several (by delimiter / regex / fixed width).
@@ -112,10 +112,10 @@ pub(crate) struct TransformState {
     pub(crate) extract_pattern: String,
     /// Replace: search query + mode + replacement text.
     pub(crate) replace_query: String,
-    pub(crate) replace_mode: octa::data::SearchMode,
+    pub(crate) replace_mode: dbmaster::data::SearchMode,
     pub(crate) replace_with: String,
     /// Tidy ID format: which kind of ID the column holds.
-    pub(crate) tidy_kind: octa::data::id_checks::IdKind,
+    pub(crate) tidy_kind: dbmaster::data::id_checks::IdKind,
     /// For column-creating ops (Split / Merge / Extract): the output column
     /// name. Empty = the op's auto default (`merged`, `<src>_extracted`,
     /// `<src>_N`). For Split it is used as the base for `<name>_N`.
@@ -135,7 +135,7 @@ impl Default for TransformState {
             op: TransformOp::Split,
             col: None,
             merge_cols: Vec::new(),
-            tidy_kind: octa::data::id_checks::IdKind::Iban,
+            tidy_kind: dbmaster::data::id_checks::IdKind::Iban,
             split_mode: SplitMode::Delimiter,
             split_delim: ",".to_string(),
             split_regex: String::new(),
@@ -143,7 +143,7 @@ impl Default for TransformState {
             merge_sep: " ".to_string(),
             extract_pattern: String::new(),
             replace_query: String::new(),
-            replace_mode: octa::data::SearchMode::Plain,
+            replace_mode: dbmaster::data::SearchMode::Plain,
             replace_with: String::new(),
             new_name: String::new(),
             insert_pos_text: String::new(),
@@ -156,12 +156,12 @@ impl Default for TransformState {
 /// Live state for the "Conditional column" dialog (Edit -> Conditional
 /// column...). Builds a new column from an if / else-if / else rule chain over
 /// the active tab; on Apply the rules are evaluated by
-/// [`octa::data::transform::build_case_column`] and materialised as a new
+/// [`dbmaster::data::transform::build_case_column`] and materialised as a new
 /// column. App-level (applies to the active tab); column references are indices
 /// into the active table's `columns`.
 pub(crate) struct ConditionalColumnState {
     /// Ordered if / else-if rules (first match wins).
-    pub(crate) rules: Vec<octa::data::transform::CaseRule>,
+    pub(crate) rules: Vec<dbmaster::data::transform::CaseRule>,
     /// Output written when no rule matches (the `else` branch).
     pub(crate) else_output: String,
     /// New column name. Empty falls back to a default ("derived").
@@ -173,7 +173,7 @@ pub(crate) struct ConditionalColumnState {
     /// Dialog window sizing (Normal / Maximized / Minimized).
     pub(crate) size: ui::settings::DialogSize,
     /// The new column's type; `None` = worked out from the outputs.
-    pub(crate) output_type: Option<octa::data::retype::TargetType>,
+    pub(crate) output_type: Option<dbmaster::data::retype::TargetType>,
     /// The value picker's lists, per column index, built on first open.
     pub(crate) value_lists:
         std::collections::HashMap<usize, crate::app::dialogs::conditional_column::ValueList>,
@@ -182,7 +182,7 @@ pub(crate) struct ConditionalColumnState {
 impl Default for ConditionalColumnState {
     fn default() -> Self {
         Self {
-            rules: vec![octa::data::transform::CaseRule::new()],
+            rules: vec![dbmaster::data::transform::CaseRule::new()],
             else_output: String::new(),
             new_name: String::new(),
             insert_pos_text: String::new(),
@@ -205,13 +205,13 @@ pub(crate) struct AnonRuleDraft {
     /// and two or more columns, the values are combined into one new column.
     pub(crate) columns: std::collections::BTreeSet<usize>,
     pub(crate) kind: AnonStrategyKind,
-    pub(crate) hash_algo: octa::data::transform::HashAlgo,
+    pub(crate) hash_algo: dbmaster::data::transform::HashAlgo,
     /// Output the full digest (default). When false, truncate to `hash_length`.
     pub(crate) hash_full: bool,
     pub(crate) hash_length: String,
     /// Name for the derived column (multi-column hash).
     pub(crate) new_column: String,
-    pub(crate) keep_end: octa::data::transform::KeepEnd,
+    pub(crate) keep_end: dbmaster::data::transform::KeepEnd,
     pub(crate) mask_count: String,
     pub(crate) mask_char: String,
     /// When on, every masked output gets `mask_fixed_len` mask characters so
@@ -220,7 +220,7 @@ pub(crate) struct AnonRuleDraft {
     pub(crate) mask_fixed_len: String,
     pub(crate) redact_token: String,
     pub(crate) redact_use_null: bool,
-    pub(crate) fake_kind: octa::data::transform::FakeKind,
+    pub(crate) fake_kind: dbmaster::data::transform::FakeKind,
 }
 
 impl Default for AnonRuleDraft {
@@ -228,24 +228,24 @@ impl Default for AnonRuleDraft {
         Self {
             columns: std::collections::BTreeSet::new(),
             kind: AnonStrategyKind::Hash,
-            hash_algo: octa::data::transform::HashAlgo::Sha256,
+            hash_algo: dbmaster::data::transform::HashAlgo::Sha256,
             hash_full: true,
             hash_length: "12".to_string(),
             new_column: String::new(),
-            keep_end: octa::data::transform::KeepEnd::Last,
+            keep_end: dbmaster::data::transform::KeepEnd::Last,
             mask_count: "4".to_string(),
             mask_char: "*".to_string(),
             mask_fixed_len_on: false,
             mask_fixed_len: "8".to_string(),
             redact_token: "[REDACTED]".to_string(),
             redact_use_null: false,
-            fake_kind: octa::data::transform::FakeKind::Name,
+            fake_kind: dbmaster::data::transform::FakeKind::Name,
         }
     }
 }
 
 /// Which strategy a rule row is editing. Mirrors
-/// [`octa::data::transform::AnonStrategy`]'s variants without their payloads,
+/// [`dbmaster::data::transform::AnonStrategy`]'s variants without their payloads,
 /// so the dropdown can switch strategy while the draft keeps every field.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AnonStrategyKind {
@@ -264,10 +264,10 @@ impl AnonStrategyKind {
     ];
     pub(crate) fn label_t(self) -> String {
         match self {
-            AnonStrategyKind::Hash => octa::i18n::t("anon_strategy.hash"),
-            AnonStrategyKind::PartialMask => octa::i18n::t("anon_strategy.partial_mask"),
-            AnonStrategyKind::Redact => octa::i18n::t("anon_strategy.redact"),
-            AnonStrategyKind::Fake => octa::i18n::t("anon_strategy.fake"),
+            AnonStrategyKind::Hash => dbmaster::i18n::t("anon_strategy.hash"),
+            AnonStrategyKind::PartialMask => dbmaster::i18n::t("anon_strategy.partial_mask"),
+            AnonStrategyKind::Redact => dbmaster::i18n::t("anon_strategy.redact"),
+            AnonStrategyKind::Fake => dbmaster::i18n::t("anon_strategy.fake"),
         }
     }
 }
@@ -336,38 +336,48 @@ impl RenameColumnsState {
     }
 }
 
-/// **Columns -> Change type...**: re-type one column, showing what will not
-/// convert before anything changes.
+/// **Columns -> Change type...**: re-type one or more columns, showing what
+/// will not convert before anything changes.
 #[derive(Clone)]
 pub(crate) struct RetypeState {
-    /// Which column to re-type (index into the active table).
-    pub(crate) col: usize,
+    /// Which columns to re-type (indices into the active table), in the
+    /// order they were picked.
+    pub(crate) cols: Vec<usize>,
     /// Which target is selected (index into [`data::retype::TargetType::ALL`]).
     pub(crate) target_idx: usize,
-    /// Cached preview. Recomputed only when `preview_key` changes: previewing
-    /// a date target parses every value under seven layouts, which is far too
-    /// much to redo every frame. Same caching shape as `dialogs/pivot.rs`.
-    pub(crate) preview: Option<data::retype::RetypePreview>,
-    /// What the cached preview describes: column, target, row count and
-    /// pending-edit count. The last two are a cheap way to notice the table
-    /// changed under an open dialog.
-    pub(crate) preview_key: Option<(usize, usize, usize, usize)>,
-    /// Refuse the whole conversion unless every value converts.
+    /// Cached preview, one per column in `cols`. Recomputed only when
+    /// `preview_key` changes: previewing a date target parses every value
+    /// under seven layouts, which is far too much to redo every frame. Same
+    /// caching shape as `dialogs/pivot.rs`.
+    pub(crate) preview: Option<Vec<data::retype::RetypePreview>>,
+    /// What the cached preview describes: columns, target, row count, undo
+    /// length and the zone choices. The row count and undo length are a
+    /// cheap way to notice the table changed under an open dialog.
+    pub(crate) preview_key: Option<(Vec<usize>, usize, usize, usize, data::retype::ZoneOptions)>,
+    /// Refuse a column's conversion unless every value in it converts.
     pub(crate) strict: bool,
-    /// Why the last Apply did nothing, shown inline. `None` until a strict
-    /// conversion is refused.
+    /// Which columns the last Apply left alone and why, shown inline.
+    /// `None` until an Apply leaves one.
     pub(crate) error: Option<String>,
     /// Dialog window sizing (Normal / Maximized / Minimized).
     pub(crate) size: ui::settings::DialogSize,
+    /// The two choices for columns that mix time zones. Back to the
+    /// defaults on every open, so nothing is guessed unless chosen.
+    pub(crate) zones: data::retype::ZoneOptions,
+    /// The zone "Read in a zone you pick" uses, kept while another choice
+    /// is shown.
+    pub(crate) zone: chrono_tz::Tz,
+    /// Text narrowing the zone list.
+    pub(crate) zone_filter: String,
 }
 
 impl RetypeState {
-    /// Open on `col` with `target` already chosen. The header's Change type
+    /// Open on `cols` with `target` already chosen. The header's Change type
     /// submenu routes here with the type the user picked when something in
-    /// the column will not convert; the menu entry passes the default.
-    pub(crate) fn new(col: usize, target: data::retype::TargetType) -> Self {
+    /// a column will not convert; the menu entry passes the default.
+    pub(crate) fn new(cols: Vec<usize>, target: data::retype::TargetType) -> Self {
         Self {
-            col,
+            cols,
             target_idx: data::retype::TargetType::ALL
                 .iter()
                 .position(|&t| t == target)
@@ -381,6 +391,9 @@ impl RetypeState {
             strict: true,
             error: None,
             size: ui::settings::DialogSize::default(),
+            zones: Default::default(),
+            zone: chrono_tz::UTC,
+            zone_filter: String::new(),
         }
     }
 

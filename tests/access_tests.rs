@@ -6,8 +6,8 @@
 //! Currency, `in_stock` as Yes/No, `released` as Date/Time and `note` as a
 //! Memo) and `categories` (each category with a `checked_at` time of day).
 
-use octa::data::DataTable;
-use octa::formats::FormatRegistry;
+use dbmaster::data::DataTable;
+use dbmaster::formats::FormatRegistry;
 use std::path::{Path, PathBuf};
 
 fn root(rel: &str) -> PathBuf {
@@ -107,7 +107,7 @@ fn an_access_2003_database_reads_like_its_source() {
 /// nothing else reads the file between the steps.
 #[test]
 fn a_protected_database_opens_with_its_password_only() {
-    use octa::formats::access_reader::{needs_password, unlock};
+    use dbmaster::formats::access_reader::{needs_password, unlock};
     let path = root("tests/fixtures/protected.accdb");
     let registry = FormatRegistry::new();
     let reader = registry.reader_for_path(&path).unwrap();

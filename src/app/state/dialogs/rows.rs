@@ -24,7 +24,7 @@ pub(crate) fn column_looks_numeric(table: &DataTable, col: usize) -> bool {
     let mut numeric = 0usize;
     for r in 0..table.row_count() {
         match table.get(r, col) {
-            Some(octa::data::CellValue::Null) | None => continue,
+            Some(dbmaster::data::CellValue::Null) | None => continue,
             Some(v) => {
                 let s = v.to_string();
                 let s = s.trim();
@@ -79,7 +79,7 @@ pub(crate) struct OutlierState {
     pub(crate) col_selected: Vec<bool>,
     /// IQR, Z-score or Neighbours. For Neighbours only the variant counts
     /// here; its settings are the three fields below, read on Apply.
-    pub(crate) method: octa::data::outliers::OutlierMethod,
+    pub(crate) method: dbmaster::data::outliers::OutlierMethod,
     /// Neighbours: the column that puts the rows in order.
     pub(crate) order: Option<usize>,
     /// Neighbours: points on each side, as typed. Empty = the default.
@@ -108,7 +108,7 @@ impl OutlierState {
             .collect();
         Self {
             col_selected,
-            method: octa::data::outliers::OutlierMethod::Iqr,
+            method: dbmaster::data::outliers::OutlierMethod::Iqr,
             order: None,
             window_buf: String::new(),
             same_weekday: false,
@@ -125,7 +125,7 @@ impl OutlierState {
 /// Anonymise dialog. App-level.
 pub(crate) struct PiiState {
     /// Scan results (column index + kind + confidence), computed once on open.
-    pub(crate) findings: Vec<octa::data::pii::ColumnPii>,
+    pub(crate) findings: Vec<dbmaster::data::pii::ColumnPii>,
     /// Dialog window sizing (Normal / Maximized / Minimized).
     pub(crate) size: ui::settings::DialogSize,
 }
@@ -133,7 +133,7 @@ pub(crate) struct PiiState {
 /// Live state for the "Union tables" dialog (Analyse -> Union tables...).
 /// The user picks which open tabs to stack then reviews a reconciliation plan
 /// (keep checkboxes + target type per merged column) before applying.
-/// Applying runs [`octa::data::union::union_tables`] and opens the result in
+/// Applying runs [`dbmaster::data::union::union_tables`] and opens the result in
 /// a new tab. App-level (source data spans multiple tabs).
 pub(crate) struct UnionState {
     /// One bool per open tab (parallel to `app.tabs` at the time the dialog
@@ -141,7 +141,7 @@ pub(crate) struct UnionState {
     pub(crate) selected_tabs: Vec<bool>,
     /// Reconciliation plan: which output columns to keep and at what type.
     /// Recomputed from scratch whenever the tab selection changes.
-    pub(crate) plan: octa::data::union::UnionPlan,
+    pub(crate) plan: dbmaster::data::union::UnionPlan,
     /// Last error from Apply, shown inline (None = no error yet).
     pub(crate) error: Option<String>,
     /// Dialog window sizing (Normal / Maximized / Minimized).
@@ -155,7 +155,7 @@ pub(crate) struct UnionState {
     /// its temp download), parallel to `file_sources`.
     pub(crate) file_names: Vec<String>,
     /// Tables read once from `file_sources` when the dialog opened.
-    pub(crate) file_tables: Vec<octa::data::DataTable>,
+    pub(crate) file_tables: Vec<dbmaster::data::DataTable>,
     /// Per-file "include in the union" checkbox.
     pub(crate) file_selected: Vec<bool>,
     /// Fold column-name case when reconciling, so `Amount` and `amount` become
@@ -175,11 +175,18 @@ pub(crate) struct PartitionState {
     pub(crate) out_dir: Option<std::path::PathBuf>,
     /// Extension override (e.g. `"csv"`). Empty = the source file's own.
     pub(crate) format: String,
-    pub(crate) layout: octa::data::partition::PartitionLayout,
+    pub(crate) layout: dbmaster::data::partition::PartitionLayout,
+    /// Write one workbook with a sheet per value instead of a file per value.
+    pub(crate) one_workbook: bool,
+    /// Groups of a column, counted once for the preview:
+    /// `(column, row count, groups)`.
+    pub(crate) distinct: Option<(usize, usize, usize)>,
     /// Typed row limit; empty = none.
     pub(crate) max_rows_buf: String,
     /// Typed size limit in MB (decimal); empty = none.
     pub(crate) max_mb_buf: String,
+    /// What becomes of time zones the format cannot hold.
+    pub(crate) zones: dbmaster::data::zone_save::ZoneOptions,
     /// Last inline error from Apply.
     pub(crate) error: Option<String>,
     /// Dialog window sizing (Normal / Maximized / Minimized).
@@ -197,7 +204,7 @@ pub(crate) struct PartitionState {
 /// Where the split worker leaves its outcome and the folder it wrote to.
 pub(crate) type SplitResultSlot = std::sync::Arc<
     std::sync::Mutex<
-        Option<Result<(octa::data::partition::SplitOutcome, std::path::PathBuf), String>>,
+        Option<Result<(dbmaster::data::partition::SplitOutcome, std::path::PathBuf), String>>,
     >,
 >;
 
@@ -207,9 +214,12 @@ impl PartitionState {
             col: Some(0),
             out_dir: None,
             format: String::new(),
-            layout: octa::data::partition::PartitionLayout::default(),
+            layout: dbmaster::data::partition::PartitionLayout::default(),
+            one_workbook: false,
+            distinct: None,
             max_rows_buf: String::new(),
             max_mb_buf: String::new(),
+            zones: Default::default(),
             error: None,
             size: ui::settings::DialogSize::default(),
             running: Default::default(),
@@ -223,13 +233,13 @@ impl PartitionState {
     /// The split the dialog describes, or the localised reason it cannot run.
     pub(crate) fn spec(
         &self,
-        layout: octa::data::partition::PartitionLayout,
-    ) -> Result<octa::data::partition::SplitSpec, String> {
-        let bad = || octa::i18n::t("partition.bad_number");
+        layout: dbmaster::data::partition::PartitionLayout,
+    ) -> Result<dbmaster::data::partition::SplitSpec, String> {
+        let bad = || dbmaster::i18n::t("partition.bad_number");
         let max_rows = match self.max_rows_buf.trim() {
             "" => None,
             s => Some(
-                octa::ui::settings::parse_comma_number(s)
+                dbmaster::ui::settings::parse_comma_number(s)
                     .ok()
                     .filter(|n| *n > 0)
                     .ok_or_else(bad)?,
@@ -246,14 +256,14 @@ impl PartitionState {
                     .ok_or_else(bad)?,
             ),
         };
-        let spec = octa::data::partition::SplitSpec {
+        let spec = dbmaster::data::partition::SplitSpec {
             column: self.col,
             layout,
             max_rows,
             max_bytes,
         };
         spec.validate()
-            .map_err(|_| octa::i18n::t("partition.need_limit"))?;
+            .map_err(|_| dbmaster::i18n::t("partition.need_limit"))?;
         Ok(spec)
     }
 }
@@ -263,7 +273,7 @@ impl PartitionState {
 /// Apply).
 pub(crate) struct JoinCondDraft {
     pub(crate) left_col: usize,
-    pub(crate) op: octa::data::join::JoinOp,
+    pub(crate) op: dbmaster::data::join::JoinOp,
     pub(crate) right_col: usize,
 }
 
@@ -275,12 +285,12 @@ pub(crate) struct FuzzyStepDraft {
     /// Column pairs to compare, `(left index, right index)`. `None` until the
     /// user picks a side.
     pub(crate) pairs: Vec<(Option<usize>, Option<usize>)>,
-    pub(crate) method: octa::data::fuzzy_duplicates::SimilarityMethod,
+    pub(crate) method: dbmaster::data::fuzzy_duplicates::SimilarityMethod,
     /// Comma-tolerant text buffer, like the other numeric inputs.
     pub(crate) threshold_text: String,
     /// Exact-match blocking columns. `None` on either side means no blocking.
     pub(crate) block: (Option<usize>, Option<usize>),
-    pub(crate) join_type: octa::data::join::JoinType,
+    pub(crate) join_type: dbmaster::data::join::JoinType,
     pub(crate) max_rows_text: String,
 }
 
@@ -289,10 +299,10 @@ impl FuzzyStepDraft {
         Self {
             right_tab,
             pairs: vec![(None, None)],
-            method: octa::data::fuzzy_duplicates::SimilarityMethod::default(),
+            method: dbmaster::data::fuzzy_duplicates::SimilarityMethod::default(),
             threshold_text: "0.85".to_string(),
             block: (None, None),
-            join_type: octa::data::join::JoinType::Left,
+            join_type: dbmaster::data::join::JoinType::Left,
             max_rows_text: "20000".to_string(),
         }
     }
@@ -313,7 +323,7 @@ pub(crate) struct FuzzyJoinState {
 
 /// Shared slot the fuzzy-join worker writes its outcome into.
 pub(crate) type FuzzyJoinResultSlot = std::sync::Arc<
-    std::sync::Mutex<Option<Result<octa::data::fuzzy_join::FuzzyJoinResult, String>>>,
+    std::sync::Mutex<Option<Result<dbmaster::data::fuzzy_join::FuzzyJoinResult, String>>>,
 >;
 
 impl FuzzyJoinState {
@@ -333,7 +343,7 @@ impl FuzzyJoinState {
 /// The user picks a left tab and a right tab, then one or more join conditions
 /// pairing any column of each side with a comparison operator (the column
 /// names and types need not match - both sides are cast to a common type).
-/// Applying runs [`octa::data::join::join_two`] and opens the result in a new
+/// Applying runs [`dbmaster::data::join::join_two`] and opens the result in a new
 /// tab. App-level (source data spans two tabs).
 pub(crate) struct JoinState {
     /// Index of the left (driving) tab.
@@ -343,10 +353,12 @@ pub(crate) struct JoinState {
     /// One or more conditions, ANDed together.
     pub(crate) conds: Vec<JoinCondDraft>,
     /// How unmatched rows are handled.
-    pub(crate) join_type: octa::data::join::JoinType,
+    pub(crate) join_type: dbmaster::data::join::JoinType,
     /// `Some` when the Spatial type is picked; it replaces `join_type` and
     /// the conditions.
     pub(crate) spatial: Option<SpatialDraft>,
+    /// Background counts and the key snapshot they describe.
+    pub(crate) preview: crate::app::dialogs::join::join_preview::Preview,
     /// Last error from Apply, shown inline (None = no error yet).
     pub(crate) error: Option<String>,
     /// Dialog window sizing (Normal / Maximized / Minimized).
@@ -368,11 +380,11 @@ pub(crate) struct SpatialDraft {
 /// App-level (operates on the active tab).
 pub(crate) struct FuzzyDuplicatesState {
     pub(crate) key_cols: std::collections::BTreeSet<usize>,
-    pub(crate) method: octa::data::fuzzy_duplicates::SimilarityMethod,
+    pub(crate) method: dbmaster::data::fuzzy_duplicates::SimilarityMethod,
     /// Threshold as a percentage (0..=100) for the slider; divided by 100 when
     /// building the config.
     pub(crate) threshold_pct: f64,
-    pub(crate) normalize: octa::data::fuzzy_duplicates::NormalizeOpts,
+    pub(crate) normalize: dbmaster::data::fuzzy_duplicates::NormalizeOpts,
     pub(crate) block_col: Option<usize>,
     /// Row-cap text buffer (comma-tolerant), default "20000".
     pub(crate) max_rows_text: String,
@@ -380,11 +392,16 @@ pub(crate) struct FuzzyDuplicatesState {
     pub(crate) out_cluster_col: bool,
     pub(crate) out_highlight: bool,
     pub(crate) out_new_tab: bool,
+    /// Merge each cluster into one row (after a confirm step).
+    pub(crate) out_merge: bool,
+    pub(crate) merge: crate::app::dialogs::merge_rules::MergeRulesDraft,
+    /// A finished scan waiting for Merge now or Cancel.
+    pub(crate) pending_merge: Option<PendingMerge>,
     /// Rows the previous run highlighted, cleared before the next highlight so
     /// re-running does not accumulate marks across the whole table.
     pub(crate) last_highlight_rows: Vec<usize>,
     /// Worker output (None until a scan completes).
-    pub(crate) result: Arc<Mutex<Option<octa::data::fuzzy_duplicates::FuzzyResult>>>,
+    pub(crate) result: Arc<Mutex<Option<dbmaster::data::fuzzy_duplicates::FuzzyResult>>>,
     pub(crate) running: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) cancel: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) handle: Option<std::thread::JoinHandle<()>>,
@@ -395,18 +412,33 @@ pub(crate) struct FuzzyDuplicatesState {
     pub(crate) size: ui::settings::DialogSize,
 }
 
+/// What Merge now will merge, and the table it was found in: the dialog
+/// stays open across tabs, and a table edited since the scan has other row
+/// numbers, so the merge is refused then.
+#[derive(Debug, Clone)]
+pub(crate) struct PendingMerge {
+    pub(crate) tab: crate::app::tabs::TabId,
+    pub(crate) groups: Vec<Vec<usize>>,
+    pub(crate) rows: usize,
+    pub(crate) row_count: usize,
+    pub(crate) undo_len: usize,
+}
+
 impl Default for FuzzyDuplicatesState {
     fn default() -> Self {
         Self {
             key_cols: std::collections::BTreeSet::new(),
-            method: octa::data::fuzzy_duplicates::SimilarityMethod::default(),
+            method: dbmaster::data::fuzzy_duplicates::SimilarityMethod::default(),
             threshold_pct: 85.0,
-            normalize: octa::data::fuzzy_duplicates::NormalizeOpts::default(),
+            normalize: dbmaster::data::fuzzy_duplicates::NormalizeOpts::default(),
             block_col: None,
             max_rows_text: "20000".to_string(),
             out_cluster_col: true,
             out_highlight: false,
             out_new_tab: false,
+            out_merge: false,
+            merge: Default::default(),
+            pending_merge: None,
             last_highlight_rows: Vec::new(),
             result: Arc::new(Mutex::new(None)),
             running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -437,7 +469,9 @@ pub(crate) enum FindDuplicatesMode {
     /// Show only the rows that appear exactly once.
     FilterUnique,
     /// Delete the repeats, keeping the chosen occurrence of each key.
-    Drop(octa::data::dedupe::KeepWhich),
+    Drop(dbmaster::data::dedupe::KeepWhich),
+    /// Merge each group of duplicates into one row by the rules list.
+    Merge,
 }
 
 /// An active duplicate filter on a tab.
@@ -487,7 +521,7 @@ impl NewTableState {
     /// The typed column and row counts, when both are whole numbers in range.
     pub(crate) fn shape(&self) -> Option<(usize, usize)> {
         let parse = |buf: &str, range: &std::ops::RangeInclusive<usize>| {
-            octa::ui::settings::parse_comma_number(buf)
+            dbmaster::ui::settings::parse_comma_number(buf)
                 .ok()
                 .filter(|n| range.contains(n))
         };
@@ -509,9 +543,9 @@ pub(crate) struct RandomSampleState {
     /// cut to the row cap, and the method that ran.
     pub server: Option<
         crate::app::pushdown::ServerTask<(
-            octa::data::DataTable,
+            dbmaster::data::DataTable,
             bool,
-            octa::db::pushdown::sample::SampleMethod,
+            dbmaster::db::pushdown::sample::SampleMethod,
         )>,
     >,
     /// Its refusal or Cancel.

@@ -11,9 +11,9 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::units::{Detection, parse_value_with};
-use octa::data::{CellValue, DataTable};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::units::{Detection, parse_value_with};
+use dbmaster::data::{CellValue, DataTable};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{OctaApp, UnitsAction, UnitsState};
 
@@ -31,7 +31,7 @@ impl OctaApp {
                 _ => None,
             })
             .collect();
-        let Some(detection) = octa::data::units::detect_column(&values) else {
+        let Some(detection) = dbmaster::data::units::detect_column(&values) else {
             return;
         };
         let preview = values
@@ -159,7 +159,7 @@ pub(crate) fn render_units_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "units_header",
-            RichText::new(octa::i18n::t("units.title")),
+            RichText::new(dbmaster::i18n::t("units.title")),
             &mut size,
         ) {
             close = true;
@@ -170,20 +170,20 @@ pub(crate) fn render_units_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("units_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if ui
                         .add_enabled(
                             st.action != UnitsAction::LeaveAsText,
-                            egui::Button::new(octa::i18n::t("common.apply")),
+                            egui::Button::new(dbmaster::i18n::t("common.apply")),
                         )
-                        .on_hover_text(octa::i18n::t("units.apply_hint"))
-                        .on_disabled_hover_text(octa::i18n::t("units.nothing_to_do"))
+                        .on_hover_text(dbmaster::i18n::t("units.apply_hint"))
+                        .on_disabled_hover_text(dbmaster::i18n::t("units.nothing_to_do"))
                         .clicked()
                     {
                         apply = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -193,10 +193,10 @@ pub(crate) fn render_units_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.label(found_sentence(&st.detection));
             if st.detection.mixed_units {
                 let colour = ui.visuals().warn_fg_color;
-                octa::ui::message::selectable_message(
+                dbmaster::ui::message::selectable_message(
                     ui,
                     colour,
-                    &octa::i18n::t("units.mixed_warning"),
+                    &dbmaster::i18n::t("units.mixed_warning"),
                 );
             }
             ui.add_space(6.0);
@@ -204,22 +204,22 @@ pub(crate) fn render_units_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.radio_value(
                 &mut st.action,
                 UnitsAction::LeaveAsText,
-                octa::i18n::t("units.leave"),
+                dbmaster::i18n::t("units.leave"),
             );
             ui.radio_value(
                 &mut st.action,
                 UnitsAction::AddNumber,
-                octa::i18n::t("units.add_number"),
+                dbmaster::i18n::t("units.add_number"),
             );
             ui.radio_value(
                 &mut st.action,
                 UnitsAction::AddNumberAndUnit,
-                octa::i18n::t("units.add_both"),
+                dbmaster::i18n::t("units.add_both"),
             );
 
             ui.add_space(8.0);
             ui.label(
-                RichText::new(octa::i18n::t("units.preview"))
+                RichText::new(dbmaster::i18n::t("units.preview"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -263,7 +263,7 @@ fn found_sentence(d: &Detection) -> String {
         "percent" => "units.found_percent",
         _ => "units.found_unit",
     };
-    octa::i18n::t(key)
+    dbmaster::i18n::t(key)
         .replace("{n}", &d.matched.to_string())
         .replace("{total}", &d.total.to_string())
         .replace("{unit}", &d.unit)

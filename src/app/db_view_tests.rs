@@ -1,7 +1,7 @@
 use super::*;
-use octa::data::conditional_format::CondOp;
-use octa::data::{CellValue, ColumnInfo, SearchResultMode};
-use octa::db::{DEFAULT_QUERY_TIMEOUT_SECS, DbAuth, DbEngine};
+use dbmaster::data::conditional_format::CondOp;
+use dbmaster::data::{CellValue, ColumnInfo, SearchResultMode};
+use dbmaster::db::{DEFAULT_QUERY_TIMEOUT_SECS, DbAuth, DbEngine};
 
 pub(crate) fn conn() -> DbConnection {
     DbConnection {
@@ -19,6 +19,9 @@ pub(crate) fn conn() -> DbConnection {
         athena_workgroup: None,
         athena_output_location: None,
         datetimeoffset_as_timestamp: false,
+        billing_project: None,
+        srv: false,
+        auth_database: None,
         query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
         ssh: None,
         tls: Default::default(),
@@ -185,8 +188,8 @@ fn an_empty_value_set_and_a_stale_search_scope_match_local() {
     );
 }
 
-fn page(n: usize) -> octa::data::DataTable {
-    let mut t = octa::data::DataTable::empty();
+fn page(n: usize) -> dbmaster::data::DataTable {
+    let mut t = dbmaster::data::DataTable::empty();
     t.columns = db_tab().table.columns;
     t.rows = (0..n)
         .map(|i| vec![CellValue::String(format!("r{i}")), CellValue::Int(i as i64)])
@@ -196,17 +199,17 @@ fn page(n: usize) -> octa::data::DataTable {
 
 #[test]
 fn a_page_of_the_view_replaces_the_loaded_rows() {
-    use octa::data::MarkKey;
+    use dbmaster::data::MarkKey;
     let mut tab = db_tab();
     tab.table.row_offset = 40;
     tab.table
-        .sort_rows_by_columns(&[(1, false)], octa::data::TextOrder::Letters); // an undo entry, structural change
+        .sort_rows_by_columns(&[(1, false)], dbmaster::data::TextOrder::Letters); // an undo entry, structural change
     tab.table
         .marks
-        .insert(MarkKey::Row(0), octa::data::MarkColor::Red);
+        .insert(MarkKey::Row(0), dbmaster::data::MarkColor::Red);
     tab.table
         .marks
-        .insert(MarkKey::Column(1), octa::data::MarkColor::Red);
+        .insert(MarkKey::Column(1), dbmaster::data::MarkColor::Red);
     tab.table_state.selected_cell = Some((0, 0));
     let view = ServerView {
         order: vec![SortKey {
@@ -279,7 +282,7 @@ fn the_next_page_follows_the_view_with_the_key_as_tie_break() {
         filters: vec![],
         derived: Vec::new(),
     };
-    let key = octa::db::write_back::RowIdentity::Key(vec!["n".into()]);
+    let key = dbmaster::db::write_back::RowIdentity::Key(vec!["n".into()]);
     let sql = view_page_sql(&src, Some(&key), &view, 100, 200);
     assert!(
         sql.starts_with("SELECT * FROM \"public\".\"t\" ORDER BY"),
@@ -621,7 +624,7 @@ fn answered(
     labels: &[&str],
     unique: usize,
 ) -> crate::app::db_view::ServerValues {
-    use octa::data::value_frequency::{ValueFrequency, ValueFrequencyRow};
+    use dbmaster::data::value_frequency::{ValueFrequency, ValueFrequencyRow};
     crate::app::db_view::ServerValues {
         key: (key.0, key.1.to_string()),
         task: None,
@@ -735,7 +738,7 @@ fn a_new_view_ends_a_download_and_restarts_the_recipe_marks() {
     let mut tab = db_tab();
     tab.loading_all = true;
     tab.recipe.push(crate::app::recipe::RecordedStep {
-        step: octa::data::recipe::RecipeStep::Sort(octa::data::recipe::Sort {
+        step: dbmaster::data::recipe::RecipeStep::Sort(dbmaster::data::recipe::Sort {
             by: vec![],
             natural: false,
         }),
@@ -750,11 +753,11 @@ fn a_new_view_ends_a_download_and_restarts_the_recipe_marks() {
     assert_eq!(tab.recipe_seen, 0);
 }
 
-fn a_hash() -> octa::db::pushdown::hash::ServerHash {
-    octa::db::pushdown::hash::ServerHash {
+fn a_hash() -> dbmaster::db::pushdown::hash::ServerHash {
+    dbmaster::db::pushdown::hash::ServerHash {
         name: "h".into(),
         columns: vec!["name".into()],
-        algo: octa::data::transform::hash_columns::HashColumnsAlgo::Md5,
+        algo: dbmaster::data::transform::hash_columns::HashColumnsAlgo::Md5,
         delimiter: "|".into(),
         null_text: String::new(),
         trim: false,
@@ -767,7 +770,7 @@ fn a_hash() -> octa::db::pushdown::hash::ServerHash {
 fn hashed_tab() -> TabState {
     let mut tab = db_tab();
     tab.server_columns
-        .push(octa::db::pushdown::derived::ServerColumn::Hash(a_hash()));
+        .push(dbmaster::db::pushdown::derived::ServerColumn::Hash(a_hash()));
     tab.server_column_seen.push("h".into());
     tab.table.insert_column(2, "h".into(), "Utf8".into());
     tab.sync_column_keys();
@@ -780,7 +783,7 @@ fn a_hash_column_is_asked_for_and_filled_by_the_page() {
     let (wanted, _) = wanted_view(&tab, false);
     assert_eq!(
         wanted.derived,
-        vec![octa::db::pushdown::derived::ServerColumn::Hash(a_hash())]
+        vec![dbmaster::db::pushdown::derived::ServerColumn::Hash(a_hash())]
     );
     assert!(!applied_is(&tab, &wanted), "the sync re-reads");
     let mut p = page(2);
@@ -802,7 +805,7 @@ fn a_hash_column_is_asked_for_and_filled_by_the_page() {
     let src = crate::app::pushdown::server_source_for(&tab, true, &conns).unwrap();
     assert_eq!(
         src.derived,
-        vec![octa::db::pushdown::derived::ServerColumn::Hash(a_hash())],
+        vec![dbmaster::db::pushdown::derived::ServerColumn::Hash(a_hash())],
         "analyses see the hash"
     );
 }
@@ -836,10 +839,37 @@ fn a_deleted_or_renamed_hash_column_leaves_the_view() {
 fn a_hash_cell_cannot_be_typed_into() {
     let mut tab = hashed_tab();
     tab.table_state.begin_edit(0, 0, "a".into());
-    assert_eq!(tab.close_hash_editor(), None, "an ordinary column edits");
+    assert_eq!(tab.close_locked_editor(), None, "an ordinary column edits");
     tab.table_state.begin_edit(0, 2, String::new());
-    assert!(tab.close_hash_editor().is_some());
+    assert!(tab.close_locked_editor().is_some());
     assert!(tab.table_state.editing_cell.is_none());
+}
+
+/// A `VARIANT` of a DuckDB file or connection, until its type is changed.
+#[test]
+fn a_variant_cell_cannot_be_typed_into() {
+    let mut tab = hashed_tab();
+    tab.server_columns.clear();
+    tab.table.columns[1].data_type = "VARIANT".into();
+    tab.table.db_meta = Some(dbmaster::data::DbRowMeta {
+        table_name: "t".into(),
+        schema: None,
+        row_tags: vec![None; tab.table.row_count()],
+        original: Default::default(),
+        original_columns: tab.table.columns.iter().map(|c| c.name.clone()).collect(),
+    });
+    tab.table_state.begin_edit(0, 1, "a".into());
+    let why = tab.close_locked_editor().expect("locked");
+    assert!(why.contains("VARIANT"), "{why}");
+    assert!(tab.table_state.editing_cell.is_none());
+
+    // A file's column turned into text saves as text. On a connection that
+    // changes nothing on the server, so the column stays locked.
+    tab.table.columns[1].data_type = "Utf8".into();
+    tab.table_state.begin_edit(0, 1, "a".into());
+    assert_eq!(tab.close_locked_editor(), None);
+    tab.variant_columns = vec![tab.table.columns[1].name.clone()];
+    assert!(tab.close_locked_editor().is_some());
 }
 
 #[test]
@@ -857,9 +887,9 @@ fn a_sqlite_tab_sorts_and_filters_its_loaded_rows() {
 /// else the next query would name a column that is gone.
 #[test]
 fn a_server_column_goes_when_a_column_it_reads_goes() {
-    use octa::data::calculated::CalcKind;
-    use octa::db::pushdown::calc::ServerCalc;
-    use octa::db::pushdown::derived::ServerColumn;
+    use dbmaster::data::calculated::CalcKind;
+    use dbmaster::db::pushdown::calc::ServerCalc;
+    use dbmaster::db::pushdown::derived::ServerColumn;
     let calc = ServerColumn::Calc(ServerCalc {
         name: "c".into(),
         kind: CalcKind::RunningTotal,

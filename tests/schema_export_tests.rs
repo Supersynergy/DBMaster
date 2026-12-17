@@ -1,11 +1,11 @@
-//! Tests for `octa::data::schema_export`. Each target's output is
+//! Tests for `dbmaster::data::schema_export`. Each target's output is
 //! checked for: (a) presence of expected type mappings, (b) header /
 //! class / interface / struct naming, (c) safe-identifier escaping
 //! when column names contain spaces, hyphens, or leading digits, (d)
 //! the unknown-type fallback path.
 
-use octa::data::ColumnInfo;
-use octa::data::schema_export::SchemaTarget;
+use dbmaster::data::ColumnInfo;
+use dbmaster::data::schema_export::SchemaTarget;
 
 fn cols(pairs: &[(&str, &str)]) -> Vec<ColumnInfo> {
     pairs
@@ -60,7 +60,7 @@ fn mysql_unsigned_types() {
     assert!(out.contains("CREATE TABLE users"));
     assert!(out.contains("uid INT UNSIGNED"));
     assert!(out.contains("name TEXT"));
-    assert!(out.contains("ts DATETIME"));
+    assert!(out.contains("ts DATETIME(6)"));
 }
 
 #[test]
@@ -350,16 +350,16 @@ fn mssql_quotes_with_brackets_and_flags_unknowns() {
 /// created `id` and the insert then asked for `"ID"`.
 #[test]
 fn live_ddl_is_schema_qualified_and_always_quoted() {
-    use octa::data::schema_export::sql::{LiveSqlDialect, create_table_qualified};
+    use dbmaster::data::schema_export::sql::{LiveSqlDialect, create_table_qualified};
     let c = cols(&[("id", "Int64"), ("name", "Utf8")]);
-    let pg = create_table_qualified(&c, LiveSqlDialect::Postgres, "reports", "q4");
+    let pg = create_table_qualified(&c, LiveSqlDialect::Postgres, None, "reports", "q4");
     assert_eq!(
         pg,
         r#"CREATE TABLE "reports"."q4" ("id" BIGINT, "name" TEXT)"#
     );
-    let my = create_table_qualified(&c, LiveSqlDialect::Mysql, "", "q4");
+    let my = create_table_qualified(&c, LiveSqlDialect::Mysql, None, "", "q4");
     assert_eq!(my, "CREATE TABLE `q4` (`id` BIGINT, `name` TEXT)");
-    let ms = create_table_qualified(&c, LiveSqlDialect::Mssql, "dbo", "my table");
+    let ms = create_table_qualified(&c, LiveSqlDialect::Mssql, None, "dbo", "my table");
     assert!(
         ms.starts_with("CREATE TABLE [dbo].[my table] ("),
         "got: {ms}"
@@ -368,11 +368,11 @@ fn live_ddl_is_schema_qualified_and_always_quoted() {
 
 #[test]
 fn db_create_table_sql_dispatches_per_engine() {
-    use octa::db::{DbEngine, create_table_sql};
+    use dbmaster::db::{DbEngine, create_table_sql};
     let c = cols(&[("x", "Boolean")]);
-    assert!(create_table_sql(DbEngine::Postgres, "s", "t", &c).contains(r#""x" BOOLEAN"#));
-    assert!(create_table_sql(DbEngine::Mssql, "s", "t", &c).contains("[x] BIT"));
-    assert!(create_table_sql(DbEngine::MySql, "s", "t", &c).contains("`x` BOOLEAN"));
+    assert!(create_table_sql(DbEngine::Postgres, None, "s", "t", &c).contains(r#""x" BOOLEAN"#));
+    assert!(create_table_sql(DbEngine::Mssql, None, "s", "t", &c).contains("[x] BIT"));
+    assert!(create_table_sql(DbEngine::MySql, None, "s", "t", &c).contains("`x` BOOLEAN"));
 }
 
 /// A Time and a Duration column map to each target's time-of-day and

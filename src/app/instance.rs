@@ -1,4 +1,5 @@
-//! Files another `octa <file>` start handed over (`octa::single_instance`).
+//! Files another `octa <file>` start handed over (`dbmaster::single_instance`),
+//! and on macOS the files Finder asks Octa to open (`dbmaster::macos_open`).
 
 use eframe::egui;
 
@@ -18,7 +19,7 @@ impl OctaApp {
         }
         // Drain into a local first: answering an RPC borrows `self`
         // mutably, which the receiver borrow forbids.
-        let deliveries: Vec<octa::single_instance::Delivery> = match &self.instance {
+        let deliveries: Vec<dbmaster::single_instance::Delivery> = match &self.instance {
             Some(l) => {
                 let mut v = Vec::new();
                 while let Ok(d) = l.rx.try_recv() {
@@ -31,10 +32,10 @@ impl OctaApp {
         let mut paths = Vec::new();
         for delivery in deliveries {
             match delivery {
-                octa::single_instance::Delivery::Files(batch) => paths.extend(batch),
+                dbmaster::single_instance::Delivery::Files(batch) => paths.extend(batch),
                 // Handled right here on the UI thread so the handler sees
                 // real tab state; the serving thread is blocked on our reply.
-                octa::single_instance::Delivery::Rpc { line, reply } => {
+                dbmaster::single_instance::Delivery::Rpc { line, reply } => {
                     let _ = reply.send(crate::app::rpc::handle(self, &line));
                 }
             }

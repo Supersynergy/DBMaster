@@ -6,10 +6,10 @@
 //! Modelled on `find_fuzzy_duplicates.rs`: a background worker with polled
 //! `Arc<Mutex<Option<..>>>` slots, `running`/`cancel` `AtomicBool`s, and
 //! `FlagOnDrop` so a panicked worker never wedges the spinner on. The scan
-//! itself is the pure [`octa::data::lookups::find_lookups`].
+//! itself is the pure [`dbmaster::data::lookups::find_lookups`].
 //!
 //! On a live-database tab that does not hold every row the scan runs on the
-//! server (`octa::db::pushdown::lookups`), and Show breaking rows / Split out
+//! server (`dbmaster::db::pushdown::lookups`), and Show breaking rows / Split out
 //! then ask whether to use the loaded rows or fetch from the database.
 
 use std::sync::atomic::Ordering;
@@ -17,8 +17,8 @@ use std::sync::atomic::Ordering;
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::control_row::control_row;
-use octa::ui::settings::{
+use dbmaster::ui::control_row::control_row;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -29,8 +29,8 @@ use crate::app::state::{LookupAct, LookupsState, OctaApp};
 /// cut them.
 pub(crate) enum LookupFetch {
     // Boxed: a table is several hundred bytes inline.
-    Breaking(Box<octa::data::DataTable>, bool),
-    Split(Box<octa::data::lookups::Split>, bool),
+    Breaking(Box<dbmaster::data::DataTable>, bool),
+    Split(Box<dbmaster::data::lookups::Split>, bool),
 }
 
 #[derive(Debug, PartialEq)]
@@ -84,10 +84,10 @@ fn start_scan_on(app: &OctaApp, st: &mut LookupsState, server_ok: bool) {
         });
         st.server = Some(app.spawn_server_task(
             src.conn.clone(),
-            octa::i18n::t("lookups.title"),
+            dbmaster::i18n::t("lookups.title"),
             move |c, stop| {
-                let total = octa::db::pushdown::count_rows(c, &src, stop)?;
-                let found = octa::db::pushdown::lookups::run(c, &src, &columns, total, min, stop)?;
+                let total = dbmaster::db::pushdown::count_rows(c, &src, stop)?;
+                let found = dbmaster::db::pushdown::lookups::run(c, &src, &columns, total, min, stop)?;
                 Ok((found, total))
             },
         ));
@@ -100,13 +100,13 @@ fn start_scan_on(app: &OctaApp, st: &mut LookupsState, server_ok: bool) {
     cancel.store(false, Ordering::Relaxed);
     running.store(true, Ordering::Relaxed);
     st.findings = None;
-    let task = app.long_tasks.start(octa::i18n::t("lookups.title"));
+    let task = app.long_tasks.start(dbmaster::i18n::t("lookups.title"));
     std::thread::spawn(move || {
         let _task = task;
         // Clears `running` however the worker ends: a panic here used to
         // wedge the flag true for the rest of the session.
         let _running = crate::app::flag_guard::FlagOnDrop::new(running, false);
-        let found = octa::data::lookups::find_lookups(&table, min, &cancel);
+        let found = dbmaster::data::lookups::find_lookups(&table, min, &cancel);
         if let Ok(mut slot) = result.lock() {
             *slot = Some(found);
         }
@@ -136,23 +136,23 @@ fn start_fetch(app: &OctaApp, st: &mut LookupsState, act: LookupAct) {
         .iter()
         .filter_map(|&di| f.dependents.get(di).map(|d| name(d.col)))
         .collect();
-    let cap = octa::db::pushdown::lookups::fetch_cap(octa::formats::initial_load_rows());
+    let cap = dbmaster::db::pushdown::lookups::fetch_cap(dbmaster::formats::initial_load_rows());
     st.server_error = None;
     st.fetch_key = key.clone();
     st.fetch = Some(app.spawn_server_task(
         src.conn.clone(),
-        octa::i18n::t("lookups.title"),
+        dbmaster::i18n::t("lookups.title"),
         move |c, stop| {
             Ok(match act {
                 LookupAct::Breaking(_) => {
-                    let (t, cut) = octa::db::pushdown::lookups::breaking_rows(
+                    let (t, cut) = dbmaster::db::pushdown::lookups::breaking_rows(
                         c, &src, &key, &deps, cap, stop,
                     )?;
                     LookupFetch::Breaking(Box::new(t), cut)
                 }
                 LookupAct::Split(_) => {
                     let (s, cut) =
-                        octa::db::pushdown::lookups::split_out(c, &src, &key, &deps, cap, stop)?;
+                        dbmaster::db::pushdown::lookups::split_out(c, &src, &key, &deps, cap, stop)?;
                     LookupFetch::Split(Box::new(s), cut)
                 }
             })
@@ -177,7 +177,7 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
     // Seeds every dependent as ticked (Show breaking rows / Split out start
     // from "use everything found").
-    let seed = |st: &mut LookupsState, found: Vec<octa::data::lookups::LookupFinding>| {
+    let seed = |st: &mut LookupsState, found: Vec<dbmaster::data::lookups::LookupFinding>| {
         st.ticked = found
             .iter()
             .map(|f| (0..f.dependents.len()).collect())
@@ -193,7 +193,7 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         Some(TaskPoll::Cancelled) => {
             st.server = None;
             st.note = None;
-            st.server_error = Some(octa::i18n::t("pushdown.cancelled"));
+            st.server_error = Some(dbmaster::i18n::t("pushdown.cancelled"));
         }
         Some(TaskPoll::Failed(e)) => {
             st.server = None;
@@ -209,7 +209,7 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         }
         Some(TaskPoll::Cancelled) => {
             st.fetch = None;
-            st.server_error = Some(octa::i18n::t("pushdown.cancelled"));
+            st.server_error = Some(dbmaster::i18n::t("pushdown.cancelled"));
         }
         Some(TaskPoll::Failed(e)) => {
             st.fetch = None;
@@ -259,7 +259,7 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "lookups_header",
-            RichText::new(octa::i18n::t("lookups.title")),
+            RichText::new(dbmaster::i18n::t("lookups.title")),
             &mut size,
         ) {
             close = true;
@@ -273,36 +273,36 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 6)))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new(octa::i18n::t("lookups.intro"))
+                    RichText::new(dbmaster::i18n::t("lookups.intro"))
                         .size(10.0)
                         .color(ui.visuals().weak_text_color()),
                 );
                 ui.add_space(4.0);
                 control_row(ui, |ui| {
-                    ui.label(octa::i18n::t("lookups.min_label"));
+                    ui.label(dbmaster::i18n::t("lookups.min_label"));
                     ui.add(
                         egui::DragValue::new(&mut st.min_consistency_pct)
                             .range(80.0..=100.0)
                             .suffix("%"),
                     )
-                    .on_hover_text(octa::i18n::t("lookups.min_hint"));
+                    .on_hover_text(dbmaster::i18n::t("lookups.min_hint"));
                     if ui
                         .add_enabled(
                             !is_running,
-                            egui::Button::new(octa::i18n::t("lookups.rescan")),
+                            egui::Button::new(dbmaster::i18n::t("lookups.rescan")),
                         )
-                        .on_hover_text(octa::i18n::t("lookups.rescan_hint"))
-                        .on_disabled_hover_text(octa::i18n::t("lookups.running"))
+                        .on_hover_text(dbmaster::i18n::t("lookups.rescan_hint"))
+                        .on_disabled_hover_text(dbmaster::i18n::t("lookups.running"))
                         .clicked()
                     {
                         rescan = true;
                     }
                     if is_running {
                         ui.add(egui::Spinner::new());
-                        ui.label(octa::i18n::t("lookups.running"));
+                        ui.label(dbmaster::i18n::t("lookups.running"));
                         if ui
-                            .button(octa::i18n::t("lookups.cancel"))
-                            .on_hover_text(octa::i18n::t("lookups.cancel_hint"))
+                            .button(dbmaster::i18n::t("lookups.cancel"))
+                            .on_hover_text(dbmaster::i18n::t("lookups.cancel_hint"))
                             .clicked()
                         {
                             cancel = true;
@@ -325,7 +325,7 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         crate::app::pushdown::dialog_note_ui(ui, note);
                     }
                 } else if let Some((loaded, known_total)) = partial_note {
-                    octa::ui::message::partial_note(ui, loaded, known_total);
+                    dbmaster::ui::message::partial_note(ui, loaded, known_total);
                 }
             });
 
@@ -333,7 +333,7 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             let Some(findings) = &st.findings else {
                 if is_running {
                     ui.label(
-                        RichText::new(octa::i18n::t("lookups.running"))
+                        RichText::new(dbmaster::i18n::t("lookups.running"))
                             .color(ui.visuals().weak_text_color()),
                     );
                 }
@@ -341,15 +341,15 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             };
             // One question at a time: a second click must not stack prompts.
             let busy = if st.prompt.is_some() {
-                Some(octa::i18n::t("pushdown.fetch_title"))
+                Some(dbmaster::i18n::t("pushdown.fetch_title"))
             } else {
                 st.fetch
                     .is_some()
-                    .then(|| octa::i18n::t("pushdown.running"))
+                    .then(|| dbmaster::i18n::t("pushdown.running"))
             };
             if findings.is_empty() {
                 ui.label(
-                    RichText::new(octa::i18n::t("lookups.none"))
+                    RichText::new(dbmaster::i18n::t("lookups.none"))
                         .color(ui.visuals().weak_text_color()),
                 );
                 return;
@@ -365,7 +365,7 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                 .unwrap_or("?");
                             ui.label(
                                 RichText::new(
-                                    octa::i18n::t("lookups.finding")
+                                    dbmaster::i18n::t("lookups.finding")
                                         .replace("{key}", key_name)
                                         .replace("{count}", &finding.dependents.len().to_string()),
                                 )
@@ -375,13 +375,13 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                 let dep_name =
                                     col_names.get(dep.col).map(String::as_str).unwrap_or("?");
                                 let mut on = st.ticked[i].contains(&di);
-                                let label = octa::i18n::t("lookups.dependent")
+                                let label = dbmaster::i18n::t("lookups.dependent")
                                     .replace("{name}", dep_name)
                                     .replace("{pct}", &format!("{:.0}", dep.consistency * 100.0))
                                     .replace("{rows}", &dep.breaking_rows.to_string());
                                 if ui
                                     .checkbox(&mut on, label)
-                                    .on_hover_text(octa::i18n::t("lookups.dependent_hint"))
+                                    .on_hover_text(dbmaster::i18n::t("lookups.dependent_hint"))
                                     .changed()
                                 {
                                     if on {
@@ -397,13 +397,13 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             let any_ticked = !st.ticked[i].is_empty();
                             control_row(ui, |ui| {
                                 let why =
-                                    |own: &str| busy.clone().unwrap_or_else(|| octa::i18n::t(own));
+                                    |own: &str| busy.clone().unwrap_or_else(|| dbmaster::i18n::t(own));
                                 if ui
                                     .add_enabled(
                                         any_breaking && busy.is_none(),
-                                        egui::Button::new(octa::i18n::t("lookups.show_breaking")),
+                                        egui::Button::new(dbmaster::i18n::t("lookups.show_breaking")),
                                     )
-                                    .on_hover_text(octa::i18n::t("lookups.show_breaking_hint"))
+                                    .on_hover_text(dbmaster::i18n::t("lookups.show_breaking_hint"))
                                     .on_disabled_hover_text(why("lookups.show_breaking_disabled"))
                                     .clicked()
                                 {
@@ -412,9 +412,9 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                 if ui
                                     .add_enabled(
                                         any_ticked && busy.is_none(),
-                                        egui::Button::new(octa::i18n::t("lookups.split")),
+                                        egui::Button::new(dbmaster::i18n::t("lookups.split")),
                                     )
-                                    .on_hover_text(octa::i18n::t("lookups.split_hint"))
+                                    .on_hover_text(dbmaster::i18n::t("lookups.split_hint"))
                                     .on_disabled_hover_text(why("lookups.split_disabled"))
                                     .clicked()
                                 {
@@ -449,7 +449,7 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .default_width(420.0)
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new(octa::i18n::t("pushdown.fetch_title"))
+                    RichText::new(dbmaster::i18n::t("pushdown.fetch_title"))
                         .strong()
                         .size(16.0),
                 );
@@ -459,26 +459,26 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 }
                 ui.add_space(8.0);
                 control_row(ui, |ui| {
-                    let n = octa::ui::status_bar::format_number(loaded);
+                    let n = dbmaster::ui::status_bar::format_number(loaded);
                     if ui
-                        .button(octa::i18n::t("pushdown.use_loaded"))
+                        .button(dbmaster::i18n::t("pushdown.use_loaded"))
                         .on_hover_text(
-                            octa::i18n::t("pushdown.use_loaded_hint").replace("{loaded}", &n),
+                            dbmaster::i18n::t("pushdown.use_loaded_hint").replace("{loaded}", &n),
                         )
                         .clicked()
                     {
                         answer = Some(false);
                     }
                     if ui
-                        .button(octa::i18n::t("pushdown.fetch_server"))
-                        .on_hover_text(octa::i18n::t("pushdown.fetch_server_hint"))
+                        .button(dbmaster::i18n::t("pushdown.fetch_server"))
+                        .on_hover_text(dbmaster::i18n::t("pushdown.fetch_server_hint"))
                         .clicked()
                     {
                         answer = Some(true);
                     }
                     if ui
-                        .button(octa::i18n::t("common.cancel"))
-                        .on_hover_text(octa::i18n::t("pushdown.prompt_cancel_hint"))
+                        .button(dbmaster::i18n::t("common.cancel"))
+                        .on_hover_text(dbmaster::i18n::t("pushdown.prompt_cancel_hint"))
                         .clicked()
                     {
                         dismiss = true;
@@ -493,10 +493,10 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         // worker may take a while to stop. Dropping a task cancels it.
         if st.server.take().is_some() {
             st.note = None;
-            st.server_error = Some(octa::i18n::t("pushdown.cancelled"));
+            st.server_error = Some(dbmaster::i18n::t("pushdown.cancelled"));
         }
         if st.fetch.take().is_some() {
-            st.server_error = Some(octa::i18n::t("pushdown.cancelled"));
+            st.server_error = Some(dbmaster::i18n::t("pushdown.cancelled"));
         }
     }
     if rescan {
@@ -543,11 +543,11 @@ pub(crate) fn render_lookups_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             }
         };
         if cut {
-            let n = octa::ui::status_bar::format_number(octa::db::pushdown::lookups::fetch_cap(
-                octa::formats::initial_load_rows(),
+            let n = dbmaster::ui::status_bar::format_number(dbmaster::db::pushdown::lookups::fetch_cap(
+                dbmaster::formats::initial_load_rows(),
             ));
             app.status_message = Some((
-                octa::i18n::t("pushdown.fetch_capped").replace("{n}", &n),
+                dbmaster::i18n::t("pushdown.fetch_capped").replace("{n}", &n),
                 std::time::Instant::now(),
             ));
         }

@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use octa::data::schema_export::SchemaTarget;
+use dbmaster::data::schema_export::SchemaTarget;
 
 use super::args::NamedPath;
 use super::sql;
@@ -39,7 +39,7 @@ pub enum Action {
         output: PathBuf,
         /// Explicit output format, required when `output` is `-` (stdout).
         to: Option<String>,
-        write_options: octa::formats::write_options::WriteOptions,
+        write_options: dbmaster::formats::write_options::WriteOptions,
         sort: SortArgs,
         /// Environment variable holding the zip passphrase (never the value).
         password_env: Option<String>,
@@ -86,10 +86,10 @@ pub enum Action {
         path_b: Option<PathBuf>,
         /// `(connection name, qualified table)` for a database B side.
         db_b: Option<(String, String)>,
-        mode: octa::data::compare::CompareMode,
+        mode: dbmaster::data::compare::CompareMode,
         on: Vec<String>,
         /// Tolerance and ignore options (exact by default).
-        options: octa::data::compare::CompareOptions,
+        options: dbmaster::data::compare::CompareOptions,
     },
     ValidateSchema {
         path: PathBuf,
@@ -153,7 +153,7 @@ pub enum Action {
         recursive: bool,
         ignore_case: bool,
         overwrite: bool,
-        write_options: octa::formats::write_options::WriteOptions,
+        write_options: dbmaster::formats::write_options::WriteOptions,
     },
     Describe {
         path: PathBuf,
@@ -170,6 +170,12 @@ pub enum Action {
         spec: PathBuf,
         file: PathBuf,
     },
+    Pseudonymize {
+        args: super::pseudonymize::KeyArgs,
+        prefix: Option<String>,
+        extend: bool,
+    },
+    RestoreValues(super::pseudonymize::KeyArgs),
     Union {
         files: Vec<PathBuf>,
         union_file: Vec<PathBuf>,
@@ -182,11 +188,15 @@ pub enum Action {
         join_file: Vec<PathBuf>,
         join_on: Vec<String>,
         join_type: Option<String>,
+        dry_run: bool,
     },
     Dedupe {
         path: PathBuf,
         dedupe_on: Option<String>,
         dedupe_keep: Option<String>,
+        merge: bool,
+        merge_rules: Vec<String>,
+        merge_newest_by: Option<String>,
     },
     Enrich {
         path: PathBuf,
@@ -216,7 +226,7 @@ pub enum Action {
         descending: Option<bool>,
         groups: Option<String>,
         name: Option<String>,
-        extras: octa::data::calculated::CalcExtras,
+        extras: dbmaster::data::calculated::CalcExtras,
     },
     Classify {
         path: PathBuf,
@@ -261,19 +271,19 @@ pub enum Action {
         out_dir: PathBuf,
         target_ext: String,
         overwrite: bool,
-        write_options: octa::formats::write_options::WriteOptions,
+        write_options: dbmaster::formats::write_options::WriteOptions,
         /// Environment variable holding the zip passphrase (never the value).
         password_env: Option<String>,
     },
     /// Group rows into time buckets and aggregate. `--resample COL`.
     Resample {
         path: PathBuf,
-        spec: octa::data::timeseries::ResampleSpec,
+        spec: dbmaster::data::timeseries::ResampleSpec,
     },
     /// Add a rolling aggregate over the previous N rows. `--rolling COL`.
     Rolling {
         path: PathBuf,
-        spec: octa::data::timeseries::RollingSpec,
+        spec: dbmaster::data::timeseries::RollingSpec,
     },
     Partition {
         /// Positional source file.
@@ -284,11 +294,14 @@ pub enum Action {
         out_dir: PathBuf,
         /// Output extension override (e.g. `csv`). `None` = use source extension.
         format: Option<String>,
-        layout: octa::data::partition::PartitionLayout,
+        layout: dbmaster::data::partition::PartitionLayout,
         /// `--split-rows`.
         max_rows: Option<usize>,
         /// `--split-size`, in bytes.
         max_bytes: Option<u64>,
+        /// `--partition-workbook`: one workbook, a sheet per value, instead
+        /// of files in `out_dir` (empty then).
+        workbook: Option<PathBuf>,
     },
     DbQuery {
         conn: String,
@@ -302,6 +315,13 @@ pub enum Action {
     ToWorkbook {
         out: PathBuf,
         inputs: Vec<PathBuf>,
+        marks: Vec<super::workbook::marks::RowMark>,
+        row_rules_file: Option<PathBuf>,
+        mark_dry_run: bool,
+        mark_summary: bool,
+
+        /// A native Excel pivot over the first input's sheet.
+        pivot: Option<dbmaster::formats::xlsx_pivot::ExcelPivot>,
     },
     SyncSql {
         path: PathBuf,
@@ -313,12 +333,28 @@ pub enum Action {
         conn: String,
         catalog: Option<String>,
     },
+    DbOverview {
+        /// `--in-db` values as given.
+        places: Vec<String>,
+        yes: bool,
+        /// Print the columns table instead of the tables table.
+        columns: bool,
+    },
+    SearchSources {
+        find: dbmaster::data::sources::Find,
+        places: PlaceArgs,
+    },
+    PiiMap {
+        /// `--pii-sample`; `None` takes the Settings row.
+        sample: Option<usize>,
+        places: PlaceArgs,
+    },
     DbWrite {
         conn: String,
         catalog: Option<String>,
         /// `SCHEMA.TABLE` target.
         target: String,
-        mode: octa::db::DbWriteMode,
+        mode: dbmaster::db::DbWriteMode,
         /// Positional source file to upload.
         file: PathBuf,
     },
@@ -329,9 +365,9 @@ pub enum Action {
         /// Empty = every table of the schema.
         tables: Vec<String>,
         out_dir: PathBuf,
-        format: octa::db::export::ExportFormat,
+        format: dbmaster::db::export::ExportFormat,
         overwrite: bool,
-        write_options: octa::formats::write_options::WriteOptions,
+        write_options: dbmaster::formats::write_options::WriteOptions,
     },
     DbCopy {
         conn: String,
@@ -340,15 +376,19 @@ pub enum Action {
         target_conn: String,
         target: Option<String>,
         target_catalog: Option<String>,
-        mode: octa::db::DbWriteMode,
+        mode: dbmaster::db::DbWriteMode,
     },
     CloudLs {
         url: String,
         recursive: bool,
+        /// List the stored versions of one file instead.
+        versions: bool,
     },
     CloudGet {
         url: String,
         out: PathBuf,
+        /// A stored version's id, else the current file.
+        version: Option<String>,
     },
     CloudPut {
         file: PathBuf,
@@ -359,6 +399,8 @@ pub enum Action {
         from: String,
         to: String,
         move_it: bool,
+        /// Copy this stored version of the source (copy only).
+        version: Option<String>,
     },
     CloudDelete {
         url: String,
@@ -368,8 +410,19 @@ pub enum Action {
     AddConnection {
         spec: String,
         secret_env: Option<String>,
+        hmac_env: Option<String>,
     },
     RemoveConnection(String),
+    /// `--list-libraries`.
+    ListLibraries,
+    /// `--download-ocr-models`.
+    DownloadOcrModels,
+    /// `--add-library SPEC`.
+    AddLibrary(String),
+    /// `--remove-library NAME`.
+    RemoveLibrary(String),
+    /// `--test-library NAME`.
+    TestLibrary(String),
     /// What a column's values look like. `--shapes FILE --shapes-column COL`.
     Shapes(Box<super::shapes::Args>),
     /// Columns that always follow another column. `--lookups FILE`.
@@ -386,6 +439,10 @@ pub enum Action {
     Rfm(Box<super::rfm::Args>),
     /// Number bands, or bands back to numbers. `--bands FILE`.
     Bands(Box<super::bands::Args>),
+    /// Measurements into another unit. `--convert-units FILE`.
+    ConvertUnits(Box<super::convert_units::Args>),
+    /// Rows as a SEPA credit transfer file. `--sepa FILE`.
+    Sepa(Box<super::sepa::Args>),
     /// Reference data: currency, inflation, places. `--reference FILE`.
     Reference(Box<super::reference::Args>),
     Mcp,
@@ -396,14 +453,19 @@ pub enum Action {
 /// the user already committed to.
 pub(super) fn parse_codec(s: &str) -> Result<String, String> {
     let lower = s.to_ascii_lowercase();
-    if octa::formats::write_options::PARQUET_CODECS.contains(&lower.as_str()) {
+    if dbmaster::formats::write_options::PARQUET_CODECS.contains(&lower.as_str()) {
         Ok(lower)
     } else {
         Err(format!(
             "unknown codec '{s}'; expected one of: {}",
-            octa::formats::write_options::PARQUET_CODECS.join(", ")
+            dbmaster::formats::write_options::PARQUET_CODECS.join(", ")
         ))
     }
+}
+
+pub(super) fn parse_time_zones(s: &str) -> Result<dbmaster::data::zone_save::ZoneSave, String> {
+    dbmaster::data::zone_save::ZoneSave::parse(s)
+        .ok_or_else(|| format!("unknown way '{s}'; expected lose, text or column"))
 }
 
 /// `--sort-by`, `--sort-desc` and `--natural` as typed. Checked when the
@@ -417,7 +479,7 @@ pub struct SortArgs {
 
 impl SortArgs {
     /// The recipe sort step these flags describe; `None` without --sort-by.
-    pub fn step(&self) -> anyhow::Result<Option<octa::data::recipe::Sort>> {
+    pub fn step(&self) -> anyhow::Result<Option<dbmaster::data::recipe::Sort>> {
         if self.by.is_empty() {
             if !self.desc.is_empty() || self.natural {
                 anyhow::bail!("--sort-desc and --natural need --sort-by COL[,COL...]");
@@ -427,16 +489,28 @@ impl SortArgs {
         if let Some(stray) = self.desc.iter().find(|d| !self.by.contains(d)) {
             anyhow::bail!("--sort-desc names `{stray}`, which --sort-by does not list");
         }
-        Ok(Some(octa::data::recipe::Sort {
+        Ok(Some(dbmaster::data::recipe::Sort {
             by: self
                 .by
                 .iter()
-                .map(|c| octa::data::recipe::SortKey {
+                .map(|c| dbmaster::data::recipe::SortKey {
                     column: c.clone(),
                     descending: self.desc.contains(c),
+                    order: Vec::new(),
                 })
                 .collect(),
             natural: self.natural,
         }))
     }
+}
+
+/// The places `--search` and `--pii-map` read, as given.
+#[derive(Debug, Clone)]
+pub struct PlaceArgs {
+    pub db: Vec<String>,
+    pub cloud: Vec<String>,
+    pub folders: Vec<PathBuf>,
+    /// `--recursive`: subfolders of every cloud and local folder.
+    pub recursive: bool,
+    pub yes: bool,
 }

@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 fn one_cell(name: &str, v: CellValue) -> DataTable {
     let mut t = DataTable::empty();
@@ -25,12 +25,12 @@ fn the_count_is_read_whatever_the_case_or_type() {
 
 #[test]
 fn the_count_and_the_pages_follow_the_view() {
-    use octa::db::pushdown::view::{ServerView, ViewFilter};
+    use dbmaster::db::pushdown::view::{ServerView, ViewFilter};
     let conn = crate::app::db_view::tests::conn();
     let origin = crate::app::db_view::tests::db_tab().db_origin.unwrap();
     assert_eq!(
         super::count_view_sql(&conn, &origin, None),
-        octa::db::count_sql(conn.engine, None, "public", "t")
+        dbmaster::db::count_sql(conn.engine, None, "public", "t")
     );
     let view = ServerView {
         order: vec![],

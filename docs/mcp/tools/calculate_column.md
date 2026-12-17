@@ -3,7 +3,7 @@
 **Append one calculated column** (rank, row number, running total, percent of
 total, change to the previous row, a neighbouring row's value, a visit number,
 an ABC class) to a tabular file and write the result. Same
-engine as **Columns > Calculated column...** in the app and `octa --calculate`.
+engine as **Columns > Calculated column...** in the app and `dbmaster --calculate`.
 
 This is a **write** tool, so it is removed under `--mcp-read-only`.
 

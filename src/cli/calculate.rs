@@ -1,11 +1,11 @@
-//! `octa --calculate KIND --calc-column COL FILE` - add a rank, row number,
+//! `dbmaster --calculate KIND --calc-column COL FILE` - add a rank, row number,
 //! running total, percent of total, change-to-previous, previous / next
 //! value, visit number or ABC class column and print the table. Never modifies FILE. Same engine as the GUI dialog and the MCP
 //! tool `calculate_column`.
 
 use std::path::PathBuf;
 
-use octa::data::calculated::{CalcByName, CalcExtras, CalcKind, add_calculated_column};
+use dbmaster::data::calculated::{CalcByName, CalcExtras, CalcKind, add_calculated_column};
 
 use super::OutputFormat;
 use super::output::write_table;

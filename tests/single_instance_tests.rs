@@ -9,10 +9,10 @@ fn a_second_start_hands_its_file_to_the_running_octa() {
     let config = dir.path().join("config");
     let file = dir.path().join("sales.csv");
     std::fs::write(&file, "a\n1\n").unwrap();
-    let listener = octa::single_instance::listen(&config, || {}).expect("first instance listens");
+    let listener = dbmaster::single_instance::listen(&config, || {}).expect("first instance listens");
 
     // A relative path, so making it absolute is part of what is tested.
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_octa"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_dbmaster"))
         .arg("sales.csv")
         .current_dir(dir.path())
         .env("OCTA_CONFIG_DIR", &config)
@@ -25,7 +25,7 @@ fn a_second_start_hands_its_file_to_the_running_octa() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let octa::single_instance::Delivery::Files(got) = listener
+    let dbmaster::single_instance::Delivery::Files(got) = listener
         .rx
         .recv_timeout(Duration::from_secs(5))
         .expect("paths arrive")
@@ -39,7 +39,7 @@ fn a_second_start_hands_its_file_to_the_running_octa() {
     );
     listener.release();
     assert!(
-        !config.join("instance").exists(),
+        !config.join("state/instance").exists(),
         "release removes its own file"
     );
 }

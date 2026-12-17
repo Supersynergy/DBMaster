@@ -93,7 +93,7 @@ opening the Mail table of a large mailbox stays quick.
 ## Command line and MCP
 
 The CLI and MCP read these files like any other format. On the command line
-an action reads the file's first table, so `octa --head inbox.eml` prints the
+an action reads the file's first table, so `dbmaster --head inbox.eml` prints the
 Mail table. Through MCP, `list_tables` lists the tables of a `.pst` with their
 row counts and `read_table` with a `table` name reads any one of them.
 

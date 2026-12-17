@@ -3,9 +3,9 @@
 Read a saved REST/JSON API endpoint as a table.
 
 ```bash
-octa --api Orders
-octa --api Orders --api-path /customers -f csv > customers.csv
-octa --api Orders --rows 500
+dbmaster --api Orders
+dbmaster --api Orders --api-path /customers -f csv > customers.csv
+dbmaster --api Orders --rows 500
 ```
 
 The endpoint is addressed by the **name** of a connection saved under

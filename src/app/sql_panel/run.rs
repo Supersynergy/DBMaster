@@ -9,7 +9,7 @@ impl OctaApp {
     fn push_sql_table_tab(
         &mut self,
         ctx: &egui::Context,
-        table: octa::data::DataTable,
+        table: dbmaster::data::DataTable,
         name: String,
     ) {
         let rows = table.row_count();
@@ -24,7 +24,7 @@ impl OctaApp {
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
         self.status_message = Some((
-            octa::i18n::t("sql.created_tab")
+            dbmaster::i18n::t("sql.created_tab")
                 .replace("{name}", &name)
                 .replace("{n}", &rows.to_string()),
             std::time::Instant::now(),
@@ -54,7 +54,7 @@ impl OctaApp {
                 }
             }
         }
-        self.push_sql_table_tab(ctx, table, octa::i18n::t("sql.result_tab_name"));
+        self.push_sql_table_tab(ctx, table, dbmaster::i18n::t("sql.result_tab_name"));
     }
 
     /// Run `query` in the active tab's local workspace, on a worker
@@ -80,7 +80,7 @@ impl OctaApp {
         query: String,
         started: std::time::Instant,
         refuse_write: Option<String>,
-        outcome: Result<octa::sql::PagedResult, String>,
+        outcome: Result<dbmaster::sql::PagedResult, String>,
     ) {
         let diff_enabled = self.settings.sql_row_diff_highlight_enabled;
         let diff_secs = self.settings.sql_row_diff_highlight_secs;
@@ -90,7 +90,7 @@ impl OctaApp {
         let tab = &mut self.tabs[tab_idx];
         // A writing statement may have changed `data` itself, and a refused
         // fold-back leaves it different from the tab.
-        if octa::sql::is_mutation(&query) {
+        if dbmaster::sql::is_mutation(&query) {
             tab.sql_data_stamp = None;
         }
         // Split the page count off so every arm below keeps working on a
@@ -123,7 +123,7 @@ impl OctaApp {
                 self.push_sql_table_tab(ctx, qo.table, name);
             }
             Ok(qo) => match qo.kind {
-                octa::sql::QueryKind::Select => {
+                dbmaster::sql::QueryKind::Select => {
                     let rows = result_total.unwrap_or_else(|| qo.table.row_count());
                     tab.sql.result = Some(qo.table);
                     tab.sql.result_sel = Default::default();
@@ -141,7 +141,7 @@ impl OctaApp {
                     tab.sql.last_query = query;
                     tab.sql.last_query_on_server = false;
                 }
-                octa::sql::QueryKind::Mutation => {
+                dbmaster::sql::QueryKind::Mutation => {
                     // Read-only (mode or a live-database tab), or the table
                     // it read is gone: the mutation ran against the
                     // workspace's copy only; refuse to fold it back into the
@@ -160,6 +160,7 @@ impl OctaApp {
                     }
                     mutated.source_path = tab.table.source_path.clone();
                     mutated.format_name = tab.table.format_name.clone();
+                    mutated.source_charset = tab.table.source_charset;
                     mutated.structural_changes = true;
                     if tab.db_origin.is_some() {
                         // A local DuckDB rewrite destroys server row identity.
@@ -170,7 +171,7 @@ impl OctaApp {
                         mutated.db_meta = None;
                     } else if let Some(meta) = tab.table.db_meta.as_ref() {
                         let row_count = mutated.row_count();
-                        mutated.db_meta = Some(octa::data::DbRowMeta {
+                        mutated.db_meta = Some(dbmaster::data::DbRowMeta {
                             table_name: meta.table_name.clone(),
                             schema: meta.schema.clone(),
                             row_tags: vec![None; row_count],
@@ -201,7 +202,7 @@ impl OctaApp {
                     let rows = tab.table.row_count();
                     let affected = qo.affected.unwrap_or(0);
                     self.status_message = Some((
-                        octa::i18n::t("gui.sql_applied")
+                        dbmaster::i18n::t("gui.sql_applied")
                             .replace("{affected}", &affected.to_string())
                             .replace("{rows}", &rows.to_string()),
                         std::time::Instant::now(),
@@ -214,7 +215,17 @@ impl OctaApp {
                 }
             },
             Err(e) => {
-                tab.sql.error = Some(e);
+                let none = Default::default();
+                let used = tab
+                    .sql_workspace
+                    .as_ref()
+                    .map_or(&none, |ws| ws.libraries());
+                tab.sql.error = Some(dbmaster::sql::library::refs::with_library_hint(
+                    e,
+                    &self.settings.libraries,
+                    used,
+                    dbmaster::i18n::t,
+                ));
             }
         }
     }
@@ -255,19 +266,15 @@ impl OctaApp {
                     .collect()
             })
             .unwrap_or_default();
-        let attached: std::collections::HashSet<String> = tab
-            .sql_workspace
-            .as_ref()
-            .map(|ws| ws.list_attached().iter().map(|a| a.alias.clone()).collect())
-            .unwrap_or_default();
         tab.sql_inspector_cache.retain(|k, _| match k {
             InspectorTarget::RegisteredTable { sql_name } => registered.contains(sql_name),
-            InspectorTarget::AttachedTable { alias, .. } => attached.contains(alias),
+            // Settings' Apply clears these when a library changes.
+            InspectorTarget::LibraryTable { .. } => true,
         });
         if let Some(sel) = tab.sql_inspector_selection.clone() {
             let still_valid = match &sel {
                 InspectorTarget::RegisteredTable { sql_name } => registered.contains(sql_name),
-                InspectorTarget::AttachedTable { alias, .. } => attached.contains(alias),
+                InspectorTarget::LibraryTable { .. } => true,
             };
             if !still_valid {
                 tab.sql_inspector_selection = None;

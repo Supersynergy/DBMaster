@@ -10,7 +10,7 @@
 
 use eframe::egui;
 
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::enrich::GuiExtract;
 
@@ -63,7 +63,7 @@ pub(crate) fn render_enrich_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             "octa_enrich_header",
             egui::RichText::new(format!(
                 "{} - {col_name}",
-                octa::i18n::t("header.enrich_column").trim_end_matches('.')
+                dbmaster::i18n::t("header.enrich_column").trim_end_matches('.')
             )),
             &mut size,
         );
@@ -76,15 +76,15 @@ pub(crate) fn render_enrich_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         // controls grow.
         egui::Panel::bottom("octa_enrich_footer").show(ui, |ui| {
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
-                    .button(octa::i18n::t("enrich_dialog.start"))
-                    .on_hover_text(octa::i18n::t("enrich_dialog.start_hint"))
+                    .button(dbmaster::i18n::t("enrich_dialog.start"))
+                    .on_hover_text(dbmaster::i18n::t("enrich_dialog.start_hint"))
                     .clicked()
                 {
                     start = true;
                 }
-                if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                     close = true;
                 }
             });
@@ -96,58 +96,58 @@ pub(crate) fn render_enrich_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             // What the cells mean. Text + Search need the pattern field
             // enabled differently: Pattern requires it, Search makes it
             // optional (without one the page text is stored).
-            ui.label(octa::i18n::t("enrich_dialog.mode"));
-            octa::ui::control_row::control_line(ui, |ui| {
+            ui.label(dbmaster::i18n::t("enrich_dialog.mode"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 for (mode, key) in [
                     (GuiExtract::Status, "enrich_dialog.mode_status"),
                     (GuiExtract::Text, "enrich_dialog.mode_text"),
                     (GuiExtract::Pattern, "enrich_dialog.mode_pattern"),
                     (GuiExtract::Search, "enrich_dialog.mode_search"),
                 ] {
-                    ui.radio_value(&mut dlg.mode, mode, octa::i18n::t(key))
-                        .on_hover_text(octa::i18n::t(&format!("{key}_hint")));
+                    ui.radio_value(&mut dlg.mode, mode, dbmaster::i18n::t(key))
+                        .on_hover_text(dbmaster::i18n::t(&format!("{key}_hint")));
                 }
             });
 
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("enrich_dialog.pattern"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("enrich_dialog.pattern"));
                 let enabled = matches!(dlg.mode, GuiExtract::Pattern | GuiExtract::Search);
                 ui.add_enabled(
                     enabled,
                     egui::TextEdit::singleline(&mut dlg.pattern_buf).desired_width(180.0),
                 )
-                .on_hover_text(octa::i18n::t("enrich_dialog.pattern_hint"));
+                .on_hover_text(dbmaster::i18n::t("enrich_dialog.pattern_hint"));
             });
 
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("enrich_dialog.target"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("enrich_dialog.target"));
                 ui.add(egui::TextEdit::singleline(&mut dlg.target_buf).desired_width(180.0))
-                    .on_hover_text(octa::i18n::t("enrich_dialog.target_hint"));
+                    .on_hover_text(dbmaster::i18n::t("enrich_dialog.target_hint"));
             });
 
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("enrich_dialog.limit"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("enrich_dialog.limit"));
                 ui.add(egui::TextEdit::singleline(&mut dlg.limit_buf).desired_width(56.0))
-                    .on_hover_text(octa::i18n::t("enrich_dialog.limit_hint"));
+                    .on_hover_text(dbmaster::i18n::t("enrich_dialog.limit_hint"));
             });
             ui.add_enabled_ui(dlg.mode == GuiExtract::Search, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    ui.label(octa::i18n::t("enrich_dialog.top_k"));
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("enrich_dialog.top_k"));
                     ui.add(egui::TextEdit::singleline(&mut dlg.top_k_buf).desired_width(56.0))
-                        .on_hover_text(octa::i18n::t("enrich_dialog.top_k_hint"));
+                        .on_hover_text(dbmaster::i18n::t("enrich_dialog.top_k_hint"));
                 });
             });
             ui.add_enabled_ui(
                 matches!(dlg.mode, GuiExtract::Text | GuiExtract::Search),
                 |ui| {
-                    octa::ui::control_row::control_line(ui, |ui| {
-                        ui.label(octa::i18n::t("enrich_dialog.cell_chars"));
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
+                        ui.label(dbmaster::i18n::t("enrich_dialog.cell_chars"));
                         ui.add(
                             egui::TextEdit::singleline(&mut dlg.cell_chars_buf).desired_width(56.0),
                         )
-                        .on_hover_text(octa::i18n::t("enrich_dialog.cell_chars_hint"));
+                        .on_hover_text(dbmaster::i18n::t("enrich_dialog.cell_chars_hint"));
                     });
                 },
             );
@@ -155,16 +155,16 @@ pub(crate) fn render_enrich_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.add_space(6.0);
             ui.checkbox(
                 &mut dlg.provenance,
-                octa::i18n::t("enrich_dialog.provenance"),
+                dbmaster::i18n::t("enrich_dialog.provenance"),
             )
-            .on_hover_text(octa::i18n::t("enrich_dialog.provenance_hint"));
-            ui.checkbox(&mut dlg.refresh, octa::i18n::t("enrich_dialog.refresh"))
-                .on_hover_text(octa::i18n::t("enrich_dialog.refresh_hint"));
+            .on_hover_text(dbmaster::i18n::t("enrich_dialog.provenance_hint"));
+            ui.checkbox(&mut dlg.refresh, dbmaster::i18n::t("enrich_dialog.refresh"))
+                .on_hover_text(dbmaster::i18n::t("enrich_dialog.refresh_hint"));
             ui.checkbox(
                 &mut dlg.only_missing,
-                octa::i18n::t("enrich_dialog.only_missing"),
+                dbmaster::i18n::t("enrich_dialog.only_missing"),
             )
-            .on_hover_text(octa::i18n::t("enrich_dialog.only_missing_hint"));
+            .on_hover_text(dbmaster::i18n::t("enrich_dialog.only_missing_hint"));
 
             if let Some(err) = &dlg.error {
                 ui.add_space(6.0);

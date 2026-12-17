@@ -1,17 +1,17 @@
 //! `--relationships DIR`: which tables in this folder are linked, and how?
 //!
 //! A report, never a gate, so it always exits 0. The ranking and the orphan
-//! counts come from `octa::data::rel_map`, the same engine behind the
+//! counts come from `dbmaster::data::rel_map`, the same engine behind the
 //! Relationship map dialog and `suggest_join_keys`, so the three cannot
 //! disagree. Unreadable files are noted on stderr rather than aborting the
 //! scan, matching `--schema-drift`.
 
 use std::path::PathBuf;
 
-use octa::data::join_keys::DEFAULT_SAMPLE_ROWS;
-use octa::data::rel_map::{DEFAULT_MAX_FILES, RelMapOptions, build_map, collect_tables};
-use octa::data::summary::num_cell;
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::join_keys::DEFAULT_SAMPLE_ROWS;
+use dbmaster::data::rel_map::{DEFAULT_MAX_FILES, RelMapOptions, build_map, collect_tables};
+use dbmaster::data::summary::num_cell;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;

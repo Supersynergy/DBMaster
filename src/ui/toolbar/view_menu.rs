@@ -5,6 +5,7 @@
 //! [`ToolbarCtx`] and reports the user's choice by writing to
 //! [`ToolbarAction`], exactly as it did as an inline block.
 
+use crate::ui::menu_entry::menu_entry;
 use egui::{RichText, Ui};
 
 use crate::data::ViewMode;
@@ -22,6 +23,9 @@ pub(super) fn view_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAct
         colors,
         has_data,
         has_source_path,
+        named_views_block,
+
+        charset_reopen_why,
         current_view_mode,
         has_raw_content,
         has_markdown,
@@ -54,6 +58,16 @@ pub(super) fn view_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAct
         |ui| {
             let is_table = current_view_mode == ViewMode::Table;
             let is_raw = current_view_mode == ViewMode::Raw;
+            if crate::ui::menu_entry::keyed_menu_entry(
+                ui,
+                "named_views.title",
+                &t("named_views.title_hint"),
+                named_views_block.map(t).as_deref(),
+            ) {
+                action.open_named_views = true;
+                ui.close();
+            }
+            ui.separator();
             let no_table = (!has_data).then(|| t("greyed.need_table"));
             let radio = |ui: &mut Ui, on: bool, label: &str, hint: &str, why: Option<String>| {
                 let resp = ui.add_enabled(why.is_none(), egui::RadioButton::new(on, t(label)));
@@ -229,6 +243,24 @@ pub(super) fn view_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAct
                                 ui.close();
                             }
                         }
+                        ui.separator();
+                        ui.menu_button(t("reopen.charset"), |ui| {
+                            for c in crate::formats::charset::CHARSETS {
+                                // Reading UTF-8 finds the byte order mark itself.
+                                if c.id == crate::formats::charset::UTF8_BOM {
+                                    continue;
+                                }
+                                if menu_entry(
+                                    ui,
+                                    &t(c.key),
+                                    &t("reopen.charset_hint"),
+                                    charset_reopen_why,
+                                ) {
+                                    action.reopen_charset = Some(c.id);
+                                    ui.close();
+                                }
+                            }
+                        });
                     })
                     .response
                 })
@@ -394,7 +426,31 @@ pub(super) fn view_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAct
             }
 
             ui.separator();
-            crate::ui::table_zoom::view_controls(ui, zoom_percent, colors.text_muted, action);
+            ui.label(
+                RichText::new(crate::i18n::t("view_menu.zoom"))
+                    .strong()
+                    .size(11.0)
+                    .color(colors.text_muted),
+            );
+            ui.horizontal(|ui| {
+                if ui.button("-").clicked() {
+                    action.zoom_out = true;
+                }
+                ui.label(format!("{}%", zoom_percent));
+                if ui.button("+").clicked() {
+                    action.zoom_in = true;
+                }
+            });
+            let why_zoom = (zoom_percent == 100).then(|| t("greyed.zoom_is_100"));
+            if crate::ui::menu_entry::keyed_menu_entry(
+                ui,
+                "view_menu.zoom_reset",
+                &t("view_menu.zoom_reset_hint"),
+                why_zoom.as_deref(),
+            ) {
+                action.zoom_reset = true;
+                ui.close();
+            }
         },
     );
 }

@@ -8,16 +8,12 @@ Octa supports a small subset of Excel-like formulas in two places:
    treated as a row-1 template and applied to **every row** when the
    column is created.
 
-You can also edit the selected cell in the ribbon's formula bar. Press
-**Enter** or select the check mark to apply; **Esc** or the cross drops
-the draft. Changing the selected cell or tab discards the draft instead
-of applying it to the new target. The name box uses source row numbers
-shown in the grid. On a loaded page, formula references still start at
-its first loaded row.
-
 ## Start with an example
 
 Open **Formula examples...** from **Insert Column** or **Find a command**.
+If you do not know the function name, pick a topic next to the search label,
+such as **Rounding and maths** or **Dates**. The name search then applies
+within that topic. Choose **All topics** to search the complete list again.
 Choose the input column and start typing a function name in English or German.
 For example, search for STABW.S to find running standard deviation. The list
 shows the formula that will go into the draft. With the search field focused,
@@ -48,8 +44,8 @@ then the decimal separator and the grouping separator. The result is 2500.27.
 Use `NUMBERVALUE` for the English name. Both are in **Formula examples...**.
 
 Specify the separators of the source data, not those of your display
-language. DBviewy defaults to a decimal point and comma grouping. If you
-give a comma as the decimal separator and omit grouping, DBviewy uses a
+language. DBMaster defaults to a decimal point and comma grouping. If you
+give a comma as the decimal separator and omit grouping, DBMaster uses a
 point for grouping. An explicit empty grouping argument disables punctuation
 grouping. Spaces in the input are ignored. Only the first character of a
 separator argument is used.
@@ -67,7 +63,7 @@ invalid value. The original text column is not changed.
 100; it does not change the cell's display format. Use `^` or
 `POWER(base, exponent)` (`POTENZ`) for powers.
 
-DBviewy applies signs first, then percent, then powers. Chained powers
+DBMaster applies signs first, then percent, then powers. Chained powers
 evaluate from left to right: `2^3^2` is 64. Use parentheses to make a
 different order explicit: `-(2^2)` is -4. A numeric literal such as
 `1E-3` means 0.001 and is unchanged when you fill a formula column.
@@ -102,7 +98,7 @@ fixed, so the row still advances. Insert Column fills down and never changes
 column letters. It looks up all references in the table **before** inserting
 the result, even when you place the new column first.
 
-For a running sum such as `SUM(A$1:A1)`, DBviewy reads only the newly
+For a running sum such as `SUM(A$1:A1)`, DBMaster reads only the newly
 included cells as it fills a column. A running average such as
 `AVERAGE(B$1:B1)` starts at the first numeric value. The same single-pass
 approach works for `COUNT`, `COUNTA` and `COUNTBLANK`; for example,
@@ -128,7 +124,7 @@ In a range or a single-cell argument, these functions include numbers and numeri
 | `=COVARIANCE.S(A1:A20,B1:B20)` | Sample covariance | KOVARIANZ.S |
 | `=COVARIANCE.P(A1:A20,B1:B20)` | Population covariance | KOVARIANZ.P |
 
-Use equal-sized ranges. DBviewy compares cells at the same relative
+Use equal-sized ranges. DBMaster compares cells at the same relative
 position and skips a pair if either cell is blank, text, a Boolean, or
 non-finite. A true numeric zero counts; a value stored as text does not.
 Correlation and R² are undefined if either series is constant. Slope,
@@ -299,7 +295,7 @@ numeric values (including numeric text) and return zero if there are none.
 To fill group totals into a new column, fix the source ranges and let
 the criterion cells advance with each row. For example,
 `=SUMIFS($C$1:$C$100,$A$1:$A$100,A1,$B$1:$B$100,B1)` totals the
-current row's region and status. DBviewy can reuse the result when the
+current row's region and status. DBMaster can reuse the result when the
 same pair appears again.
 
 ### Total records in a date window
@@ -340,7 +336,7 @@ by its quantity in C and add the line amounts. Divide by
 `SUM(C1:C100)` for the weighted unit price. Wrap the division in
 `IFERROR` if a zero total quantity needs a fallback.
 
-Give every range the same height and width. DBviewy pairs cells by
+Give every range the same height and width. DBMaster pairs cells by
 position within their ranges, counts numeric text as a number, and
 treats blanks and other text as zero. Only positions loaded in every
 range are used. A scalar expression is a one-cell argument. Pass
@@ -389,6 +385,60 @@ the source columns without writing a formula by hand.
 These functions change the calculated value, not just its display.
 They accept whole numbers for `places`, including negative values.
 Open **Examples** in **Insert Column** and search by either function name.
+
+## Round to a pack size or a fixed increment
+
+| Formula | Result | German name |
+| --- | --- | --- |
+| `=CEILING.MATH(19,12)` | 24 units to order if cartons contain 12. | OBERGRENZE.MATHEMATIK |
+| `=FLOOR.MATH(19,12)` | 12 units that fit in complete cartons. | UNTERGRENZE.MATHEMATIK |
+| `=MROUND(18,12)` | 24, the nearest multiple. Halfway values round away from zero. | VRUNDEN |
+
+Ceiling and floor use the magnitude of the step, defaulting to 1.
+By default ceiling rounds up and floor rounds down, including negative
+values. A nonzero third argument reverses the direction for negative
+values only: `CEILING.MATH(-19,12,1)` returns -24 and
+`FLOOR.MATH(-19,12,1)` returns -12.
+
+MROUND needs a step and rejects opposite nonzero signs, so use
+`MROUND(-18,-12)` for -24. A zero step returns zero. DBMaster breaks
+decimal midpoint ties consistently; Excel documents that these cases
+can round in either direction.
+
+Find any of the six names in **Insert Column > Examples**. The draft
+uses a step of 12 with the selected source column. Change the step
+before applying the formula.
+
+Microsoft references: [CEILING.MATH](https://support.microsoft.com/en-us/excel/functions/ceiling-math-function),
+[FLOOR.MATH](https://support.microsoft.com/en-us/excel/functions/floor-math-function)
+and [MROUND](https://support.microsoft.com/en-us/excel/functions/mround-function).
+
+## Plan a loan or regular savings
+
+| Formula | Calculates |
+| --- | --- |
+| `=PMT(5%/12,36,A1)` | Monthly payment on the principal in A1. A positive principal gives a negative payment. |
+| `=PV(5%/12,36,-A1)` | Amount needed today to fund 36 monthly withdrawals of the amount in A1. |
+| `=FV(5%/12,36,-A1)` | Balance after 36 monthly deposits of the amount in A1. |
+
+German names: `RMZ`, `BW` and `ZW`. In **Find a command**, type an exact
+function name to open its example. You can also browse **Payments** in
+**Insert Column > Examples**. The 5% annual rate and 36 months in the
+draft are samples. Check the signs and replace those values before adding
+a column.
+
+Use a rate per payment period and a matching number of periods. For monthly
+payments at a nominal annual rate of 5%, use `5%/12`. Cash paid out is
+negative; cash received is positive. Use the optional fourth argument for a
+target balance in PMT or PV, or an opening balance in FV. It defaults to
+zero. The optional fifth argument is `0` for payments at the end of each
+period (the default), or `1` for the beginning. For example,
+`=FV(5%/12,36,-A1,0,1)` deposits at the beginning of each month.
+
+Use `0` for a no-interest loan. A rate of -100% or below is invalid.
+PMT needs a positive number of periods; PV and FV also accept zero.
+These calculations assume a fixed rate and payment and exclude fees.
+See [Microsoft's payment and savings examples](https://support.microsoft.com/en-gb/excel/using-excel-formulas-to-figure-out-payments-and-savings).
 
 ## Discount a schedule of payments
 
@@ -468,7 +518,7 @@ The range uses only loaded finite numbers and numeric text, not blanks.
 
 In **Insert Column**, fix the comparison range with dollar signs and
 leave the first reference relative. In `=RANK.EQ(B1,$B$1:$B$5000)`,
-B1 advances row by row while DBviewy sorts the comparison values once.
+B1 advances row by row while DBMaster sorts the comparison values once.
 The German names are `RANG.GLEICH`, `RANG.MITTELW`, `KGRÖSSTE` and
 `KKLEINSTE`. The older names `RANK` and `RANG` also work like RANK.EQ.
 
@@ -513,7 +563,7 @@ and use the displayed calendar date for a timestamp with an offset.
 months and days: `DATE(2025,1,0)` refers to 31 December 2024.
 
 Use four-digit years. Values from 0 to 1899 have 1900 added to them.
-DBviewy uses the Gregorian calendar: it rejects numeric serial 60, the
+DBMaster uses the Gregorian calendar: it rejects numeric serial 60, the
 fictional 29 February 1900. Day differences crossing that boundary and
 weekdays before March 1900 follow the real calendar, not Excel's legacy
 behaviour. Raw serials from the 1904 system are not supported.
@@ -596,11 +646,32 @@ reports an error. `AND`, `OR` and `XOR` can also take cell ranges:
 numbers and booleans count, but text and blank cells are ignored.
 If there are no usable inputs, they return no number.
 
-In DBviewy `IFS` does not calculate later tests or unused results.
+In DBMaster `IFS` does not calculate later tests or unused results.
 Their syntax still has to be valid. Give each test a result; an
 explicitly empty result, as in `IFS(TRUE,)`, is zero. The German
 names are `UND`, `ODER`, `NICHT`, `XODER` and `WENNS`. Use
 `WAHR` or `FALSCH` in place of `TRUE` or `FALSE`.
+
+### Map a status or choose a numbered option
+
+- `=SWITCH(A1,"Paid",10,"Open",5,0)` assigns 10 to Paid and 5 to
+  Open. The first matching case wins; the optional last value is the
+  default. With no match and no default, the result stays empty.
+  Text matching ignores case, but spaces count. A text code such as
+  "001" stays distinct from the number 1.
+- `=CHOOSE(B1,10,20,30)` returns the first, second or third number.
+  The index starts at 1. A fractional index is truncated, so 2.9
+  selects the second number. An index outside the list gives no result.
+
+Find the drafts under **Logic** in **Insert Column > Examples**, or
+search by name. The German names are **ERSTERWERT** and **WAHL**.
+Replace the sample status labels with your own. The CHOOSE draft uses
+IFERROR to give 0 when the index is outside its three choices.
+
+These formulas return a single number. DBMaster checks the syntax of
+every argument, even though it calculates only the selected result.
+See Microsoft's documentation for [SWITCH](https://support.microsoft.com/en-gb/excel/functions/switch-function)
+and [CHOOSE](https://support.microsoft.com/en-us/excel/functions/choose-function).
 
 ## Look up a value or position
 
@@ -714,10 +785,14 @@ From [**Columns → Insert column…**](editing.md#inserting-columns):
 3. **Insert at position**: 1-based column position; the default is to append.
 4. **Formula**: start the expression with `=`.
 
-Open **Preview (sample)** to check up to the first three loaded rows.
-The sample reports skipped rows without adding a column or changing any
-cells. **Add** evaluates the formula against all loaded rows, even when
-the table is filtered.
+Open **Preview (sample)** to check up to three results. If a visible row
+is selected, the sample starts there and follows the order shown in the
+table. Without a visible selection it starts at the first loaded row.
+The row labels match the grid, including on later pages. Formula references
+such as `A1` still refer to positions in the loaded page.
+
+The preview does not add a column or change any cells. **Add** still
+evaluates the formula for every loaded row, including rows hidden by a filter.
 
 ## Limitations
 
@@ -725,7 +800,7 @@ the table is filtered.
 - **No cross-sheet references.** Single table only.
 - Formulas return numbers. Text is allowed in comparisons and criteria,
   and `&` joins parts of a criterion. These are not general string operations.
-- DBviewy calculates values when you apply the formula. Editing an input
+- DBMaster calculates values when you apply the formula. Editing an input
   afterwards does not recalculate already filled cells.
 
 If your use case bumps against these, the

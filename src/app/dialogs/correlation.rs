@@ -4,8 +4,8 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::correlation::CorrMethod;
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::correlation::CorrMethod;
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::OctaApp;
 
@@ -35,7 +35,7 @@ pub(crate) fn render_correlation_dialog(app: &mut OctaApp, ctx: &egui::Context) 
         if dialog_header(
             ui,
             "correlation_header",
-            RichText::new(octa::i18n::t("dialog.corr_title")),
+            RichText::new(dbmaster::i18n::t("dialog.corr_title")),
             &mut size,
         ) {
             close = true;
@@ -46,12 +46,12 @@ pub(crate) fn render_correlation_dialog(app: &mut OctaApp, ctx: &egui::Context) 
         egui::Panel::bottom("correlation_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("dialog.corr_compute")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("dialog.corr_compute")).clicked() {
                         run = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -59,7 +59,7 @@ pub(crate) fn render_correlation_dialog(app: &mut OctaApp, ctx: &egui::Context) 
             });
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("dialog.corr_intro"))
+                RichText::new(dbmaster::i18n::t("dialog.corr_intro"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -67,12 +67,12 @@ pub(crate) fn render_correlation_dialog(app: &mut OctaApp, ctx: &egui::Context) 
             ui.radio_value(
                 &mut st.method,
                 CorrMethod::Pearson,
-                octa::i18n::t("dialog.corr_pearson"),
+                dbmaster::i18n::t("dialog.corr_pearson"),
             );
             ui.radio_value(
                 &mut st.method,
                 CorrMethod::Spearman,
-                octa::i18n::t("dialog.corr_spearman"),
+                dbmaster::i18n::t("dialog.corr_spearman"),
             );
         });
     });

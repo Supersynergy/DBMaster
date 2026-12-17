@@ -18,11 +18,22 @@
 # builds must fetch it: see the `git lfs pull` steps in ci.yml.
 assets/*.gz filter=lfs diff=lfs merge=lfs -text
 # The compact DBviewy icon is generated from its SVG. Keep it in Git for source builds.
-assets/dbviewy.png -filter -diff -merge -text
-# Keep DBMaster README showcase and social-preview PNGs directly in Git so GitHub renders them without LFS quota issues.
-docs/assets/dbmaster-*.png -filter -diff -merge -text
-docs/assets/social-preview.png -filter -diff -merge -text
-# Rendered by `asciidoctor -b manpage docs/cli/octa.1.adoc -o pkg/linux/octa.1`
+assets/dbmaster.png -filter -diff -merge -text
+# Rendered by `asciidoctor -b manpage docs/cli/dbmaster.1.adoc -o pkg/linux/dbmaster.1`
 # after every edit of the adoc; committed so installs without asciidoctor still
 # get a man page. Generated, so keep it out of the language bar and diffs.
-pkg/linux/octa.1 linguist-generated=true
+pkg/linux/dbmaster.1 linguist-generated=true
+
+# Local build snapshot: bundled resources stored directly in Git.
+assets/JetBrainsMono-Regular.ttf -filter -diff -merge -text
+assets/NotoSansCJK-subset.otf -filter -diff -merge -text
+assets/NotoSansMath-subset.ttf -filter -diff -merge -text
+assets/NotoSansSymbols-subset.ttf -filter -diff -merge -text
+assets/NotoSansSymbols2-Regular.ttf -filter -diff -merge -text
+assets/Roboto-Bold.ttf -filter -diff -merge -text
+assets/Roboto-Medium.ttf -filter -diff -merge -text
+assets/cldr-names.tsv.gz -filter -diff -merge -text
+assets/countries-110m.json.gz -filter -diff -merge -text
+assets/dbmaster-classic.png -filter -diff -merge -text
+assets/dbmaster-rose.png -filter -diff -merge -text
+samples/documents/zugferd.pdf -filter -diff -merge -text

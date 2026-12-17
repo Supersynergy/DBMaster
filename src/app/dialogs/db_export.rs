@@ -1,5 +1,5 @@
 //! "Export tables to files" dialog: the tables of one database schema into a
-//! folder, one file per table (`octa::db::export`). Opened from the Databases
+//! folder, one file per table (`dbmaster::db::export`). Opened from the Databases
 //! sidebar (a schema's or a table's context menu) or its shortcut on an open
 //! database tab. The table list comes from the sidebar's own listing cache;
 //! the export runs on a worker with its own connection (it can take minutes,
@@ -14,12 +14,12 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::RichText;
 
-use octa::db::export::{ExportFormat, ExportRequest, TableOutcome};
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::db::export::{ExportFormat, ExportRequest, TableOutcome};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
-use octa::ui::status_bar::format_number;
+use dbmaster::ui::status_bar::format_number;
 
 use super::super::db_browser::{DbListState, join_path};
 use super::super::state::OctaApp;
@@ -134,14 +134,14 @@ impl OctaApp {
         st.summary = None;
         let settings = self.settings.clone();
         let ctx = ctx.clone();
-        let task = self.long_tasks.start(octa::i18n::t("dialog.dbx_title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("dialog.dbx_title"));
         std::thread::spawn(move || {
             let _task = task;
-            let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
-            let ssh_secret = octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
-            let outcome = octa::db::connect(&conn, secret.as_deref(), ssh_secret.as_deref())
+            let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+            let ssh_secret = dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+            let outcome = dbmaster::db::connect(&conn, secret.as_deref(), ssh_secret.as_deref())
                 .and_then(|mut c| {
-                    octa::db::export::export_tables(
+                    dbmaster::db::export::export_tables(
                         c.as_mut(),
                         &req,
                         &|p| {
@@ -286,7 +286,7 @@ pub(crate) fn render_db_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 if let Some((ok, msg, failures)) = &st.summary {
                     draw_result_message(ui, *ok, msg);
                     for f in failures {
-                        octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, f);
+                        dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, f);
                     }
                     ui.add_space(4.0);
                 }
@@ -302,7 +302,7 @@ pub(crate) fn render_db_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             .replace("{rows}", &format_number(rows)),
                     );
                 }
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let ticked: Vec<String> = match (&tables, &st.ticked) {
                         // In listing order, not the set's.
                         (Some(Ok(names)), Some(set)) => {
@@ -349,10 +349,10 @@ pub(crate) fn render_db_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     .num_columns(2)
                     .spacing([12.0, 8.0])
                     .show(ui, |ui| {
-                        octa::ui::control_row::pin_control_height(ui);
+                        dbmaster::ui::control_row::pin_control_height(ui);
                         ui.label(t("dialog.dbx_folder"))
                             .on_hover_text(t("dialog.dbx_choose_hint"));
-                        octa::ui::control_row::control_line(ui, |ui| {
+                        dbmaster::ui::control_row::control_line(ui, |ui| {
                             if ui
                                 .button(t("dialog.dbx_choose"))
                                 .on_hover_text(t("dialog.dbx_choose_hint"))
@@ -376,7 +376,11 @@ pub(crate) fn render_db_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             .selected_text(st.format.label())
                             .show_ui(ui, |ui| {
                                 for f in ExportFormat::ALL {
-                                    ui.selectable_value(&mut st.format, f, f.label());
+                                    ui.selectable_value(&mut st.format, f, f.label())
+                                        .on_hover_text(t(&format!(
+                                            "fmtname.{}_hint",
+                                            f.name_stem()
+                                        )));
                                 }
                             })
                             .response
@@ -416,20 +420,20 @@ fn tables_section(
 ) {
     let names = match tables {
         None => {
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 ui.spinner();
                 ui.label(t("dialog.dbx_loading"));
             });
             return;
         }
         Some(Err(e)) => {
-            octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+            dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
             return;
         }
         Some(Ok(names)) => names,
     };
     let ticked = st.ticked.get_or_insert_with(HashSet::new);
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         ui.label(RichText::new(t("dialog.dbx_tables")).strong());
         if ui
             .button(t("dialog.dbx_all"))

@@ -1,7 +1,7 @@
 //! MCP tool: `pivot` - reshape a table between long and wide form via DuckDB's
 //! `PIVOT` / `UNPIVOT`. Mirrors the GUI Pivot dialog; both build the SQL with
-//! the shared `octa::data::pivot` builders and run it through
-//! `octa::sql::run_query`.
+//! the shared `dbmaster::data::pivot` builders and run it through
+//! `dbmaster::sql::run_query`.
 
 use std::path::PathBuf;
 
@@ -10,8 +10,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::data::pivot::{PivotAgg, pivot_sql, unpivot_sql};
-use octa::db::pushdown::pivot::PivotSpec;
+use dbmaster::data::pivot::{PivotAgg, pivot_sql, unpivot_sql};
+use dbmaster::db::pushdown::pivot::PivotSpec;
 
 use crate::mcp::OctaMcpServer;
 
@@ -80,7 +80,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     let mode = p.mode.as_deref().unwrap_or("pivot").to_ascii_lowercase();
     let source = source_from(&p.open_tab, &p.path, &p.table);
@@ -106,7 +106,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
                 let value_type = snap.table.columns.iter().find(|c| c.name == value);
                 let value_type = value_type.map_or("", |c| c.data_type.as_str());
                 let sums = matches!(agg, PivotAgg::Sum | PivotAgg::Avg);
-                if !octa::db::pushdown::sums_time_locally(sums, &[value_type]) {
+                if !dbmaster::db::pushdown::sums_time_locally(sums, &[value_type]) {
                     let spec = PivotSpec {
                         columns: snap.table.columns.iter().map(|c| c.name.clone()).collect(),
                         on: on.to_string(),
@@ -115,11 +115,11 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
                         value_type: value_type.to_string(),
                         group: p.group.clone(),
                     };
-                    let (table, more) = octa::db::pushdown::pivot::run(
+                    let (table, more) = dbmaster::db::pushdown::pivot::run(
                         &mut *ctx.db_tab_connect(src)?,
                         src,
                         &spec,
-                        octa::db::pushdown::pivot::chunk_size(p.group.len()),
+                        dbmaster::db::pushdown::pivot::chunk_size(p.group.len()),
                         ctx.db_tab_row_cap(p.limit, snap),
                         &std::sync::atomic::AtomicBool::new(false),
                     )?;
@@ -139,7 +139,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         other => anyhow::bail!("unknown mode `{other}` (use `pivot` or `unpivot`)"),
     };
 
-    let outcome = octa::sql::run_query(&dt, &sql)
+    let outcome = dbmaster::sql::run_query(&dt, &sql)
         .map_err(|e| anyhow::anyhow!("pivot query failed: {e:#}"))?;
 
     let row_cap = ctx.resolve_row_cap(p.limit);

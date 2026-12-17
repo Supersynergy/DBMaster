@@ -8,7 +8,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::pii::{scan_pii, suggested_anon_rules};
+use dbmaster::data::pii::{scan_pii, suggested_anon_rules};
 
 use crate::mcp::OctaMcpServer;
 

@@ -1,7 +1,7 @@
 //! MCP tool: `classify_rows` - ask TypeSafe AI's Jev model one question about
 //! every row and write the table with the answer and its certainty as two new
 //! columns. A write tool (dropped under `--mcp-read-only`). Same engine as the
-//! GUI dialog and `octa --classify`.
+//! GUI dialog and `dbmaster --classify`.
 //!
 //! The chosen cells leave the machine, so the tool refuses until the user has
 //! switched the feature on; a model calling it cannot do that for them.
@@ -13,9 +13,9 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::api::jev::JevConfig;
-use octa::data::transform::classify::{Category, ClassifyMode, ClassifySpec, add_classify_columns};
-use octa::ui::settings::AppSettings;
+use dbmaster::api::jev::JevConfig;
+use dbmaster::data::transform::classify::{Category, ClassifyMode, ClassifySpec, add_classify_columns};
+use dbmaster::ui::settings::AppSettings;
 
 use crate::mcp::OctaMcpServer;
 
@@ -68,7 +68,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }?;
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     ctx.ensure_readable(&p.path)?;
     let mut table = read_with_registry(&p.path, None)?;
     if table.db_meta.is_some() {

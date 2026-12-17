@@ -1,8 +1,8 @@
 //! Per-cell / per-row / per-column operations triggered from the toolbar,
 //! context menu, or keyboard shortcuts.
 
-use octa::data;
-use octa::data::{MarkColor, MarkKey};
+use dbmaster::data;
+use dbmaster::data::{MarkColor, MarkKey};
 
 use std::collections::BTreeSet;
 
@@ -81,7 +81,7 @@ impl OctaApp {
         self.settings.cell_line_breaks = true;
         self.settings.save();
         self.status_message = Some((
-            octa::i18n::t("settings.line_breaks_auto_status"),
+            dbmaster::i18n::t("settings.line_breaks_auto_status"),
             std::time::Instant::now(),
         ));
         for tab in &mut self.tabs {
@@ -133,7 +133,7 @@ impl OctaApp {
     pub(crate) fn do_undo(&mut self) {
         let tab = &mut self.tabs[self.active_tab];
         if tab.table.undo() {
-            if let Some(octa::data::UndoAction::MoveRow { from, to }) = tab.table.redo_stack.last()
+            if let Some(dbmaster::data::UndoAction::MoveRow { from, to }) = tab.table.redo_stack.last()
             {
                 tab.remap_grid_row_state(*to, *from);
             }
@@ -147,7 +147,7 @@ impl OctaApp {
     pub(crate) fn do_redo(&mut self) {
         let tab = &mut self.tabs[self.active_tab];
         if tab.table.redo() {
-            if let Some(octa::data::UndoAction::MoveRow { from, to }) = tab.table.undo_stack.last()
+            if let Some(dbmaster::data::UndoAction::MoveRow { from, to }) = tab.table.undo_stack.last()
             {
                 tab.remap_grid_row_state(*from, *to);
             }
@@ -180,9 +180,8 @@ impl OctaApp {
         } else {
             return;
         };
-        for k in keys {
-            tab.table.set_mark(k, color);
-        }
+        tab.table.set_marks(keys, color);
+        tab.configured_colours_changed();
     }
 
     /// Read the active tab's file again into the same tab, dropping its edits.
@@ -211,7 +210,7 @@ impl OctaApp {
         match tab.sheet_name.clone() {
             Some(name) => {
                 let format = tab.table.format_name.clone();
-                self.load_table(path, name, format.as_deref());
+                self.load_tables(path, vec![name], format.as_deref());
             }
             None => self.load_file(path),
         }
@@ -255,8 +254,8 @@ impl OctaApp {
         tab.table_state.widths_initialized = false;
         tab.filter_dirty = true;
         if !columns.is_empty() {
-            self.record_step(octa::data::recipe::RecipeStep::DeleteColumns(
-                octa::data::recipe::DeleteColumns { columns },
+            self.record_step(dbmaster::data::recipe::RecipeStep::DeleteColumns(
+                dbmaster::data::recipe::DeleteColumns { columns },
             ));
         }
     }
@@ -308,32 +307,32 @@ impl OctaApp {
         problems.extend(tab.retype_kept_as_text.iter().copied());
         if problems.is_empty() {
             self.status_message = Some((
-                octa::i18n::t("problems.none_flagged"),
+                dbmaster::i18n::t("problems.none_flagged"),
                 std::time::Instant::now(),
             ));
             return;
         }
         let current = tab.table_state.selected_cell;
-        let Some(next) = octa::data::problem_nav::next_problem_cell(
+        let Some(next) = dbmaster::data::problem_nav::next_problem_cell(
             &problems,
             &tab.filtered_rows,
             current,
             forward,
         ) else {
             self.status_message = Some((
-                octa::i18n::t("problems.none_visible"),
+                dbmaster::i18n::t("problems.none_visible"),
                 std::time::Instant::now(),
             ));
             return;
         };
 
-        tab.view_mode = octa::data::ViewMode::Table;
-        let total = octa::data::problem_nav::visible_problem_count(&problems, &tab.filtered_rows);
-        let pos = octa::data::problem_nav::problem_position(&problems, &tab.filtered_rows, next)
+        tab.view_mode = dbmaster::data::ViewMode::Table;
+        let total = dbmaster::data::problem_nav::visible_problem_count(&problems, &tab.filtered_rows);
+        let pos = dbmaster::data::problem_nav::problem_position(&problems, &tab.filtered_rows, next)
             .unwrap_or(1);
         self.jump_to_cell(next.0, next.1);
         self.status_message = Some((
-            octa::i18n::t("problems.counter")
+            dbmaster::i18n::t("problems.counter")
                 .replace("{n}", &pos.to_string())
                 .replace("{total}", &total.to_string()),
             std::time::Instant::now(),

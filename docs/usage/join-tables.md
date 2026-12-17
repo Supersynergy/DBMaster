@@ -35,7 +35,26 @@ Then pick the join type (hover a type in the list for what it keeps):
   an equal one. See below.
 
 The matched result opens in a new tab. Joins run through DuckDB, so they are
-fast even on large tables.
+fast even on large tables. A column name both tables carry, the key
+included, appears once per table: the right table's copy is numbered
+(`id`, `id_2`).
+
+## Check the result size first
+
+Choose **Join preview** before **Apply** when both open tables are fully
+loaded and every join condition uses equals. The check reports the
+expected result rows, unmatched rows on each side, repeated complete
+keys, and keys repeated on both sides. For example, a part number appearing
+twice in one table and three times in the other gives six matches.
+
+No result tab opens during the check. The count includes unsaved key edits
+and uses all rows in the two tabs, just like Apply. It does not take the
+grid's active filters as inputs. Null key parts do not match. Integer
+columns compare exactly, including 64-bit identifiers above 2^53.
+
+The count is for the entire join before any result loading limit. If
+the keys change, check again before applying. The preview does not run
+for range conditions, As-of, Spatial, or partially loaded tables.
 
 ## As-of join: the nearest row, not an equal one
 
@@ -59,15 +78,17 @@ built for trying it.
 
 ## Command line and MCP
 
-The command-line `octa --join` (see the [`--join`](../cli/join.md)
+The command-line `dbmaster --join` (see the [`--join`](../cli/join.md)
 reference) and the [`join_tables`](../mcp/tools/join_tables.md) MCP /
 assistant tool join on shared **column names** (`--join-on`) and know
 every join type above. For an as-of join there, the **last** `--join-on`
 column is the one matched to the nearest earlier value, so put the time
 last: `--join-on ticker,time --join-type asof`. The in-app dialog is the
 place for different column names, other operators, or a nearest later
-row. To stack tables vertically instead, use
-[Union Tables](union-tables.md).
+row. For a scripted preview, use [`--join-dry-run`](../cli/join.md#preview-a-join)
+or [`dry_run` on MCP](../mcp/tools/join_tables.md#dry-run) to count each
+step without producing joined rows. To stack tables vertically instead,
+use [Union Tables](union-tables.md).
 
 To join by location instead (the region each point lies in, or the nearest
 store), pick **Spatial** as the join type; see [Spatial join](spatial-join.md).

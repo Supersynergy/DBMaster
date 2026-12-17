@@ -1,5 +1,5 @@
 //! MCP tool: `forecast` - Holt-Winters forecast of one column over time.
-//! Read-only; the same model as the chart's Forecast and `octa --forecast`.
+//! Read-only; the same model as the chart's Forecast and `dbmaster --forecast`.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::forecast::{forecast, forecast_table, series_for};
+use dbmaster::data::forecast::{forecast, forecast_table, series_for};
 
 use crate::mcp::OctaMcpServer;
 
@@ -49,7 +49,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let (series, kind) = series_for(&table, table.column_index(&p.x)?, table.column_index(&p.y)?)
         .map_err(|e| anyhow::anyhow!(e))?;
     let f = forecast(&series.points, kind, p.periods.unwrap_or(12), p.season)
-        .map_err(|e| anyhow::anyhow!(octa::i18n::t(e.i18n_key())))?;
+        .map_err(|e| anyhow::anyhow!(dbmaster::i18n::t(e.i18n_key())))?;
     Ok(json!({
         "season": f.season,
         "forecast": table_to_json(&forecast_table(&f, kind), ctx.resolve_row_cap(None), ctx.cell_byte_cap),

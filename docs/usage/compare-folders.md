@@ -101,11 +101,11 @@ are never downloaded.
 The same engine runs on the command line and over MCP:
 
 ```bash
-octa --compare-folders exports/ s3://acme-data/exports/
+dbmaster --compare-folders exports/ s3://acme-data/exports/
 ```
 
 The CLI form exits `1` when any file differs or is missing, so it can gate
-a CI step. See [`octa --compare-folders`](../cli/compare-folders.md) and
+a CI step. See [`dbmaster --compare-folders`](../cli/compare-folders.md) and
 the [`compare_folders`](../mcp/tools/compare_folders.md) MCP tool, which
 the in-app Assistant can also call.
 

@@ -25,7 +25,7 @@ fn cli_set_and_keyed_diff_do_not_match_distinct_composite_csv_rows() {
     write(&a, &[(K1, "10", "gleich")]);
     write(&b, &[(K2, "10", "gleich")]);
     for (mode, options) in [("set", &[][..]), ("join", &["--diff-on", "Zone,Teil"][..])] {
-        let output = Command::new(env!("CARGO_BIN_EXE_octa"))
+        let output = Command::new(env!("CARGO_BIN_EXE_dbmaster"))
             .arg("--diff")
             .arg(&a)
             .arg(&b)
@@ -64,7 +64,7 @@ fn cli_three_way_merge_keeps_independent_edits_after_a_composite_key_reorder() {
     write(&b, &[(K1, "10", "A2"), (K2, "22", "B")]);
     let preserved = [&base, &a, &b].map(|path| std::fs::read(path).unwrap());
 
-    let output = Command::new(env!("CARGO_BIN_EXE_octa"))
+    let output = Command::new(env!("CARGO_BIN_EXE_dbmaster"))
         .arg("--merge")
         .arg(&a)
         .arg(&b)
@@ -117,7 +117,7 @@ fn keyed_cli_projects_reordered_right_columns_but_ordered_keeps_positions() {
             ],
         ),
     ] {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_octa"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_dbmaster"));
         cmd.arg("--diff")
             .arg(&a)
             .arg(&b)

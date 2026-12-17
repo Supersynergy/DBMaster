@@ -4,7 +4,7 @@ use eframe::egui;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 use crate::app::chat::ollama;
 use crate::app::state::OctaApp;
@@ -52,7 +52,7 @@ impl OctaApp {
             return;
         }
         let mut insert: Option<String> = None;
-        octa::ui::control_row::control_row(ui, |ui| {
+        dbmaster::ui::control_row::control_row(ui, |ui| {
             ui.label(
                 egui::RichText::new(t("chat.context_label"))
                     .weak()
@@ -95,7 +95,7 @@ impl OctaApp {
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut model)
                     .desired_width(140.0)
-                    .hint_text(octa::ui::settings::chat_models::default_model(
+                    .hint_text(dbmaster::ui::settings::chat_models::default_model(
                         ChatProviderKind::Ollama,
                     )),
             );
@@ -108,7 +108,7 @@ impl OctaApp {
             // panel and writes the choice back into the active profile.
             egui::ComboBox::from_id_salt("octa_chat_ollama_model")
                 .selected_text(if model.is_empty() {
-                    octa::i18n::t("dialog.pv_pick")
+                    dbmaster::i18n::t("dialog.pv_pick")
                 } else {
                     model.clone()
                 })

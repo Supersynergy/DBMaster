@@ -2,13 +2,13 @@
 //! program instead of calling an API (`claude_cli`, `copilot_cli`,
 //! `codex_cli`).
 //!
-//! The program runs on whatever plan the user signed it in with. Octa never
+//! The program runs on whatever plan the user signed it in with. DBMaster never
 //! sees a token: it starts the user's installed program, writes one prompt to
 //! its standard input and reads the answer from its standard output.
 //!
 //! Three rules every such provider follows, all enforced here:
-//! - **Octa runs the tools, the program only writes text.** A CLI cannot call
-//!   Octa's tools itself, so the prompt lists them and the model asks for one
+//! - **DBMaster runs the tools, the program only writes text.** A CLI cannot call
+//!   DBMaster's tools itself, so the prompt lists them and the model asks for one
 //!   in a fenced block ([`TOOL_OPEN`]). [`Reply`] turns that block into the
 //!   same `ChatEvent::ToolCall` an API provider emits, and the agent loop
 //!   runs it under the same gates. Each round starts the program again.
@@ -19,7 +19,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -66,15 +66,15 @@ fn tool_block(name: &str, arguments: &Value) -> String {
 pub fn tools_prompt(tools: &[ToolDef]) -> String {
     // Worded after live runs on 2026-11-11. A softer text got Claude Haiku to
     // write the call without its first and last line, followed by a row count
-    // it made up. Codex, which has tools of its own, looked for Octa's among
+    // it made up. Codex, which has tools of its own, looked for DBMaster's among
     // them and answered that the tool "isn't available in this session",
     // hence the sentence saying where they are not.
     let mut out = format!(
         "\n\n=== Tools ===\n\
-You are connected to Octa, a desktop data viewer. The user's open tabs and files are \
-reachable ONLY through the Octa tools listed below. They are NOT in your own list of tools \
+You are connected to DBMaster, a desktop data viewer. The user's open tabs and files are \
+reachable ONLY through the DBMaster tools listed below. They are NOT in your own list of tools \
 or functions, so do not look for them there: the only way to use one is to write the call \
-as plain text in your answer, in the block shown below. Octa reads your answer, runs the \
+as plain text in your answer, in the block shown below. DBMaster reads your answer, runs the \
 call and sends you the result. Writing that block always works. Do not use a shell or any \
 other tool of your own, and never say that a tool or the data is not available.\n\n\
 To call a tool, write a block of exactly this shape, with the arguments as one JSON \
@@ -82,7 +82,7 @@ object:\n\n{}\n\n\
 Rules:\n\
 - The first and the last line of the block are required, exactly as shown.\n\
 - After the block, STOP. Write nothing more. You do not know the result yet, so never \
-write one yourself. Octa runs the call and sends you the real result in the next message.\n\
+write one yourself. DBMaster runs the call and sends you the real result in the next message.\n\
 - Several calls: several blocks, one after another, then stop.\n\
 - When you need no tool, answer normally and write no block.\n",
         tool_block("tool_name", &serde_json::json!({}))
@@ -132,7 +132,14 @@ pub fn flatten(system: &str, messages: &[Message], tools: &[ToolDef]) -> String 
             .join("\n")
     };
     let mut out = String::from(system);
-    if !tools.is_empty() {
+    if tools.is_empty() {
+        // Said because a program may have tools of its own, and told about a
+        // table it goes looking for it.
+        out.push_str(
+            "\n\nEverything you need is in this message. Use no tools, look at no files and \
+answer at once.",
+        );
+    } else {
         out.push_str(&tools_prompt(tools));
     }
     let (last, earlier) = match messages.split_last() {
@@ -324,7 +331,7 @@ impl Reply {
     }
 }
 
-/// An id for a tool call. An API hands these out; here Octa does. The start
+/// An id for a tool call. An API hands these out; here DBMaster does. The start
 /// time keeps ids of a session saved in an earlier run apart from new ones.
 fn next_call_id() -> String {
     use std::sync::atomic::AtomicU64;
@@ -389,9 +396,9 @@ pub fn turn(
         return Ok(());
     }
     // Seen with Codex: success, and not a word. A turn that ends in silence
-    // looks like Octa hanging, so say it.
+    // looks like DBMaster hanging, so say it.
     if reply.text.trim().is_empty() {
-        return Err(octa::i18n::t("errs.cli_no_answer").replace("{program}", program));
+        return Err(dbmaster::i18n::t("errs.cli_no_answer").replace("{program}", program));
     }
     for event in reply.finish() {
         sink(event);
@@ -415,7 +422,7 @@ pub fn run(
     let dir = tempfile::Builder::new()
         .prefix("octa-assistant-")
         .tempdir()
-        .map_err(|e| octa::i18n::t("errs.cli_temp").replace("{error}", &e.to_string()))?;
+        .map_err(|e| dbmaster::i18n::t("errs.cli_temp").replace("{error}", &e.to_string()))?;
 
     let mut child = spawn(program, &args(dir.path()), dir.path())?;
 
@@ -455,7 +462,7 @@ pub fn run(
         }
         if started.elapsed() > RUN_LIMIT {
             crate::app::chat::ollama::stop_child_group(&mut child);
-            return Err(octa::i18n::t("errs.cli_timeout")
+            return Err(dbmaster::i18n::t("errs.cli_timeout")
                 .replace("{program}", program)
                 .replace("{minutes}", &(RUN_LIMIT.as_secs() / 60).to_string()));
         }
@@ -467,7 +474,7 @@ pub fn run(
     }
 
     let status = child.wait().map_err(|e| {
-        octa::i18n::t("errs.cli_wait")
+        dbmaster::i18n::t("errs.cli_wait")
             .replace("{program}", program)
             .replace("{error}", &e.to_string())
     })?;
@@ -501,38 +508,21 @@ pub(crate) fn spawn(
     args: &[String],
     dir: &Path,
 ) -> Result<std::process::Child, String> {
-    let build = |name: &str| {
-        let mut cmd = Command::new(name);
-        cmd.args(args)
-            .current_dir(dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(unix)]
-        {
-            // Its own process group, so cancelling stops the helpers it
-            // starts as well (see `ollama::stop_child_group`).
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        #[cfg(windows)]
-        {
-            // No console window flashing up behind Octa.
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000);
-        }
-        cmd
-    };
-    let not_found = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
-    let result = match build(program).spawn() {
-        // ponytail: npm installs these programs on Windows as `<name>.cmd`,
-        // which `Command` does not find by the bare name. One retry covers
-        // it; a full PATHEXT search only if another wrapper kind turns up.
-        Err(e) if cfg!(windows) && not_found(&e) => build(&format!("{program}.cmd")).spawn(),
-        other => other,
-    };
-    result.map_err(|e| {
-        if not_found(&e) {
+    let mut cmd = dbmaster::platform::tool_command(program);
+    cmd.args(args)
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        // Its own process group, so cancelling stops the helpers it
+        // starts as well (see `ollama::stop_child_group`).
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
             format!(
                 "'{program}' was not found. Install it and sign in with it, or name its full \
 path in the model profile."

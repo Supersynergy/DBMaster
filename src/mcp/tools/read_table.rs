@@ -7,8 +7,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::db::pushdown::ServerSource;
-use octa::db::pushdown::view::{ServerView, SortKey, is_text_type, page_sql};
+use dbmaster::db::pushdown::ServerSource;
+use dbmaster::db::pushdown::view::{ServerView, SortKey, is_text_type, page_sql};
 
 use crate::mcp::OctaMcpServer;
 
@@ -20,8 +20,9 @@ use super::{TableSnapshot, ToolContext, server_table_to_json, source_from, table
 /// sync when editing.
 pub const DESCRIPTION: &str = "Read a tabular data file (or an open tab) and return its column schema and rows. \
 Supports Parquet, CSV, TSV, JSON, JSONL, Excel, SQLite, DuckDB, GeoPackage, ORC, Avro, \
-Arrow, and text formats. Returns `schema`, `rows`, `row_count`, and `truncated`. Use \
-`limit` to cap response rows (0 = unlimited). `sort` ([{column, descending}]) and `natural` sort the rows first.";
+Arrow, text formats, and the tables in PDFs and pictures (scanned pages and pictures need the \
+text recognition models: `dbmaster --download-ocr-models`). Returns `schema`, `rows`, `row_count`, and `truncated`. Use \
+`limit` to cap response rows (0 = unlimited). `sort` ([{column, descending, order}]) and `natural` sort the rows first.";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct Params {
@@ -73,7 +74,7 @@ fn on_server(
     snap: &TableSnapshot,
     src: &ServerSource,
     limit: Option<usize>,
-    sort: Option<&octa::data::recipe::Sort>,
+    sort: Option<&dbmaster::data::recipe::Sort>,
 ) -> anyhow::Result<Value> {
     let n = ctx.db_tab_row_cap(limit, snap);
     let is_text = |name: &str| {
@@ -125,7 +126,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
                 let [key] = step.by.as_slice() else {
                     anyhow::bail!(STREAMED_SORT);
                 };
-                if step.natural {
+                if step.needs_octa() {
                     anyhow::bail!(STREAMED_SORT);
                 }
                 let col = scan
@@ -148,16 +149,16 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         return Ok(out);
     }
     // A database tab holding part of its table: the server pages and sorts, and
-    // only the rows the response returns are fetched. Natural order is Octa's own,
-    // so that stays on the loaded rows, which then say so.
+    // only the rows the response returns are fetched. Natural order and an own
+    // order are Octa's, so those stay on the loaded rows, which then say so.
     if let Some((snap, src)) = ctx.db_tab(&source)
-        && !sort.as_ref().is_some_and(|step| step.natural)
+        && !sort.as_ref().is_some_and(|step| step.needs_octa())
     {
         return on_server(ctx, snap, src, p.limit, sort.as_ref());
     }
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let mut dt = ctx.resolve(&source)?;
     if let Some(step) = sort {
         step.apply(&mut dt)?;
@@ -166,7 +167,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
 }
 
 const STREAMED_SORT: &str = "this file is read page by page, so it sorts by one column, letter by \
-     letter; for more, query it with run_sql";
+     letter, in the usual order; for more, query it with run_sql";
 
 pub async fn handle(server: &OctaMcpServer, p: Params) -> Result<CallToolResult, McpError> {
     let ctx = server.tool_context();

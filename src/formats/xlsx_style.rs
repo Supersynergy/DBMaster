@@ -4,10 +4,10 @@
 //! without producing a workbook. The writer in `excel_reader.rs` consumes
 //! [`XlsxRule`] and does no deciding of its own.
 
-use crate::data::MarkColor;
 use crate::data::conditional_format::{CondOp, CondRule};
 use crate::data::num_format::NumberFormat;
 use crate::data::validation::{ValidationKind, ValidationRule};
+use crate::data::{DataTable, MarkColor, MarkKey};
 
 /// What a [`CondRule`] becomes in a workbook.
 ///
@@ -28,6 +28,80 @@ pub enum XlsxRule {
     Blank { inverted: bool },
     /// Not expressible; paint the matching cells instead.
     Bake,
+}
+
+/// Ranges where manual fills need protection from higher-layer Excel fills.
+/// An excessive exception set falls back to static fills. No worksheet
+/// cells are visited here: cost depends on rules and sparse mark keys.
+pub(super) fn mark_exception_ranges(
+    table: &DataTable,
+    live_rules: &[CondRule],
+) -> Option<Vec<String>> {
+    const MAX_RANGES: usize = 16_384;
+    const RANGES_PER_BATCH: usize = 128;
+    let (rows, cols) = (table.row_count(), table.col_count());
+    if rows == 0 || cols == 0 || table.marks.is_empty() || live_rules.is_empty() {
+        return Some(Vec::new());
+    }
+    let last_row = u32::try_from(rows).ok()?;
+    let last_col = u16::try_from(cols - 1).ok()?;
+    let mut live = vec![false; cols];
+    for rule in live_rules {
+        match rule.column {
+            None => {
+                live.fill(true);
+                break;
+            }
+            Some(col) if col < cols => live[col] = true,
+            Some(_) => (),
+        }
+    }
+    if !live.contains(&true) {
+        return Some(Vec::new());
+    }
+
+    let mut ranges = Vec::new();
+    for mark in table.marks.keys() {
+        let range = match *mark {
+            // Data starts at Excel row index 1, after the header.
+            MarkKey::Row(row) if row < rows => (row as u32 + 1, 0, row as u32 + 1, last_col),
+            MarkKey::Column(col) if live.get(col) == Some(&true) => {
+                (1, col as u16, last_row, col as u16)
+            }
+            MarkKey::Cell(row, col)
+                if row < rows
+                    && live.get(col) == Some(&true)
+                    && !table.marks.contains_key(&MarkKey::Row(row))
+                    && !table.marks.contains_key(&MarkKey::Column(col)) =>
+            {
+                (row as u32 + 1, col as u16, row as u32 + 1, col as u16)
+            }
+            _ => continue,
+        };
+        if ranges.len() == MAX_RANGES {
+            return None;
+        }
+        ranges.push(range);
+    }
+
+    // Sort by worksheet position for reproducible XML. Chunk sparse A1
+    // references so even large exception sets have short sqref attributes.
+    ranges.sort_unstable();
+    Some(
+        ranges
+            .chunks(RANGES_PER_BATCH)
+            .map(|batch| {
+                let mut refs = String::new();
+                for &(r1, c1, r2, c2) in batch {
+                    if !refs.is_empty() {
+                        refs.push(' ');
+                    }
+                    refs.push_str(&rust_xlsxwriter::cell_range(r1, c1, r2, c2));
+                }
+                refs
+            })
+            .collect(),
+    )
 }
 
 /// What a [`ValidationRule`] becomes in a workbook.
@@ -89,6 +163,12 @@ pub fn map_validation(rule: &ValidationRule) -> Option<XlsxValidation> {
 /// form (`"42.0"` against a rule value of `"42"`) can therefore colour
 /// differently in Excel. This is accepted rather than engineered around.
 pub fn map_rule(rule: &CondRule) -> XlsxRule {
+    // Cross-column rules share the grid's comparison semantics. Bake them
+    // rather than generating an Excel formula that can disagree on text,
+    // coercion, or the precedence of a manual mark.
+    if rule.whole_row {
+        return XlsxRule::Bake;
+    }
     let numeric = rule.value.trim().parse::<f64>().ok();
     match rule.op {
         CondOp::Eq | CondOp::Ne if rule.case_sensitive => XlsxRule::Bake,
@@ -159,6 +239,19 @@ pub fn num_format_code(fmt: &NumberFormat, thousands: bool) -> String {
 /// and truncating by bytes would both undershoot the limit and risk splitting a
 /// character.
 pub fn sanitize_sheet_name(raw: &str, taken: &mut Vec<String>) -> String {
+    sanitize_sheet_name_with(raw, taken, |n| format!("_{n}"))
+}
+
+/// As [`sanitize_sheet_name`], numbering a repeat with `suffix(n)` (n from 2):
+/// the export workbook writes `Sales_2`, Split into sheets `Berlin (2)`.
+///
+/// Names are compared ignoring case, as Excel does: `Sales` and `SALES`
+/// cannot share a workbook.
+pub fn sanitize_sheet_name_with(
+    raw: &str,
+    taken: &mut Vec<String>,
+    suffix: impl Fn(usize) -> String,
+) -> String {
     const FORBIDDEN: [char; 7] = ['[', ']', ':', '*', '?', '/', '\\'];
     const LIMIT: usize = 31;
 
@@ -170,14 +263,24 @@ pub fn sanitize_sheet_name(raw: &str, taken: &mut Vec<String>) -> String {
     let base: String = if cleaned.trim().is_empty() {
         "Sheet".to_string()
     } else {
-        cleaned.chars().take(LIMIT).collect()
+        // Trimmed after the cut too: a cut at a space would leave one at the
+        // end, which the writer trims, renaming the sheet behind our back.
+        cleaned
+            .chars()
+            .take(LIMIT)
+            .collect::<String>()
+            .trim_end()
+            .to_string()
     };
-
+    let is_taken = |name: &str, taken: &[String]| {
+        let lower = name.to_lowercase();
+        taken.iter().any(|t| t.to_lowercase() == lower)
+    };
     let mut candidate = base.clone();
     let mut n = 1usize;
-    while taken.contains(&candidate) {
+    while is_taken(&candidate, taken) {
         n += 1;
-        let suffix = format!("_{n}");
+        let suffix = suffix(n);
         let room = LIMIT.saturating_sub(suffix.chars().count());
         let stem: String = base.chars().take(room).collect();
         candidate = format!("{stem}{suffix}");

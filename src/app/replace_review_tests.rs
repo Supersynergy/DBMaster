@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{ColumnInfo, DataTable};
+use dbmaster::data::{ColumnInfo, DataTable};
 
 fn s(value: &str) -> CellValue {
     CellValue::String(value.into())
@@ -8,8 +8,8 @@ fn s(value: &str) -> CellValue {
 fn grid() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let tab = &mut app.tabs[0];
     tab.table = DataTable {
@@ -133,7 +133,7 @@ fn review_refuses_new_hidden_columns_and_active_filters_without_partial_write() 
     assert!(app.tabs[0].table.edits.is_empty());
     app.tabs[0].hidden_columns.remove(&1);
     // Real filter path, not just a flag: restrict the visible rows to West.
-    app.search_result_mode = octa::data::SearchResultMode::Filter;
+    app.search_result_mode = dbmaster::data::SearchResultMode::Filter;
     app.tabs[0].search_text = "West".into();
     app.tabs[0].filter_dirty = true;
     assert!(!app.commit_replace_review(&mut plan));
@@ -186,7 +186,7 @@ fn frame(app: &mut OctaApp, ctx: &egui::Context, events: Vec<egui::Event>) -> eg
             ..Default::default()
         },
         |ui| {
-            octa::ui::shortcuts::begin_frame();
+            dbmaster::ui::shortcuts::begin_frame();
             app.handle_shortcuts(ui.ctx());
             app.render_central_panel(ui);
             app.render_replace_review(ui.ctx());

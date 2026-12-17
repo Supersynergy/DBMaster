@@ -1,4 +1,4 @@
-//! Desktop notification for a long task that finished while Octa was in the
+//! Desktop notification for a long task that finished while DBMaster was in the
 //! background. This module decides *whether* and sends; the app's per-frame
 //! watcher (`src/app/notify_watch.rs`) decides *when*.
 
@@ -10,7 +10,7 @@ use std::time::Duration;
 const WINDOWS_APP_ID: &str = "Octa.Octa";
 
 /// Notify only when switched on, the task ran at least `threshold_secs`, and
-/// Octa is not the window in front, unless `in_front_too` says that does not
+/// DBMaster is not the window in front, unless `in_front_too` says that does not
 /// matter. Unknown focus counts as in front: no pop-up rather than one over
 /// the window the user is looking at.
 pub fn should_notify(
@@ -58,11 +58,11 @@ fn show(title: &str, body: &str) -> anyhow::Result<()> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         // The desktop-entry hint is what KDE files a notification under:
-        // Octa's own page in System Settings > Notifications, its icon, and
+        // DBMaster's own page in System Settings > Notifications, its icon, and
         // its place in the history. It matches the installed octa.desktop.
-        n.appname("Octa")
-            .icon("octa")
-            .hint(notify_rust::Hint::DesktopEntry("octa".into()));
+        n.appname("DBMaster")
+            .icon("dbmaster")
+            .hint(notify_rust::Hint::DesktopEntry("dbmaster".into()));
     }
     #[cfg(target_os = "macos")]
     {
@@ -87,8 +87,7 @@ pub fn register_windows_identity(icon_svg: &str) {
         if crate::platform::package_app_id().is_some() {
             return;
         }
-        let icon =
-            crate::ui::settings::AppSettings::config_dir().map(|d| d.join("octa-notify.png"));
+        let icon = crate::config_paths::NOTIFY_ICON.path();
         let icon = icon.filter(|path| match write_icon_png(icon_svg, path) {
             Ok(()) => true,
             Err(e) => {
@@ -97,7 +96,7 @@ pub fn register_windows_identity(icon_svg: &str) {
             }
         });
         if let Err(e) =
-            crate::platform::register_app_user_model_id(WINDOWS_APP_ID, "Octa", icon.as_deref())
+            crate::platform::register_app_user_model_id(WINDOWS_APP_ID, "DBMaster", icon.as_deref())
         {
             tracing::warn!("notification identity not registered: {e:#}");
         }

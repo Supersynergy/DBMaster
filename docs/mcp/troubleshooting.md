@@ -10,7 +10,7 @@ The MCP client can't find the `octa` binary. Two fixes:
 
 - **Add Octa to PATH.** Move the binary to `~/.local/bin/` (Linux/macOS)
   or `C:\Program Files\Octa\` (Windows, and add to PATH), then
-  re-test with `octa --version` in a fresh terminal.
+  re-test with `dbmaster --version` in a fresh terminal.
 - **Use the full path in the MCP config**. In `claude_desktop_config.json`:
 
     ```json
@@ -26,11 +26,11 @@ The MCP client can't find the `octa` binary. Two fixes:
 
 ### Octa exits immediately
 
-Run `octa --mcp` in a terminal directly. You should see the startup
+Run `dbmaster --mcp` in a terminal directly. You should see the startup
 banner on stderr:
 
 ```
-octa --mcp ready (default row limit: 1000, cell cap: 65536 bytes; ...)
+dbmaster --mcp ready (default row limit: 1000, cell cap: 65536 bytes; ...)
 ```
 
 If you see an error instead (e.g. *"could not build tokio runtime"*
@@ -39,7 +39,7 @@ or a panic message), that's the real issue. Report it on the
 with the exact error.
 
 If you see **nothing**, the binary is broken or the terminal is
-swallowing output. Try `octa --version` to confirm the binary
+swallowing output. Try `dbmaster --version` to confirm the binary
 itself works.
 
 ## Claude Desktop doesn't list Octa's tools
@@ -144,7 +144,7 @@ JSON-RPC protocol. Octa is careful to keep its banner and logs on
 **stderr**, but:
 
 - Some shells (zsh on macOS) emit warnings on stdout when launched
-  in a subprocess. Test by running `octa --mcp` in a clean
+  in a subprocess. Test by running `dbmaster --mcp` in a clean
   `bash --noprofile --norc`.
 - A misconfigured Python or environment activation script
   prepended to your `command` could spit text. Verify your
@@ -172,14 +172,14 @@ still what it was?
 Verify by checking the new startup banner on stderr:
 
 ```
-octa --mcp ready (default row limit: 2500, cell cap: 65536 bytes; ...)
+dbmaster --mcp ready (default row limit: 2500, cell cap: 65536 bytes; ...)
 ```
 
 ## Performance issues
 
 ### Slow responses on tiny files
 
-The first call after `octa --mcp` starts has to:
+The first call after `dbmaster --mcp` starts has to:
 
 1. Open the file via `FormatRegistry`.
 2. Parse / decompress it.
@@ -206,14 +206,14 @@ please file an issue at
 [github.com/thorstenfoltz/octa/issues](https://github.com/thorstenfoltz/octa/issues).
 Useful info to include:
 
-- Octa version (`octa --version`).
+- Octa version (`dbmaster --version`).
 - Your OS and how you installed Octa (binary download, AUR, built
   from source).
 - The MCP client (Claude Desktop x.y.z, Claude Code, MCP
   Inspector, etc.).
 - Exact `claude_desktop_config.json` (or equivalent), with paths
   redacted if needed.
-- Stderr output of `octa --mcp` when reproducing.
+- Stderr output of `dbmaster --mcp` when reproducing.
 - The exact tool call that failed and the error response.
 
 ## See also

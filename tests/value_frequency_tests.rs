@@ -1,9 +1,9 @@
-//! Tests for `octa::data::value_frequency::compute_value_frequency`.
+//! Tests for `dbmaster::data::value_frequency::compute_value_frequency`.
 //! Pure function tests — no GUI. End-to-end dialog wiring is verified
 //! by manual smoke test.
 
-use octa::data::value_frequency::{BinningMode, compute_value_frequency};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::value_frequency::{BinningMode, compute_value_frequency};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 fn table_with_column(col_type: &str, cells: Vec<CellValue>) -> DataTable {
     DataTable {
@@ -267,13 +267,13 @@ fn a_time_column_bins_with_clock_labels() {
             ("[08:00:00, 10:00:00]".to_string(), 2),
         ]
     );
-    assert!(octa::data::value_frequency::can_bin("Duration(ns)"));
-    assert!(!octa::data::value_frequency::can_bin("Utf8"));
+    assert!(dbmaster::data::value_frequency::can_bin("Duration(ns)"));
+    assert!(!dbmaster::data::value_frequency::can_bin("Utf8"));
 }
 
 #[test]
 fn words_are_counted_once_per_cell_in_lower_case() {
-    use octa::data::value_frequency::{WordMode, compute_word_frequency, words};
+    use dbmaster::data::value_frequency::{WordMode, compute_word_frequency, words};
     assert_eq!(
         words("Don't  PANIC, it's e-mail #42!"),
         ["don't", "panic", "it's", "e", "mail", "42"]

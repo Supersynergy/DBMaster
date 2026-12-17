@@ -22,8 +22,8 @@ exist yet).
 
 The folder can hold:
 
-- `octa.log` -- the current (live) log.
-- `octa.log.1` -- the previous log, kept after a rotation (see below).
+- `dbmaster.log` -- the current (live) log.
+- `dbmaster.log.1` -- the previous log, kept after a rotation (see below).
 - `last_crash.txt` -- details of the most recent crash, if any.
 - `running.lock` -- a tiny marker used to detect hard crashes (see
   [After a crash](#after-a-crash)).
@@ -32,7 +32,7 @@ The folder can hold:
 ## What gets logged, and when
 
 Logging is **enabled by default** -- there is no switch to turn the log on.
-Every GUI session writes to `octa.log` from start-up onward. Two levels of
+Every GUI session writes to `dbmaster.log` from start-up onward. Two levels of
 detail are in play:
 
 - **Octa's own code** logs at `info` level by default: notable events such as
@@ -45,13 +45,13 @@ start-up if you need fine-grained control (standard `tracing` filter syntax).
 
 ## The size limit and rotation
 
-The log can never grow without bound. The live `octa.log` is capped at about
+The log can never grow without bound. The live `dbmaster.log` is capped at about
 **5 MB**. Here is exactly what happens when that cap is reached:
 
-1. A log write pushes `octa.log` to (or past) 5 MB.
-2. Octa flushes it and renames it to `octa.log.1`, **overwriting** any previous
-   `octa.log.1`.
-3. A fresh, empty `octa.log` is opened and logging continues there.
+1. A log write pushes `dbmaster.log` to (or past) 5 MB.
+2. Octa flushes it and renames it to `dbmaster.log.1`, **overwriting** any previous
+   `dbmaster.log.1`.
+3. A fresh, empty `dbmaster.log` is opened and logging continues there.
 
 So at most **two files** exist at once and the total on disk stays around
 **10 MB**. The trade-off is that the oldest entries are eventually discarded:
@@ -59,7 +59,7 @@ once a second rotation happens, the very first log is gone. This is deliberate
 -- recent history is what matters for diagnosing a problem, and the cap keeps
 the folder small.
 
-The same check runs at start-up: if `octa.log` is already at or over the cap
+The same check runs at start-up: if `dbmaster.log` is already at or over the cap
 when Octa launches (for example after an unclean shutdown), it is rotated
 immediately so a restart cannot keep appending past the bound.
 
@@ -112,14 +112,14 @@ no boxes. The input trace works in both. Neither aid is meant for daily use.
 Octa records failures two complementary ways, both in the `logs` folder:
 
 - A **panic handler** catches Rust panics, writes the time, location, message,
-  and a backtrace to `last_crash.txt`, and also logs the panic to `octa.log`.
+  and a backtrace to `last_crash.txt`, and also logs the panic to `dbmaster.log`.
 - A **run-lock sentinel** (`running.lock`) catches harder crashes the panic
   handler cannot, such as a native segfault or the process being killed. The
   marker is created at start-up and deleted on a clean exit. If it is still
   present at the next launch, the previous run ended uncleanly.
 
 In either case, the next launch offers to export a debug report. You can also
-read the raw details directly in `logs/last_crash.txt` and `logs/octa.log`.
+read the raw details directly in `logs/last_crash.txt` and `logs/dbmaster.log`.
 
 ## Exporting a report
 

@@ -16,7 +16,7 @@
 use eframe::egui;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -59,7 +59,7 @@ pub(crate) fn render_partial_save_dialog(app: &mut OctaApp, ctx: &egui::Context)
         if dialog_header(
             ui,
             "partial_save_header",
-            egui::RichText::new(octa::i18n::t("dialog.partial_save_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.partial_save_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -68,27 +68,27 @@ pub(crate) fn render_partial_save_dialog(app: &mut OctaApp, ctx: &egui::Context)
             return;
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t(if save_as {
+            ui.label(dbmaster::i18n::t(if save_as {
                 "dialog.partial_save_as_body"
             } else {
                 "dialog.partial_save_body"
             }));
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(octa::ui::message::partial_note_text(loaded, known_total))
-                    .color(octa::ui::message::PARTIAL_NOTE_COLOR),
+                egui::RichText::new(dbmaster::ui::message::partial_note_text(loaded, known_total))
+                    .color(dbmaster::ui::message::PARTIAL_NOTE_COLOR),
             );
             ui.add_space(4.0);
             let colour = ui.visuals().weak_text_color();
-            octa::ui::message::selectable_message(ui, colour, &path);
+            dbmaster::ui::message::selectable_message(ui, colour, &path);
             ui.add_space(12.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 // A large-file tab reloaded without the cap would only reach
                 // the large-file question again: its rows stay on disk.
                 if !large
                     && ui
-                        .button(octa::i18n::t("dialog.partial_save_load_all"))
-                        .on_hover_text(octa::i18n::t("dialog.partial_save_load_all_hint"))
+                        .button(dbmaster::i18n::t("dialog.partial_save_load_all"))
+                        .on_hover_text(dbmaster::i18n::t("dialog.partial_save_load_all_hint"))
                         .clicked()
                 {
                     app.pending_partial_save_confirm = None;
@@ -96,8 +96,8 @@ pub(crate) fn render_partial_save_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     app.reload_without_row_cap();
                 }
                 if ui
-                    .button(octa::i18n::t("dialog.partial_save_anyway"))
-                    .on_hover_text(octa::i18n::t(if save_as {
+                    .button(dbmaster::i18n::t("dialog.partial_save_anyway"))
+                    .on_hover_text(dbmaster::i18n::t(if save_as {
                         "dialog.partial_save_as_anyway_hint"
                     } else {
                         "dialog.partial_save_anyway_hint"
@@ -114,8 +114,8 @@ pub(crate) fn render_partial_save_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     }
                 }
                 if ui
-                    .button(octa::i18n::t("common.cancel"))
-                    .on_hover_text(octa::i18n::t("dialog.file_changed_cancel_hint"))
+                    .button(dbmaster::i18n::t("common.cancel"))
+                    .on_hover_text(dbmaster::i18n::t("dialog.file_changed_cancel_hint"))
                     .clicked()
                 {
                     app.pending_partial_save_confirm = None;
@@ -149,7 +149,7 @@ impl OctaApp {
             && tab.source_has_more()
         {
             tab.parse_error_banner =
-                Some(octa::i18n::t("dialog.swb_partial").replace("{n}", &rows.to_string()));
+                Some(dbmaster::i18n::t("dialog.swb_partial").replace("{n}", &rows.to_string()));
         }
     }
 }

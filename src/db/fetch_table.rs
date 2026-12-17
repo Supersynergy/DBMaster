@@ -2,7 +2,7 @@
 //! that diffs two files can diff a file against a live table.
 //!
 //! No new comparison logic lives here: this is only the adapter that turns a
-//! connection plus a table name into the shape `octa::data::compare` already
+//! connection plus a table name into the shape `dbmaster::data::compare` already
 //! takes. The read is capped by `initial_load_rows` like every other read, and
 //! the caller is expected to surface that cap.
 

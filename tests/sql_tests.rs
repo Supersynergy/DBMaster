@@ -1,5 +1,5 @@
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::sql::{QueryKind, run_query};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::sql::{QueryKind, run_query};
 
 fn sample_table() -> DataTable {
     DataTable {
@@ -321,4 +321,35 @@ fn test_summarize_returns_one_row_per_column() {
         .collect();
     names.sort();
     assert_eq!(names, vec!["id", "name", "score"]);
+}
+
+/// A column converted from zoned text names its zone. SQL sees the clock its
+/// cells show, as a timestamp, so date functions work; an UPDATE folded back
+/// keeps the zone.
+#[test]
+fn a_zoned_date_and_time_column_is_a_timestamp_in_sql() {
+    let table = DataTable {
+        columns: vec![ColumnInfo {
+            name: "t".into(),
+            data_type: r#"Timestamp(Microsecond, Some("+02:00"))"#.into(),
+        }],
+        rows: vec![vec![CellValue::DateTime("2020-07-01 09:35:48".into())]],
+        ..DataTable::empty()
+    };
+    let outcome = run_query(&table, "SELECT hour(t) AS h FROM data").unwrap();
+    assert_eq!(
+        outcome.table.get(0, 0).map(|c| c.to_string()),
+        Some("9".into())
+    );
+
+    let outcome = run_query(&table, "UPDATE data SET t = t + INTERVAL 1 HOUR").unwrap();
+    assert_eq!(outcome.kind, QueryKind::Mutation);
+    assert_eq!(
+        outcome.table.columns[0].data_type,
+        table.columns[0].data_type
+    );
+    assert_eq!(
+        outcome.table.get(0, 0).map(|c| c.to_string()),
+        Some("2020-07-01 10:35:48".into())
+    );
 }

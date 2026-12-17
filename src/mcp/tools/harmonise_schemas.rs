@@ -74,20 +74,20 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
 
     let recursive = p.recursive.unwrap_or(false);
     let ignore_case = p.ignore_case.unwrap_or(false);
-    let registry = octa::formats::FormatRegistry::new();
-    let (files, skipped) = octa::data::schema_drift::collect_schemas(&p.dir, recursive, &registry);
+    let registry = dbmaster::formats::FormatRegistry::new();
+    let (files, skipped) = dbmaster::data::schema_drift::collect_schemas(&p.dir, recursive, &registry);
     if files.is_empty() {
         anyhow::bail!("no readable files in {}", p.dir.display());
     }
 
     let target = match &p.target_file {
         Some(t) => {
-            octa::formats::read_table_auto(t, None, octa::formats::compression::max_decompressed())?
+            dbmaster::formats::read_table_auto(t, None, dbmaster::formats::compression::max_decompressed())?
                 .columns
         }
-        None => octa::data::schema_drift::analyse(
+        None => dbmaster::data::schema_drift::analyse(
             &files,
-            &octa::data::schema_drift::DriftOptions {
+            &dbmaster::data::schema_drift::DriftOptions {
                 ignore_case,
                 recursive,
             },
@@ -98,14 +98,14 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         .unwrap_or_default(),
     };
 
-    let opts = octa::data::harmonise::HarmoniseOptions {
+    let opts = dbmaster::data::harmonise::HarmoniseOptions {
         root: p.dir.clone(),
         out_dir,
         ignore_case,
         overwrite: p.overwrite.unwrap_or(false),
     };
-    let plan = octa::data::harmonise::plan_harmonise(&files, &target, &opts);
-    let report = octa::data::harmonise::run_harmonise(
+    let plan = dbmaster::data::harmonise::plan_harmonise(&files, &target, &opts);
+    let report = dbmaster::data::harmonise::run_harmonise(
         &plan,
         &opts,
         &|_, _| {},
@@ -118,9 +118,9 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         .iter()
         .map(|i| {
             let (status, reason) = match &i.status {
-                octa::data::harmonise::FileStatus::AlreadyMatches => ("already_matches", None),
-                octa::data::harmonise::FileStatus::Harmonise => ("harmonised", None),
-                octa::data::harmonise::FileStatus::Refused(w) => ("refused", Some(w.clone())),
+                dbmaster::data::harmonise::FileStatus::AlreadyMatches => ("already_matches", None),
+                dbmaster::data::harmonise::FileStatus::Harmonise => ("harmonised", None),
+                dbmaster::data::harmonise::FileStatus::Refused(w) => ("refused", Some(w.clone())),
             };
             json!({
                 "input": i.input.display().to_string(),
@@ -171,7 +171,7 @@ fn run_combine(
     recursive: bool,
     ignore_case: bool,
 ) -> anyhow::Result<Value> {
-    use octa::data::normalise_folder::{CombineOptions, DEFAULT_SOURCE_COLUMN, combine_folder};
+    use dbmaster::data::normalise_folder::{CombineOptions, DEFAULT_SOURCE_COLUMN, combine_folder};
 
     if out.is_dir() {
         anyhow::bail!(
@@ -190,14 +190,14 @@ fn run_combine(
         &|_, _| {},
         &std::sync::atomic::AtomicBool::new(false),
     )?;
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     let writer = registry
         .reader_for_path(out)
         .ok_or_else(|| anyhow::anyhow!("no writer for {}", out.display()))?;
     writer.write_file_with_options(
         out,
         &report.table,
-        &octa::formats::write_options::WriteOptions::default(),
+        &dbmaster::formats::write_options::WriteOptions::default(),
     )?;
     Ok(serde_json::json!({
         "combined": true,

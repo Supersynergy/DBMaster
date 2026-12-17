@@ -1,4 +1,4 @@
-//! `octa --validate-schema FILE --schema SCHEMA_FILE.json` - check a
+//! `dbmaster --validate-schema FILE --schema SCHEMA_FILE.json` - check a
 //! file's column schema against an expected JSON Schema. Exit code is
 //! 0 when the schemas match, 1 when they differ. CI-pipeable.
 //!
@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use octa::data::validate_schema::{ValidationReport, validate_against_json_schema};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::validate_schema::{ValidationReport, validate_against_json_schema};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -27,7 +27,7 @@ pub fn run(
     format: OutputFormat,
 ) -> anyhow::Result<ExitCode> {
     let dt = super::read_one(&path, table.as_deref())?;
-    let schema_text = std::fs::read_to_string(&schema_file)
+    let schema_text = dbmaster::data::encoding::read_to_string_detected(&schema_file)
         .map_err(|e| anyhow::anyhow!("read --schema {}: {e}", schema_file.display()))?;
     let report = validate_against_json_schema(&dt.columns, &schema_text)?;
 

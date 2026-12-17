@@ -2,7 +2,7 @@
 //! chosen imputation strategy.
 //!
 //! The source is resolved through the shared `ToolContext` (a file path or an
-//! open GUI tab). Imputation is handled by `octa::data::impute::impute_column`.
+//! open GUI tab). Imputation is handled by `dbmaster::data::impute::impute_column`.
 //! The result table is the source with the target column's cells replaced by
 //! the imputed values.
 
@@ -13,7 +13,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::data::impute::{ImputeStrategy, impute_column};
+use dbmaster::data::impute::{ImputeStrategy, impute_column};
 
 use crate::mcp::OctaMcpServer;
 
@@ -87,7 +87,7 @@ fn parse_strategy(strategy: &str, value: Option<&str>) -> anyhow::Result<ImputeS
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     let mut dt = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;
 

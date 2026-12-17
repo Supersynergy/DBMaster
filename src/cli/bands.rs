@@ -1,4 +1,4 @@
-//! `octa --bands FILE --bands-column COL [--bands-by width|count|edges]
+//! `dbmaster --bands FILE --bands-column COL [--bands-by width|count|edges]
 //! [--bands-count N] [--bands-edges LIST] [--bands-back middle|lower|upper]`:
 //! add a column of number bands, or of numbers read back from bands, and
 //! print the table. Never modifies FILE. Same engine as the GUI's Number
@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use octa::data::bands::{BandSpec, add_band_column};
+use dbmaster::data::bands::{BandSpec, add_band_column};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -22,7 +22,7 @@ pub fn run(args: Args, format: OutputFormat) -> anyhow::Result<()> {
     let mut table = super::read_table(&args.path)?;
     let col = table.column_index(&args.column)?;
     let (_, unread) = add_band_column(&mut table, col, &args.spec)
-        .map_err(|e| anyhow::anyhow!("--bands: {}", octa::i18n::t(e.key())))?;
+        .map_err(|e| anyhow::anyhow!("--bands: {}", dbmaster::i18n::t(e.key())))?;
     table.apply_edits();
     write_table(&table, format)?;
     if unread > 0 {

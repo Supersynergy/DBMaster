@@ -10,7 +10,7 @@ fn json_stored_as_log_reads_as_json_via_reader_by_name() {
     write!(f, r#"{{"a": 1, "b": "x"}}"#).unwrap();
     f.flush().unwrap();
 
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     let reader = registry
         .reader_by_name("JSON")
         .expect("JSON reader must exist by name");
@@ -31,7 +31,7 @@ fn jsonl_stored_as_log_reads_as_json_lines() {
     writeln!(f, r#"{{"level": "warn", "msg": "two"}}"#).unwrap();
     f.flush().unwrap();
 
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     let reader = registry
         .reader_by_name("JSON Lines")
         .expect("JSON Lines reader must exist by name");
@@ -46,7 +46,7 @@ fn every_open_as_reader_name_resolves() {
     // Pins the reader names the View -> Open as... menu passes to
     // `reopen_active_as`. A renamed reader breaks this test rather than
     // silently dead-ending a menu entry.
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     for name in [
         "JSON",
         "JSON Lines",
@@ -67,6 +67,6 @@ fn every_open_as_reader_name_resolves() {
 
 #[test]
 fn unknown_reader_name_is_none() {
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     assert!(registry.reader_by_name("Nonexistent Format").is_none());
 }

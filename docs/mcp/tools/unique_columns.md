@@ -4,7 +4,7 @@ Find columns (and optional small combinations) whose values are
 unique across a tabular file. Useful for primary-key reconnaissance
 on undocumented databases or freshly imported CSVs.
 
-CLI mirror: [`octa --unique-columns`](../../cli/unique-columns.md).
+CLI mirror: [`dbmaster --unique-columns`](../../cli/unique-columns.md).
 
 ## When to use
 
@@ -16,12 +16,15 @@ CLI mirror: [`octa --unique-columns`](../../cli/unique-columns.md).
 
 ## Input schema
 
-| Parameter        | Type    | Required? | Default      | Description                                               |
-|------------------|---------|-----------|--------------|-----------------------------------------------------------|
-| `path`           | string  | yes       | (no default) | Path to the file.                                         |
-| `table`          | string  | no        | (no default) | Specific table for multi-table sources.                   |
-| `max_combo_size` | integer | no        | `1`          | Max combo size (clamped to `[1, 3]`). `1` = singles only. |
-| `unlimited`      | boolean | no        | `false`      | Lift the 2,000,000-row file-loader cap.                   |
+| Parameter        | Type    | Required? | Default      | Description                                                                                                    |
+|------------------|---------|-----------|--------------|----------------------------------------------------------------------------------------------------------------|
+| `path`           | string  | no\*      | (no default) | Path to the file.                                                                                              |
+| `open_tab`       | string  | no        | (no default) | Use an open GUI tab instead (name, or `@active`). Only in the Assistant: under `--mcp` there are no open tabs. |
+| `table`          | string  | no        | (no default) | Specific table for multi-table sources.                                                                        |
+| `max_combo_size` | integer | no        | `1`          | Max combo size (clamped to `[1, 3]`). `1` = singles only.                                                      |
+| `unlimited`      | boolean | no        | `false`      | Lift the 2,000,000-row file-loader cap.                                                                        |
+
+\* `path` or `open_tab` is required.
 
 ## Uniqueness rule
 
@@ -117,7 +120,7 @@ For that reason, the maximum combination size is fixed at 3 (max_combo_size). La
 
 ## See also
 
-- [`octa --unique-columns`](../../cli/unique-columns.md), the CLI mirror.
+- [`dbmaster --unique-columns`](../../cli/unique-columns.md), the CLI mirror.
 - [`find_duplicates`](find_duplicates.md): the symmetric tool for
   spotting rows that *aren't* unique under a chosen key.
 - [`profile`](profile.md): broader per-column statistics.

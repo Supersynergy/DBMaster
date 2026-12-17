@@ -11,7 +11,7 @@
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
-use octa::ui::status_bar::format_number;
+use dbmaster::ui::status_bar::format_number;
 
 /// A live progress line. Construct one, call [`Progress::item`] (or
 /// [`Progress::rows`]) as work completes, and [`Progress::finish`] at the end.

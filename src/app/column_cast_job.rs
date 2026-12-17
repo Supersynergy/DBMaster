@@ -10,8 +10,8 @@
 //! it comes back by row number.
 
 use eframe::egui;
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::i18n::t;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::i18n::t;
 
 use crate::app::bg_rows::ChunkCast;
 use crate::app::pushdown::{ServerTask, spawn_local_task};
@@ -39,13 +39,13 @@ fn convert(
     table.rows = values.into_iter().map(|v| vec![v]).collect();
     match cast {
         ChunkCast::Date(crate::app::file_io::passes::Promotion::Date(l)) => {
-            octa::data::date_infer::apply_date(&mut table, 0, l)
+            dbmaster::data::date_infer::apply_date(&mut table, 0, l)
         }
-        ChunkCast::Date(crate::app::file_io::passes::Promotion::DateTime(l)) => {
-            octa::data::date_infer::apply_datetime(&mut table, 0, l)
+        ChunkCast::Date(crate::app::file_io::passes::Promotion::DateTime(l, zone)) => {
+            dbmaster::data::date_infer::apply_datetime(&mut table, 0, l, zone)
         }
-        ChunkCast::Number(style) => octa::data::num_parse::apply_style(&mut table, 0, style),
-        ChunkCast::Times(kind) => octa::data::times::apply_kind(&mut table, 0, kind),
+        ChunkCast::Number(style) => dbmaster::data::num_parse::apply_style(&mut table, 0, style),
+        ChunkCast::Times(kind) => dbmaster::data::times::apply_kind(&mut table, 0, kind),
     }
     let data_type = std::mem::take(&mut table.columns[0].data_type);
     let values = table
@@ -134,6 +134,8 @@ impl OctaApp {
             ));
             return;
         }
+        // The worker can replace values without a grid undo entry.
+        tab.fence_related_history(None);
         for (row, value) in tab.table.rows.iter_mut().zip(values) {
             if let Some(slot) = row.get_mut(job.col_idx) {
                 *slot = value;
@@ -144,7 +146,7 @@ impl OctaApp {
         // Answered European: saves write the decimal comma back.
         if matches!(
             job.cast,
-            ChunkCast::Number(octa::data::num_parse::NumberStyle::European)
+            ChunkCast::Number(dbmaster::data::num_parse::NumberStyle::European)
         ) {
             tab.csv_decimal_comma = true;
         }

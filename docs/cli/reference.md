@@ -18,12 +18,12 @@ The ids are `exchange_rates`, `inflation`, `postcodes`, `eu_regions` and
 `de_postcode_municipality`.
 
 ```sh
-octa --reference invoices.csv --ref-mode currency --ref-amount amount --ref-from currency --ref-to USD --ref-date invoice_date
-octa --reference invoices.csv --ref-mode currency --ref-amount amount --ref-from EUR --ref-to JPY --ref-date latest
-octa --reference rents.csv --ref-mode inflation --ref-amount rent --ref-date month --ref-country DE
-octa --reference prices.csv --ref-mode inflation --ref-amount price --ref-date 2015-01 --ref-country Germany
-octa --reference customers.csv --ref-mode places --ref-key plz --ref-country DE --ref-outputs place,kreis,nuts3
-octa --reference regions.csv --ref-mode places --ref-key code --ref-key-kind nuts
+dbmaster --reference invoices.csv --ref-mode currency --ref-amount amount --ref-from currency --ref-to USD --ref-date invoice_date
+dbmaster --reference invoices.csv --ref-mode currency --ref-amount amount --ref-from EUR --ref-to JPY --ref-date latest
+dbmaster --reference rents.csv --ref-mode inflation --ref-amount rent --ref-date month --ref-country DE
+dbmaster --reference prices.csv --ref-mode inflation --ref-amount price --ref-date 2015-01 --ref-country Germany
+dbmaster --reference customers.csv --ref-mode places --ref-key plz --ref-country DE --ref-outputs place,kreis,nuts3
+dbmaster --reference regions.csv --ref-mode places --ref-key code --ref-key-kind nuts
 ```
 
 ## Flags

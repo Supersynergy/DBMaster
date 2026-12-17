@@ -1,7 +1,7 @@
 //! Hand files to the Octa that is already running.
 //!
 //! The first GUI instance listens on a loopback port and writes the port and a
-//! random token into `<config dir>/instance`, readable only by the user. A
+//! random token into `<config dir>/state/instance`, readable only by the user. A
 //! later start that has files connects, proves it can read that file by
 //! sending the token, sends the files' absolute paths and exits. Any failure
 //! (no file, stale port, wrong token, timeout) makes [`try_hand_over`] return
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-const FILE_NAME: &str = "instance";
+const FILE: crate::config_paths::Item = crate::config_paths::INSTANCE;
 const MAGIC: &str = "OCTA1";
 /// A shell glob over a big folder is the realistic worst case.
 const MAX_PATHS: usize = 1_000;
@@ -68,8 +68,8 @@ pub fn try_hand_over(config_dir: &Path, paths: &[PathBuf]) -> bool {
 /// one JSON line back (`{"ok":...}`/`{"ok":false,"error":...}`). Same
 /// channel as the file hand-over, so the same token guards it.
 pub fn rpc(config_dir: &Path, line: &str) -> std::io::Result<String> {
-    let (port, token) = read_file(&config_dir.join(FILE_NAME))
-        .ok_or_else(|| std::io::Error::other("no running Octa recorded - is it open?"))?;
+    let (port, token) = read_file(&FILE.path_in(config_dir))
+        .ok_or_else(|| std::io::Error::other("no running DBMaster recorded - is it open?"))?;
     if line.contains('\n') {
         return Err(std::io::Error::other(
             "an RPC line cannot hold a line break",
@@ -89,13 +89,13 @@ pub fn rpc(config_dir: &Path, line: &str) -> std::io::Result<String> {
             reply
                 .trim()
                 .strip_prefix("err ")
-                .unwrap_or("the running Octa refused the RPC"),
+                .unwrap_or("the running DBMaster refused the RPC"),
         )),
     }
 }
 
 fn hand_over(config_dir: &Path, paths: &[PathBuf]) -> std::io::Result<()> {
-    let (port, token) = read_file(&config_dir.join(FILE_NAME))
+    let (port, token) = read_file(&FILE.path_in(config_dir))
         .ok_or_else(|| std::io::Error::other("no running instance recorded"))?;
     let mut msg = format!("{MAGIC} {token}\n");
     for p in paths {
@@ -121,7 +121,7 @@ fn hand_over(config_dir: &Path, paths: &[PathBuf]) -> std::io::Result<()> {
         Ok(())
     } else {
         Err(std::io::Error::other(
-            "the running Octa refused the hand-over",
+            "the running DBMaster refused the hand-over",
         ))
     }
 }
@@ -139,7 +139,7 @@ pub fn listen(config_dir: &Path, wake: impl Fn() + Send + 'static) -> Option<Lis
         use rand::RngExt;
         format!("{:032x}", rand::rng().random::<u128>())
     };
-    let file = config_dir.join(FILE_NAME);
+    let file = FILE.path_in(config_dir);
     write_private(&file, &format!("{port} {token}\n")).ok()?;
     let (tx, rx) = channel();
     let expected = token.clone();

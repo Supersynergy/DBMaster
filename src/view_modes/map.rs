@@ -30,10 +30,10 @@ use walkers::{HttpTiles, Map, MapMemory, Plugin, Position, Projector, TileId, lo
 
 use crate::app::state::{CountryPick, MapSource, TabState};
 use crate::ui::settings::AppSettings;
-use octa::data::MapMode;
-use octa::data::chart::{Aggregation, heat_rgb};
-use octa::data::country_match::{self, CountryValues};
-use octa::formats::geojson_reader::MapFeature;
+use dbmaster::data::MapMode;
+use dbmaster::data::chart::{Aggregation, heat_rgb};
+use dbmaster::data::country_match::{self, CountryValues};
+use dbmaster::formats::geojson_reader::MapFeature;
 
 /// Public entry point. Driven by `central_panel::render_central_panel`
 /// when the active tab's `view_mode == ViewMode::Map`. Returns a note for the
@@ -64,7 +64,7 @@ pub fn render_map_view(
 
     if !countries_mode && tab.geojson_features.is_empty() {
         ui.centered_and_justified(|ui| {
-            ui.label(egui::RichText::new(octa::i18n::t("view.map_no_features")).weak());
+            ui.label(egui::RichText::new(dbmaster::i18n::t("view.map_no_features")).weak());
         });
         return None;
     }
@@ -77,7 +77,7 @@ pub fn render_map_view(
     ensure_map_state(ctx, tab, settings, countries_mode);
     let note = take_probe_failure(&mut tab.map_tile_probe).map(|reason| {
         tab.map_mode = MapMode::GeometryOnly;
-        octa::i18n::t("view.map_tiles_failed").replace("{reason}", &reason)
+        dbmaster::i18n::t("view.map_tiles_failed").replace("{reason}", &reason)
     });
 
     // Centre on the bounding box of all features the first time the
@@ -143,22 +143,22 @@ pub fn render_map_view(
 /// via the toolbar dropdown (which rebuilds directly).
 fn seed_point_features(tab: &mut TabState) {
     if tab.map_coord_cols.is_none()
-        && let Some((lat, lon)) = octa::data::geo_detect::detect_lat_lon(&tab.table)
+        && let Some((lat, lon)) = dbmaster::data::geo_detect::detect_lat_lon(&tab.table)
     {
         tab.map_coord_cols = Some((lat, lon));
         tab.geojson_features =
-            octa::formats::geojson_reader::points_to_features(&tab.table, lat, lon);
+            dbmaster::formats::geojson_reader::points_to_features(&tab.table, lat, lon);
     }
 }
 
 fn draw_toolbar(ui: &mut egui::Ui, tab: &mut TabState, geometry_from_file: bool) {
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         let shown = match (&tab.country_cache, tab.map_source, geometry_from_file) {
             (Some((_, v)), MapSource::Countries, false) => v.by_country.iter().flatten().count(),
             _ => tab.geojson_features.len(),
         };
         ui.label(
-            egui::RichText::new(format!("{} {}", shown, octa::i18n::t("view.map_features")))
+            egui::RichText::new(format!("{} {}", shown, dbmaster::i18n::t("view.map_features")))
                 .strong(),
         );
         ui.separator();
@@ -176,7 +176,7 @@ fn draw_toolbar(ui: &mut egui::Ui, tab: &mut TabState, geometry_from_file: bool)
             // frame via `ensure_map_state`.
         }
         ui.separator();
-        if ui.button(octa::i18n::t("view.map_reset")).clicked() {
+        if ui.button(dbmaster::i18n::t("view.map_reset")).clicked() {
             // Drop the map memory so the next frame re-creates it with
             // the default zoom, then re-centres on the feature centroid.
             tab.map_memory = None;
@@ -217,7 +217,7 @@ fn seed_country_mode(tab: &mut TabState) {
     if tab.map_source == MapSource::Countries && tab.map_country.is_none() && n > 0 {
         let col = detected.unwrap_or(0);
         let value = (0..n).find(|&c| {
-            c != col && octa::data::is_numeric_data_type(&tab.table.columns[c].data_type)
+            c != col && dbmaster::data::is_numeric_data_type(&tab.table.columns[c].data_type)
         });
         tab.map_country = Some(CountryPick {
             col,
@@ -264,26 +264,26 @@ fn refresh_country_cache(tab: &mut TabState) {
 fn draw_source_picker(ui: &mut egui::Ui, tab: &mut TabState) {
     ui.separator();
     let has_points = tab.map_coord_cols.is_some();
-    let hint = octa::i18n::t("mapcoord.mode_points_hint");
+    let hint = dbmaster::i18n::t("mapcoord.mode_points_hint");
     let points = ui
         .add_enabled(
             has_points,
             egui::RadioButton::new(
                 tab.map_source == MapSource::Points,
-                octa::i18n::t("mapcoord.mode_points"),
+                dbmaster::i18n::t("mapcoord.mode_points"),
             ),
         )
         .on_hover_text(&hint)
-        .on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(
+        .on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(
             &hint,
-            &octa::i18n::t("greyed.view_map"),
+            &dbmaster::i18n::t("greyed.view_map"),
         ));
     let countries = ui
         .radio(
             tab.map_source == MapSource::Countries,
-            octa::i18n::t("mapcoord.mode_countries"),
+            dbmaster::i18n::t("mapcoord.mode_countries"),
         )
-        .on_hover_text(octa::i18n::t("mapcoord.mode_countries_hint"));
+        .on_hover_text(dbmaster::i18n::t("mapcoord.mode_countries_hint"));
     let next = if points.clicked() {
         MapSource::Points
     } else if countries.clicked() {
@@ -303,7 +303,7 @@ fn draw_country_picker(ui: &mut egui::Ui, tab: &mut TabState) {
     let Some(mut pick) = tab.map_country else {
         return;
     };
-    let t = octa::i18n::t;
+    let t = dbmaster::i18n::t;
     let cols: Vec<(String, bool)> = tab
         .table
         .columns
@@ -311,7 +311,7 @@ fn draw_country_picker(ui: &mut egui::Ui, tab: &mut TabState) {
         .map(|c| {
             (
                 c.name.clone(),
-                octa::data::is_numeric_data_type(&c.data_type),
+                dbmaster::data::is_numeric_data_type(&c.data_type),
             )
         })
         .collect();
@@ -352,7 +352,7 @@ fn draw_country_picker(ui: &mut egui::Ui, tab: &mut TabState) {
             })
             .response
             .on_hover_text(&combine_hint)
-            .on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(
+            .on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(
                 &combine_hint,
                 &t("mapcoord.combine_off"),
             ));
@@ -369,7 +369,7 @@ fn draw_coord_picker(ui: &mut egui::Ui, tab: &mut TabState) {
     let col_names: Vec<String> = tab.table.columns.iter().map(|c| c.name.clone()).collect();
     let mut changed = false;
     ui.separator();
-    ui.label(octa::i18n::t("mapcoord.lat"));
+    ui.label(dbmaster::i18n::t("mapcoord.lat"));
     egui::ComboBox::from_id_salt("map_lat_col")
         .selected_text(col_names.get(lat).cloned().unwrap_or_default())
         .show_ui(ui, |ui| {
@@ -380,7 +380,7 @@ fn draw_coord_picker(ui: &mut egui::Ui, tab: &mut TabState) {
                 }
             }
         });
-    ui.label(octa::i18n::t("mapcoord.lon"));
+    ui.label(dbmaster::i18n::t("mapcoord.lon"));
     egui::ComboBox::from_id_salt("map_lon_col")
         .selected_text(col_names.get(lon).cloned().unwrap_or_default())
         .show_ui(ui, |ui| {
@@ -394,7 +394,7 @@ fn draw_coord_picker(ui: &mut egui::Ui, tab: &mut TabState) {
     if changed {
         tab.map_coord_cols = Some((lat, lon));
         tab.geojson_features =
-            octa::formats::geojson_reader::points_to_features(&tab.table, lat, lon);
+            dbmaster::formats::geojson_reader::points_to_features(&tab.table, lat, lon);
         // Recentre on the new points.
         tab.map_memory = None;
     }
@@ -635,7 +635,7 @@ fn country_plugin(tab: &TabState, tiles: bool) -> CountryPlugin {
         && let Some((lo, hi)) = value_range(values)
     {
         let alpha = if tiles { 200 } else { 255 };
-        let template = octa::i18n::t("mapcoord.hover");
+        let template = dbmaster::i18n::t("mapcoord.hover");
         for (i, v) in values.by_country.iter().enumerate().take(fills.len()) {
             if let Some((x, n)) = v {
                 let [r, g, b] = heat_rgb(*x, lo, hi);
@@ -669,7 +669,7 @@ fn draw_country_legend(ui: &mut egui::Ui, tab: &TabState) {
     egui::Panel::bottom("map_country_legend")
         .resizable(false)
         .show(ui, |ui| {
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 let Some((lo, hi)) = range else {
                     return;
                 };
@@ -695,16 +695,16 @@ fn draw_country_legend(ui: &mut egui::Ui, tab: &TabState) {
                 return;
             }
             let shown = 20;
-            octa::ui::control_row::control_row(ui, |ui| {
-                ui.label(octa::i18n::t("mapcoord.unmatched"))
-                    .on_hover_text(octa::i18n::t("mapcoord.unmatched_hint"));
-                let row = octa::i18n::t("mapcoord.unmatched_row");
+            dbmaster::ui::control_row::control_row(ui, |ui| {
+                ui.label(dbmaster::i18n::t("mapcoord.unmatched"))
+                    .on_hover_text(dbmaster::i18n::t("mapcoord.unmatched_hint"));
+                let row = dbmaster::i18n::t("mapcoord.unmatched_row");
                 for (value, n) in values.unmatched.iter().take(shown) {
                     ui.label(row.replace("{value}", value).replace("{n}", &n.to_string()));
                 }
                 if values.unmatched.len() > shown {
                     ui.label(
-                        octa::i18n::t("banner.and_more")
+                        dbmaster::i18n::t("banner.and_more")
                             .replace("{n}", &(values.unmatched.len() - shown).to_string()),
                     );
                 }
@@ -715,10 +715,10 @@ fn draw_country_legend(ui: &mut egui::Ui, tab: &TabState) {
 /// Is the point (lon, lat) inside the geometry? Polygons only.
 fn geometry_contains(g: &GeoGeometry<f64>, x: f64, y: f64) -> bool {
     match g {
-        GeoGeometry::Polygon(p) => octa::data::spatial_join::contains(p, x, y),
+        GeoGeometry::Polygon(p) => dbmaster::data::spatial_join::contains(p, x, y),
         GeoGeometry::MultiPolygon(mp) => {
             mp.0.iter()
-                .any(|p| octa::data::spatial_join::contains(p, x, y))
+                .any(|p| dbmaster::data::spatial_join::contains(p, x, y))
         }
         GeoGeometry::GeometryCollection(gc) => gc.0.iter().any(|g| geometry_contains(g, x, y)),
         _ => false,

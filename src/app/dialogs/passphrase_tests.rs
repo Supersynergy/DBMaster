@@ -19,8 +19,8 @@ fn a_plain_outlook_item_is_not_stopped_as_protected() {
 
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     // A machine with no file dialog (CI) starts with a warning about that.
     app.status_message = None;
@@ -29,7 +29,7 @@ fn a_plain_outlook_item_is_not_stopped_as_protected() {
 }
 
 fn origin(name: &str) -> ProtectedOrigin {
-    let temp = Arc::new(octa::formats::encrypt::ProtectedTempDir::new().unwrap());
+    let temp = Arc::new(dbmaster::formats::encrypt::ProtectedTempDir::new().unwrap());
     ProtectedOrigin {
         zip: PathBuf::from(format!("/data/{name}.zip")),
         entry: name.into(),
@@ -124,7 +124,7 @@ fn a_compressed_entry_inside_an_encrypted_zip_is_never_opened() {
     let csv = dir.path().join("notes.csv");
     std::fs::write(&blob, b"x").unwrap();
     std::fs::write(&csv, b"a,b\n1,2\n").unwrap();
-    let secret = octa::formats::decrypt::OpenSecret::Passphrase("pw".into());
+    let secret = dbmaster::formats::decrypt::OpenSecret::Passphrase("pw".into());
     let unopenable = [
         "data.csv.gz",
         "data.jsonl.zst",
@@ -136,14 +136,14 @@ fn a_compressed_entry_inside_an_encrypted_zip_is_never_opened() {
 
     let only_unopenable = dir.path().join("unopenable.zip");
     let entries: Vec<(&str, &Path)> = unopenable.iter().map(|n| (*n, blob.as_path())).collect();
-    octa::formats::encrypt::write_encrypted_zip(&only_unopenable, &entries, "pw").unwrap();
+    dbmaster::formats::encrypt::write_encrypted_zip(&only_unopenable, &entries, "pw").unwrap();
     assert_eq!(
         decrypt_first_zip_entry(&only_unopenable, &secret).unwrap_err(),
         t("passphrase.no_readable_entry")
     );
 
     let mixed = dir.path().join("mixed.zip");
-    octa::formats::encrypt::write_encrypted_zip(
+    dbmaster::formats::encrypt::write_encrypted_zip(
         &mixed,
         &[
             ("inner.zip", &blob),

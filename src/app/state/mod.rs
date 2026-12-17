@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
-use octa::data::{self, DataTable, ViewMode};
-use octa::formats::FormatRegistry;
-use octa::ui;
+use dbmaster::data::{self, DataTable, ViewMode};
+use dbmaster::formats::FormatRegistry;
+use dbmaster::ui;
 use ui::settings::{AppSettings, DialogSize, IconVariant, SettingsDialog};
 use ui::table_view::TableViewState;
 use ui::theme::ThemeMode;
@@ -20,12 +20,20 @@ pub(crate) use sql_pane::{
     PlanView, SqlFile, SqlFind, SqlPane, file_display_name, read_sql_file, write_sql_file,
 };
 
+/// The chosen path and the canonical target observed before reading its rows.
+/// Opened spelling, physical target and (for contact actions) the pre-read file version.
+pub(crate) type LeadFileBinding = (
+    std::path::PathBuf,
+    std::path::PathBuf,
+    Option<crate::app::native_source::SourceVersion>,
+);
+
 /// Maximum number of recently-closed tabs Octa remembers for the
 /// `ReopenLastClosedTab` shortcut. Matches the convention browsers use.
 pub(crate) const MAX_CLOSED_TAB_HISTORY: usize = 10;
 
 /// Where a tab was opened from in the cloud. Set when a file is downloaded
-/// from a [`octa::cloud::CloudConnection`]; the tab's `source_path` points at
+/// from a [`dbmaster::cloud::CloudConnection`]; the tab's `source_path` points at
 /// the downloaded temp copy. Save-back (gated by the connection's own
 /// uploads to `key` on the connection identified by `conn_id`.
 #[derive(Debug, Clone)]
@@ -51,7 +59,7 @@ pub(crate) struct DbOrigin {
     /// there is no way to address one, so the tab stays read-only: either the
     /// engine exposes no key and does not take a plain UPDATE (ClickHouse and
     /// the three catalog engines), or the baseline has no columns.
-    pub(crate) identity: Option<octa::db::write_back::RowIdentity>,
+    pub(crate) identity: Option<dbmaster::db::write_back::RowIdentity>,
 }
 
 /// `(source path asked about, repository root + relative path, or why not)`,
@@ -71,7 +79,7 @@ pub(crate) enum MapSource {
 pub(crate) struct CountryPick {
     pub col: usize,
     pub value: Option<usize>,
-    pub agg: octa::data::chart::Aggregation,
+    pub agg: dbmaster::data::chart::Aggregation,
 }
 
 /// Inputs of a cached country aggregate: the pick, a hash of the filtered rows,
@@ -87,7 +95,7 @@ pub(crate) struct TabState {
     pub(crate) group: Option<super::tabs::groups::GroupId>,
     /// The tab's own colour (right-click **Colour**), grouped or not. A group
     /// member shows both: this as its fill, the group's as its underline.
-    pub(crate) colour: Option<octa::data::MarkColor>,
+    pub(crate) colour: Option<dbmaster::data::MarkColor>,
     /// The tile set this tab is drawn in, if any (see `tabs::tiling`).
     pub(crate) tile: Option<super::tabs::tiling::TileSetId>,
     pub(crate) table: DataTable,
@@ -113,6 +121,9 @@ pub(crate) struct TabState {
     /// text, apart from `search_text`: the toolbar search only searches.
     pub(crate) find_box: Option<crate::view_modes::find_box::FindInput>,
     pub(crate) filtered_rows: Vec<usize>,
+    /// Changes when the row filter is rebuilt, so confirmed scopes can
+    /// invalidate even when the new result has the same number of rows.
+    pub(crate) filter_generation: u64,
     pub(crate) filter_dirty: bool,
     /// Highlight-search navigation state (count, current index, pending jump).
     pub(crate) search_nav: SearchNavState,
@@ -164,14 +175,27 @@ pub(crate) struct TabState {
     pub(crate) csv_decimal_comma: bool,
     /// The CSV started with a UTF-8 byte order mark; in-place saves keep it.
     pub(crate) csv_bom: bool,
+    /// Set on a pivot result computed locally: what it was computed from, for
+    /// **Show source rows**.
+    pub(crate) pivot_drill: Option<std::sync::Arc<dbmaster::sql::pivot_drill::PivotDrill>>,
     /// The choices made in the "Save as CSV" dialog, for the one save they
     /// were made for. Taken by the write, so they never leak into a later one.
     pub(crate) csv_save_choice: Option<CsvChoice>,
+    /// What becomes of time zones a save to one file cannot hold, as the user
+    /// said. Kept, so the next Save of it does not ask again; a Save As does.
+    pub(crate) zone_answer: Option<ZoneAnswer>,
+    /// What a retried save switches on after a refusal (closest plain
+    /// letter, cut to fit). Taken by the write like `csv_save_choice`.
+    pub(crate) save_fix: SaveFix,
+    /// The fixed-width layout picked in Save As, for the one save it was
+    /// picked for. Taken by the write like `csv_save_choice`.
+    pub(crate) fwf_save_choice: Option<dbmaster::formats::fwf_writer::FwfOptions>,
     /// Quote convention used by the raw CSV/TSV column-alignment view.
     pub(crate) raw_csv_quote: RawCsvQuote,
     /// Escape convention for quoted fields in the raw CSV/TSV view.
     pub(crate) raw_csv_escape: RawCsvEscape,
     pub(crate) bg_row_buffer: Option<Arc<Mutex<Vec<Vec<data::CellValue>>>>>,
+    pub(crate) bg_csv_error: Option<Arc<Mutex<Option<String>>>>,
     pub(crate) bg_loading_done: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) bg_can_load_more: bool,
     pub(crate) bg_file_exhausted: Arc<std::sync::atomic::AtomicBool>,
@@ -190,6 +214,9 @@ pub(crate) struct TabState {
     /// markdown in the split view.
     pub(crate) markdown_render_cache: Option<(u64, String)>,
     pub(crate) json_tree_expanded: std::collections::HashSet<String>,
+    /// The JSON / YAML tree's rows as last drawn; `None` whenever the tree's
+    /// value, open nodes or unfolded strings change (see `TreeRows`).
+    pub(crate) json_tree_rows: Option<crate::view_modes::json_tree::TreeRows>,
     /// Leaf paths whose *string* value is itself a JSON document and has
     /// been unfolded, mapped to that parsed document. Present means
     /// unfolded; the tree renders it as real rows, keys and all, under
@@ -231,6 +258,10 @@ pub(crate) struct TabState {
     pub(crate) new_col_formula: String,
     pub(crate) new_col_preview: Option<crate::app::dialogs::add_column::FormulaPreview>,
     pub(crate) new_col_examples: Option<crate::app::dialogs::add_column::FormulaExamples>,
+    pub(crate) related_recipes: Vec<crate::app::dialogs::add_column::RelatedRecipe>,
+    /// Live input/output proof anchors; weak entries do not keep recipes alive.
+    pub(crate) related_history_pins:
+        std::sync::Mutex<Vec<crate::app::dialogs::add_column::HistoryPin>>,
     pub(crate) insert_col_at: Option<usize>,
     /// Live buffer for the "Insert at position" TextEdit in the Insert
     /// Column dialog. Reset to empty on dialog close so the next open
@@ -249,8 +280,12 @@ pub(crate) struct TabState {
     pub(crate) sql_active_pane: usize,
     /// The SQL panel fills the window instead of docking beside the table.
     pub(crate) sql_maximised: bool,
-    /// Text in the SQL panel's plain-language Ask box (session only).
+    /// Text in the SQL panel's plain-language Ask box (session only). It stays
+    /// after an answer, so the question can be changed and asked again.
     pub(crate) sql_ask_input: String,
+    /// What the Ask box says about its last question.
+    pub(crate) sql_ask_note: Option<AskNote>,
+    pub(crate) sql_ask_last: Option<LastSqlAsk>,
     /// Whether the SQL panel is currently visible alongside the table view.
     pub(crate) sql_panel_open: bool,
     /// `take_reload_slot` emptied this tab for the read of a refresh, which
@@ -262,12 +297,17 @@ pub(crate) struct TabState {
     /// local DuckDB workspace. A tab opened from a database starts on its own
     /// connection; any tab can pick any connection.
     pub(crate) sql_target: Option<String>,
+    /// The SQL panel's **Libraries** button: library names work in this
+    /// tab's queries only while it is on, and only on Local DuckDB, so
+    /// switching it on moves Run on there and picking a server switches it
+    /// off. Off for every new tab and never saved (user, 2026-11-27).
+    pub(crate) sql_libraries: bool,
     /// Per-tab multi-table SQL workspace. Lazily constructed on the first
     /// SQL action (panel open or query run). Carries the tab's `data`
     /// table plus any extras the user has added and any ATTACH-ed DBs.
     /// `None` until then so opening a tab doesn't pay the DuckDB
     /// connection cost up front.
-    pub(crate) sql_workspace: Option<octa::sql::SqlWorkspace>,
+    pub(crate) sql_workspace: Option<dbmaster::sql::SqlWorkspace>,
     /// What `data` in `sql_workspace` was copied from; `None` = copy again.
     pub(crate) sql_data_stamp: Option<crate::app::sql_panel::DataStamp>,
     /// A copy of `data` or a local query running on a worker.
@@ -277,6 +317,17 @@ pub(crate) struct TabState {
     /// changes are not silently overwritten. `None` for a tab with no file
     /// (a query result, an unsaved new table) and for a file that vanished.
     pub(crate) file_stamp: Option<(std::time::SystemTime, u64)>,
+    /// Original path and its canonical target when the loaded data was read.
+    /// Saved lead searches must not resolve an old loaded tab against a new
+    /// target if a path alias changes while the tab is open.
+    pub(crate) lead_file_binding: Option<LeadFileBinding>,
+
+    /// The user answered "Replace the whole workbook with this table": this
+    /// save goes to the whole-file writer. A flag, not a one-shot, because the
+    /// rounding and formatting questions re-enter the save before anything is
+    /// written. Cleared when the save lands (`finish_table_save`) and by the
+    /// next `save_tab`, so a cancelled one is asked about again.
+    pub(crate) replace_whole_file: bool,
     /// Cells/rows temporarily marked to show what the last SQL mutation
     /// changed; cleared once `sql_diff_highlight_until` passes.
     pub(crate) sql_diff_marks: Vec<data::MarkKey>,
@@ -315,20 +366,17 @@ pub(crate) struct TabState {
     pub(crate) sql_write_back: Option<super::dialogs::sql_write_back::SqlWriteBackState>,
     /// The rows the load banner offers as the header (a title block was
     /// found above it). Set once per load, cleared by any header action.
-    pub(crate) header_suggestion: Option<octa::data::header_rows::HeaderSuggestion>,
+    pub(crate) header_suggestion: Option<dbmaster::data::header_rows::HeaderSuggestion>,
     /// Records read from the source file so far: where the next background
     /// chunk starts. Not `row_count()`, which removing rows changes.
     pub(crate) file_rows_read: usize,
     /// Where the CSV chunk loader stopped, so the next chunk seeks there.
-    pub(crate) csv_resume: octa::formats::csv_reader::ChunkResume,
+    pub(crate) csv_resume: dbmaster::formats::csv_reader::ChunkResume,
     /// The load's date and number conversions, repeated on streamed chunks
     /// (see `bg_rows::cast_chunk`).
     pub(crate) chunk_casts: Vec<(usize, crate::app::bg_rows::ChunkCast)>,
     /// Picker answers being converted on workers; see `column_cast_job`.
     pub(crate) column_casts: Vec<crate::app::column_cast_job::ColumnCastJob>,
-    /// A live-database import into this tab's SQL workspace, running on a
-    /// worker; see `sql_panel::workspace`.
-    pub(crate) sql_import: Option<crate::app::sql_panel::workspace::SqlImport>,
     /// The other open tabs being copied into this tab's SQL workspace on a
     /// worker; see `sync_open_tabs_into_workspace`.
     pub(crate) sql_other_tabs: Option<crate::app::sql_panel::workspace::OtherTabsCopy>,
@@ -354,7 +402,7 @@ pub(crate) struct TabState {
     /// Text buffer backing the "Bins:" input in the value-frequency dialog.
     pub(crate) value_frequency_bins_buf: String,
     /// Count whole cells, words or word pairs (text columns only).
-    pub(crate) value_frequency_words: octa::data::value_frequency::WordMode,
+    pub(crate) value_frequency_words: dbmaster::data::value_frequency::WordMode,
     /// Window-size mode for the Value Frequency dialog.
     pub(crate) value_frequency_size: ui::settings::DialogSize,
     /// When `true`, the value-frequency *column picker* is open - used when
@@ -367,28 +415,31 @@ pub(crate) struct TabState {
     /// `column_filters` / `hidden_columns`. Display-only: Save asks the user
     /// before applying rounding to the written values.
     pub(crate) column_number_formats:
-        std::collections::HashMap<usize, octa::data::num_format::NumberFormat>,
+        std::collections::HashMap<usize, dbmaster::data::num_format::NumberFormat>,
     /// Conditional-formatting rules colouring cells whose value matches a
     /// predicate. Evaluated against every visible cell; the first matching
-    /// rule wins (see `octa::data::conditional_format`). Session-only, like
+    /// rule wins (see `dbmaster::data::conditional_format`). Session-only, like
     /// `column_number_formats` and manual marks.
-    pub(crate) conditional_format_rules: Vec<octa::data::conditional_format::CondRule>,
+    pub(crate) conditional_format_rules: Vec<dbmaster::data::conditional_format::CondRule>,
+    /// Portable rule preview and messages belong to the tab that loaded them.
+    pub(crate) conditional_format_exchange:
+        super::dialogs::conditional_format::row_rule_exchange::Exchange,
     /// Whether the "Conditional formatting..." dialog is open on this tab.
     pub(crate) show_conditional_format: bool,
     /// Conditional-formatting dialog window sizing (Normal/Maximized/Minimized).
     pub(crate) conditional_format_size: ui::settings::DialogSize,
     /// Data-validation rules for this tab. Cells failing any rule are painted
-    /// red by the renderer (see `octa::data::validation`). Session-only.
-    pub(crate) validation_rules: Vec<octa::data::validation::ValidationRule>,
+    /// red by the renderer (see `dbmaster::data::validation`). Session-only.
+    pub(crate) validation_rules: Vec<dbmaster::data::validation::ValidationRule>,
     /// Cached set of `(row, col)` cells failing a validation rule, recomputed in
     /// `recompute_filter` (like `search_cell_matches`) so the renderer stays cheap.
     pub(crate) validation_violations: std::collections::HashSet<(usize, usize)>,
     /// Cells flagged as numeric outliers by the Detect-outliers dialog. Painted
-    /// orange by the renderer (see `octa::data::outliers`). Session-only; a
+    /// orange by the renderer (see `dbmaster::data::outliers`). Session-only; a
     /// snapshot stamped on Apply (not recomputed as rows change).
     pub(crate) outlier_cells: std::collections::HashSet<(usize, usize)>,
     /// Cells that kept their text through a re-type because they would not
-    /// convert (see `octa::data::retype`). Walked by F10 alongside the other
+    /// convert (see `dbmaster::data::retype`). Walked by F10 alongside the other
     /// two sets. Session-only, and REPLACED by each re-type rather than
     /// accumulated: it describes the last conversion, so an undo or a second
     /// re-type cannot leave stale coordinates behind.
@@ -430,6 +481,8 @@ pub(crate) struct TabState {
     /// Output mode: highlight the duplicate rows in place, or open them
     /// in a new tab.
     pub(crate) find_duplicates_mode: FindDuplicatesMode,
+    /// The rules of Find duplicates' Merge mode, kept per tab like the keys.
+    pub(crate) find_duplicates_merge: crate::app::dialogs::merge_rules::MergeRulesDraft,
     /// Active duplicate filter, set by the two Filter modes of the Find
     /// duplicates dialog. `None` is the normal case. Session-only, like every
     /// other filter on a tab.
@@ -452,6 +505,15 @@ pub(crate) struct TabState {
     /// so toggling it off restores exactly the columns the user had hidden
     /// manually (rather than un-hiding everything). `None` when inactive.
     pub(crate) mark_filter_hidden_snapshot: Option<std::collections::HashSet<usize>>,
+    /// One effective manual/conditional colour per filtered column. Like the
+    /// column value filters, this affects the view, not data or marks.
+    pub(crate) colour_filters: std::collections::HashMap<usize, data::MarkColor>,
+    /// Display-only sort installed by opening a named view.
+    pub(crate) named_view_sort: Option<super::named_views::ViewSort>,
+    pub(crate) named_view_colour_rows:
+        std::collections::HashMap<usize, super::named_views::SavedColour>,
+    /// Inverse projection for named views (ordinary filters use binary search).
+    pub(crate) named_view_row_positions: Option<std::collections::HashMap<usize, usize>>,
     /// Named jump targets within this tab (session-only, fixed position: they
     /// do not track later row inserts/deletes). See [`Bookmark`].
     pub(crate) bookmarks: Vec<Bookmark>,
@@ -503,6 +565,8 @@ pub(crate) struct TabState {
     /// Set on a Summary / quality / correlation result the database computed:
     /// how many rows it covers and which parts came from the loaded rows.
     pub(crate) pushdown_note: Option<crate::app::pushdown::PushdownNote>,
+    /// A result tab's source and settings, for Show rows behind this number.
+    pub(crate) drill: Option<crate::app::rows_behind::DrillSource>,
     /// One sentence answering "what am I looking at?", shown when the pointer
     /// rests on the tab. Set by the analysis tabs Octa opens on the user's
     /// behalf - a report tab arrives without the user having chosen its
@@ -515,6 +579,15 @@ pub(crate) struct TabState {
     /// tabs all called `book.xlsx`. `None` for single-table files. Kept apart
     /// from `custom_tab_label` so the tab still gets its " *" modified marker.
     pub(crate) sheet_name: Option<String>,
+    /// The tables found side by side or one under another on this tab's
+    /// sheet (`Sales, table 1`, ...), offered by a banner until opened or
+    /// dismissed. Empty for any other tab.
+    pub(crate) sheet_tables: Vec<String>,
+    /// What Excel hides on this tab's sheet and in its workbook, as read.
+    /// The banner says it while anything is still hidden (until dismissed,
+    /// which keeps only `sheet_state`); the tab's hover names a sheet Excel
+    /// itself hides. `None` for any other tab.
+    pub(crate) excel_note: Option<dbmaster::formats::excel_reader::SheetNote>,
     /// User-chosen display name for this tab (via tab right-click ->
     /// "Rename tab..."). Overrides the auto-generated title in the tab strip
     /// only; the file path and on-disk name are unchanged. `None` = show the
@@ -534,18 +607,22 @@ pub(crate) struct TabState {
     /// `column_filters`, which can only hold allow-sets of values. ANDed with
     /// everything else. Session-only; set by the search bar's Ask mode and
     /// removable from the chip row.
-    pub(crate) predicate_filters: Vec<octa::data::predicate_filter::PredicateFilter>,
+    pub(crate) predicate_filters: Vec<dbmaster::data::predicate_filter::PredicateFilter>,
     /// The sort the server applies, by column name (database view). Set
     /// instead of permuting the rows when the tab sorts on the server.
-    pub(crate) server_sort: Vec<octa::db::pushdown::view::SortKey>,
+    pub(crate) server_sort: Vec<dbmaster::db::pushdown::view::SortKey>,
     /// Hash and calculated columns the database computes (database view),
     /// by name: what the tab asks for, as `server_sort` is for the sort.
-    pub(crate) server_columns: Vec<octa::db::pushdown::derived::ServerColumn>,
+    pub(crate) server_columns: Vec<dbmaster::db::pushdown::derived::ServerColumn>,
     /// Every name ever added to `server_columns`: such a column is never
     /// written back, even renamed or put back by Undo.
     pub(crate) server_column_seen: Vec<String>,
+    /// The connection table's `VARIANT` columns, read only whatever type the
+    /// tab gives them. A `.duckdb` file's tab needs none, see
+    /// `DataTable::column_is_locked`.
+    pub(crate) variant_columns: Vec<String>,
     /// The view the loaded rows came from; `None` is the plain table.
-    pub(crate) server_view: Option<octa::db::pushdown::view::ServerView>,
+    pub(crate) server_view: Option<dbmaster::db::pushdown::view::ServerView>,
     /// A Columns > Detect dates in flight; the tab is read-only meanwhile.
     pub(crate) date_detect: Option<crate::app::date_detect::DateDetectJob>,
     /// A big save being written in the background; the tab is read-only
@@ -553,8 +630,8 @@ pub(crate) struct TabState {
     pub(crate) saving: Option<crate::app::file_io::save_job::SaveJob>,
     /// A re-query in flight: the view it fetches, and its task.
     pub(crate) view_task: Option<(
-        octa::db::pushdown::view::ServerView,
-        crate::app::pushdown::ServerTask<octa::data::DataTable>,
+        dbmaster::db::pushdown::view::ServerView,
+        crate::app::pushdown::ServerTask<dbmaster::data::DataTable>,
     )>,
     /// The user chose to keep the loaded rows for one view (unsaved edits).
     pub(crate) view_hold: Option<crate::app::db_view::ViewHold>,
@@ -566,7 +643,7 @@ pub(crate) struct TabState {
     pub(crate) view_ui: Option<crate::app::db_view::ViewUiSnapshot>,
     /// Typing in the search box settles before a query: the view waited for,
     /// and since when.
-    pub(crate) view_settle: Option<(octa::db::pushdown::view::ServerView, std::time::Instant)>,
+    pub(crate) view_settle: Option<(dbmaster::db::pushdown::view::ServerView, std::time::Instant)>,
     /// The facet popup's value list from the server.
     pub(crate) facet_values: Option<crate::app::db_view::ServerValues>,
     /// The Column Filter window's value list from the server.
@@ -574,6 +651,12 @@ pub(crate) struct TabState {
     /// Ask mode: the search box sends its text to an assistant instead of
     /// matching it. Session-only, per tab.
     pub(crate) search_ask_mode: bool,
+    /// The question in the search bar while Ask mode is on. Apart from
+    /// `search_text`, which filters: a question must not, and it stays after
+    /// the answer.
+    pub(crate) search_ask_input: String,
+    /// What the search bar's Ask says about its last question.
+    pub(crate) search_ask_note: Option<AskNote>,
     /// Which chat profile answers an Ask. Session-only; seeded from the active
     /// profile the first time the toolbar renders.
     pub(crate) ask_filter_target: Option<std::sync::Arc<()>>,
@@ -588,6 +671,9 @@ pub(crate) struct TabState {
     pub(crate) show_column_filter: bool,
     /// Window-size mode for the Column Filter dialog.
     pub(crate) column_filter_size: ui::settings::DialogSize,
+    /// The colour overview has its own column and never owns a value draft.
+    pub(crate) column_colour_overview:
+        super::dialogs::column_filter::column_colour_overview::Overview,
     /// Which column the dialog is currently editing. `None` means no column
     /// is selectable (table has zero columns) - the dialog won't open in that
     /// case.
@@ -623,6 +709,10 @@ pub(crate) struct TabState {
     /// picked a comparison target yet - the menu entry "View -> Compare
     /// with..." sets this and the active `view_mode` to `Compare`.
     pub(crate) compare_right_path: Option<std::path::PathBuf>,
+    /// The right side's name when it came from another tab (that tab's
+    /// name), for the Compare view's status column. `None` names it by
+    /// `compare_right_path`'s file name. See `TabState::compare_right_name`.
+    pub(crate) compare_right_label: Option<String>,
     /// Right-side raw text content for the Compare view's TextDiff mode.
     /// Loaded eagerly when "Compare with..." is invoked.
     pub(crate) compare_right_raw: Option<String>,
@@ -665,7 +755,7 @@ pub(crate) struct TabState {
     /// A notebook's outputs for the cells that hold a picture, keyed by the
     /// Cell column (`jupyter_reader::read_output_parts`). Empty otherwise.
     pub(crate) notebook_outputs:
-        std::collections::HashMap<i64, Vec<octa::formats::jupyter_reader::OutputPart>>,
+        std::collections::HashMap<i64, Vec<dbmaster::formats::jupyter_reader::OutputPart>>,
     /// Those pictures decoded, keyed by (cell, part index); a picture that
     /// cannot be decoded keeps its error so it is tried once.
     pub(crate) notebook_textures:
@@ -679,7 +769,7 @@ pub(crate) struct TabState {
     /// Parsed GeoJSON features for the Map view, in the same order as the
     /// flat table rows. Populated by `apply_loaded_table` from
     /// `geojson_reader::read_with_features`. Empty for non-GeoJSON tabs.
-    pub(crate) geojson_features: Vec<octa::formats::geojson_reader::MapFeature>,
+    pub(crate) geojson_features: Vec<dbmaster::formats::geojson_reader::MapFeature>,
     /// For non-GeoJSON tables plotted on the map: the (lat, lon) column
     /// indices currently driving `geojson_features`. `None` for GeoJSON tabs
     /// (whose geometry comes from the file) or before the Map view is opened.
@@ -690,7 +780,7 @@ pub(crate) struct TabState {
     /// The Countries mode picks. `None` until the mode is first used.
     pub(crate) map_country: Option<CountryPick>,
     /// Last `aggregate` result with the inputs it was computed from.
-    pub(crate) country_cache: Option<(CountryKey, octa::data::country_match::CountryValues)>,
+    pub(crate) country_cache: Option<(CountryKey, dbmaster::data::country_match::CountryValues)>,
     /// Timeline view's column picks and cached bars (session only).
     pub(crate) timeline: crate::view_modes::timeline::TimelineState,
     /// Per-tab map rendering mode. Initialised from
@@ -711,7 +801,7 @@ pub(crate) struct TabState {
     /// (not persisted), so the chart doesn't reappear on the wrong file next
     /// session. Seeded on first entry to the Chart view by
     /// `render_chart_view::seed_defaults`.
-    pub(crate) chart_config: octa::data::chart::ChartConfig,
+    pub(crate) chart_config: dbmaster::data::chart::ChartConfig,
     /// Staging buffers for the Customise numeric inputs. egui's `DragValue`
     /// always flashes the horizontal-resize cursor on hover, which reads as
     /// "drag to adjust" - confusing here. We render each input as a plain
@@ -723,7 +813,7 @@ pub(crate) struct TabState {
     /// they depend on, so the forecast fit runs once per setting.
     pub(crate) chart_overlay_cache: Option<(
         u64,
-        Result<octa::data::forecast::Overlays, octa::data::forecast::ForecastError>,
+        Result<dbmaster::data::forecast::Overlays, dbmaster::data::forecast::ForecastError>,
     )>,
     /// Set when the chart was opened from a database tab that does not hold
     /// every row: the chart asks the database (batch 5b).
@@ -732,8 +822,14 @@ pub(crate) struct TabState {
     /// id + object key so a later save can write back (gated by
     /// `allow_writes`). `None` for local files.
     pub(crate) cloud_origin: Option<CloudOrigin>,
+    /// The downloaded copy this cloud tab was opened for. A read that takes
+    /// its time (a big file, a scan) leaves the tab empty meanwhile, and no
+    /// other file may open there: Save would write it over the object.
+    pub(crate) cloud_file: Option<std::path::PathBuf>,
     /// Set when the tab shows a live database table (read-only).
     pub(crate) db_origin: Option<DbOrigin>,
+    /// Connector which loaded these rows; used to fence catalogue relationships.
+    pub(crate) db_connector_tag: Option<crate::app::db_conn_cache::ConnectorTag>,
     /// Set when this tab was fetched from a saved API endpoint. Carries the
     /// connection id and path so Refresh can re-run the same fetch. The tab
     /// has no file behind it, so it is read-only as a source.
@@ -762,7 +858,9 @@ pub(crate) struct TabState {
     /// Set when this tab is in large-file mode: the rows live on disk and the
     /// handle pages in whatever the view is showing. Its presence is also what
     /// makes the tab read-only (see `OctaApp::is_readonly`).
-    pub(crate) large: Option<octa::formats::large::LargeTable>,
+    pub(crate) large: Option<dbmaster::formats::large::LargeTable>,
+    /// Physical DuckDB source and WAL opened by this tab's page reader.
+    pub(crate) native_source_version: Option<crate::app::native_source::SourceVersion>,
     /// The (offset, len, order, filter) the current page was fetched for, so
     /// scrolling only re-queries when the window actually moved.
     pub(crate) large_page_key: Option<crate::app::large_file::LargePageKey>,
@@ -786,7 +884,7 @@ pub(crate) struct TabState {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CompressedOrigin {
     pub(crate) original: std::path::PathBuf,
-    pub(crate) codec: octa::formats::compression::Codec,
+    pub(crate) codec: dbmaster::formats::compression::Codec,
     pub(crate) temp: std::path::PathBuf,
 }
 
@@ -804,7 +902,7 @@ pub(crate) struct ProtectedOrigin {
     pub(crate) temp_file: std::path::PathBuf,
     /// Keeps the private folder alive while a tab uses it; the last drop
     /// removes the folder and the plain copy with it.
-    pub(crate) _temp: std::sync::Arc<octa::formats::encrypt::ProtectedTempDir>,
+    pub(crate) _temp: std::sync::Arc<dbmaster::formats::encrypt::ProtectedTempDir>,
 }
 
 /// Text-input staging buffers for the Chart Customise section. Kept on
@@ -856,11 +954,13 @@ pub(crate) struct OctaApp {
     /// highlight.
     pub(crate) search_result_mode: data::SearchResultMode,
     /// Recent search queries (most-recent first), persisted across sessions to
-    /// `<config_dir>/search_history.json`. Surfaced in the search-box history
+    /// `<config_dir>/state/search_history.json`. Surfaced in the search-box history
     /// dropdown; capped at `settings.search_history_limit`.
     pub(crate) search_history: Vec<String>,
+    /// Questions asked in the two Ask boxes.
+    pub(crate) ask_history: crate::app::ask_history::AskHistory,
     /// Saved SQL snippets (named query library), persisted to
-    /// `<config_dir>/sql_snippets.json`. Offered in the SQL panel's Snippets
+    /// `<config_dir>/sql/sql_snippets.json`. Offered in the SQL panel's Snippets
     /// dropdown.
     pub(crate) sql_snippets: Vec<super::sql_snippets::SqlSnippet>,
     /// Active "Save SQL snippet" dialog (name + description buffers + the query
@@ -871,10 +971,13 @@ pub(crate) struct OctaApp {
     pub(crate) sql_snippets_window_open: bool,
     /// Snippet awaiting the "Delete it?" answer.
     pub(crate) pending_snippet_delete: Option<String>,
+    /// A Run or Explain held back by the same-source question.
+    pub(crate) pending_same_source:
+        Option<crate::app::dialogs::library_same_source::PendingSameSource>,
     /// Window-size mode for the SQL snippets manager window.
     pub(crate) sql_snippets_window_size: ui::settings::DialogSize,
     /// Saved chat prompts (named prompt library), persisted to
-    /// `<config_dir>/chat_prompts.json`. Offered in the chat panel's Prompts
+    /// `<config_dir>/assistant/chat_prompts.json`. Offered in the chat panel's Prompts
     /// manager window.
     pub(crate) chat_prompts: Vec<super::chat_prompts::ChatPrompt>,
     /// Active "Save chat prompt" dialog (name + description buffers + the prompt
@@ -902,7 +1005,7 @@ pub(crate) struct OctaApp {
     pub(crate) initial_files: Vec<std::path::PathBuf>,
     /// Listener for files a later `octa <file>` hands over. `None` when the
     /// setting is off or another Octa already holds the role.
-    pub(crate) instance: Option<octa::single_instance::Listener>,
+    pub(crate) instance: Option<dbmaster::single_instance::Listener>,
     /// Focus was requested for handed-over files; next frame flashes the
     /// taskbar entry instead if the OS refused it.
     pub(crate) attention_pending: bool,
@@ -926,9 +1029,6 @@ pub(crate) struct OctaApp {
     /// a working-days calculation, so the next one starts from them. Kept
     /// until Octa closes.
     pub(crate) last_work_calendar: Option<([bool; 7], bool, String)>,
-    /// Open cloud object picker for the SQL workspace, if any.
-    pub(crate) cloud_ws_picker:
-        Option<crate::app::dialogs::cloud_workspace_picker::CloudWorkspacePicker>,
     /// Show the Documentation dialog
     pub(crate) show_documentation_dialog: bool,
     /// Window-size mode for the Documentation dialog.
@@ -971,7 +1071,7 @@ pub(crate) struct OctaApp {
     pub(crate) recent_files: Vec<String>,
     /// Recently opened database objects (most recent first) - the
     /// File -> Recent databases submenu.
-    pub(crate) recent_dbs: Vec<octa::recent::RecentDbEntry>,
+    pub(crate) recent_dbs: Vec<dbmaster::recent::RecentDbEntry>,
     /// One-line messages background workers want shown in the status bar.
     /// Drained on the UI thread once per frame - a worker can never touch
     /// `status_message` directly.
@@ -1017,9 +1117,10 @@ pub(crate) struct OctaApp {
     /// temp path). The load itself runs on the temp path; `apply_loaded_table`
     /// claims the origin only when the path it applies matches the recorded
     /// temp, so a failed load cannot mislabel the next unrelated open.
-    pub(crate) pending_compressed_origin: Option<(
+    /// Several can wait at once, as with `pending_protected_origins`.
+    pub(crate) pending_compressed_origins: Vec<(
         std::path::PathBuf,
-        octa::formats::compression::Codec,
+        dbmaster::formats::compression::Codec,
         std::path::PathBuf,
     )>,
     /// Handoffs from `open_protected` to the tab placed on each decrypted
@@ -1027,7 +1128,9 @@ pub(crate) struct OctaApp {
     /// `claim_protected_origin`). Several can wait at once: a second
     /// protected open must not drop the first while its read still runs.
     pub(crate) pending_protected_origins: Vec<ProtectedOrigin>,
-    pub(crate) pending_load: Option<PendingLoad>,
+    pub(crate) pending_loads: Vec<PendingLoad>,
+    /// Keeps the file opened last on screen (see `file_io::open_order`).
+    pub(crate) open_order: crate::app::file_io::open_order::OpenOrder,
     /// Files being read for the Union dialog on a worker thread (see
     /// `drive_union_prep`). The dialog opens when this completes.
     pub(crate) union_prep: Option<UnionPrep>,
@@ -1089,11 +1192,20 @@ pub(crate) struct OctaApp {
     /// that has per-column rounding formats; resolved by
     /// `round_save_prompt::render_round_save_prompt_dialog`.
     pub(crate) pending_round_save: Option<RoundSavePrompt>,
+    /// A save refused before it replaced its file (characters the character
+    /// set cannot store); resolved by `write_refusal::render_write_refusal`.
+    pub(crate) write_refusal: Option<WriteRefusal>,
     /// Pending "include formatting?" prompt. Set when saving a tab that has
     /// marks, conditional colours, frozen columns or number formats to
     /// `.xlsx`; resolved by
     /// `xlsx_style_save::render_xlsx_style_save_dialog`.
     pub(crate) pending_xlsx_style_save: Option<XlsxStylePrompt>,
+    /// A save that would lose a time zone, waiting for the user's pick;
+    /// resolved by `dialogs::zone_save`.
+    pub(crate) pending_zone_save: Option<ZoneSavePrompt>,
+    /// A save into a workbook the cells cannot carry, waiting for the user's
+    /// answer; resolved by `workbook_save::resolve_workbook_prompt`.
+    pub(crate) pending_workbook_prompt: Option<WorkbookPrompt>,
     /// Save As questions (rows, open the new file, CSV options), drawn by
     /// `save_as_dialog::render_save_as_dialog`.
     pub(crate) pending_save_as: Option<SaveAsPrompt>,
@@ -1146,6 +1258,15 @@ pub(crate) struct OctaApp {
     /// "Compare these files...": `(left, right)`. `apply_loaded_table` opens
     /// the Compare view once `left` has landed in its tab.
     pub(crate) pending_pair_compare: Option<(std::path::PathBuf, std::path::PathBuf)>,
+    /// A clicked multi-search hit waiting for its file (or cloud object) to
+    /// land, to put the cursor on its cell.
+    pub(crate) pending_hit: Option<crate::app::multi_search::HitFocus>,
+    /// A clicked database hit waiting for its table's tab, to type the
+    /// search into it.
+    pub(crate) pending_db_search: Option<(
+        dbmaster::data::multi_search::HitOrigin,
+        dbmaster::data::sources::Find,
+    )>,
     pub(crate) drift_dialog: Option<crate::app::dialogs::drift::DriftState>,
     pub(crate) merge_versions_dialog:
         Option<crate::app::dialogs::merge_versions::MergeVersionsState>,
@@ -1161,6 +1282,11 @@ pub(crate) struct OctaApp {
     /// answered "Open normally".
     pub(crate) large_check_bypass: Option<std::path::PathBuf>,
     pub(crate) rel_map_dialog: Option<crate::app::dialogs::rel_map::RelMapState>,
+    pub(crate) temporal_relationship_dialog: Option<crate::app::dialogs::rel_map::temporal::State>,
+
+    /// Analyse -> Database overview...: the Where window, the plan, Before
+    /// running and the run, one step at a time.
+    pub(crate) run_flow: Option<crate::app::dialogs::run_flow::RunFlow>,
     pub(crate) db_copy_dialog: Option<crate::app::dialogs::db_copy::DbCopyState>,
     /// Databases sidebar -> Export tables...
     pub(crate) db_export_dialog: Option<crate::app::dialogs::db_export::DbExportState>,
@@ -1233,7 +1359,7 @@ pub(crate) struct OctaApp {
     pub(crate) image_import: Option<super::dialogs::image_import::ImageImport>,
     /// URL -> texture cache for remote pictures: table thumbnails and the
     /// image viewer share it, so an address is fetched once per session.
-    pub(crate) image_cache: octa::ui::images::ImageCache,
+    pub(crate) image_cache: dbmaster::ui::images::ImageCache,
     /// Active Compare-distributions dialog, or `None` when closed.
     pub(crate) dist_compare_dialog: Option<DistCompareState>,
     /// Active Referential-integrity dialog, or `None` when closed.
@@ -1258,6 +1384,7 @@ pub(crate) struct OctaApp {
     pub(crate) hash_columns_dialog: Option<crate::app::dialogs::hash_columns::HashColumnsState>,
     /// **Columns -> Calculated column...**, while it is up.
     pub(crate) calculated_column_dialog: Option<crate::app::dialogs::calculated_column::CalcState>,
+    pub(crate) full_table_formula_dialog: Option<crate::app::dialogs::full_table_formula::State>,
     /// **Columns -> Classify with Jev...**, while it is up.
     pub(crate) classify_dialog: Option<crate::app::dialogs::classify::ClassifyState>,
     /// **Edit -> Fill series...**, while it is up.
@@ -1271,12 +1398,25 @@ pub(crate) struct OctaApp {
     pub(crate) rfm_dialog: Option<crate::app::dialogs::rfm::RfmState>,
     /// **Columns -> Number bands...**, while it is up.
     pub(crate) bands_dialog: Option<crate::app::dialogs::bands::BandsState>,
+    /// **Data -> Pseudonymise...**, while it is up.
+    pub(crate) pseudonymise_dialog: Option<crate::app::dialogs::pseudonymise::PseudonymiseState>,
+    /// **Data -> Put real values back...**, while it is up.
+    pub(crate) restore_values_dialog:
+        Option<crate::app::dialogs::restore_values::RestoreValuesState>,
+    pub(crate) convert_units_dialog: Option<crate::app::dialogs::convert_units::ConvertUnitsState>,
+    pub(crate) sepa_dialog: Option<crate::app::dialogs::sepa::SepaState>,
     /// Background downloads of reference data, shared with Settings.
-    pub(crate) reference_jobs: octa::reference::jobs::Jobs,
+    pub(crate) reference_jobs: dbmaster::reference::jobs::Jobs,
     /// The launch-time check for due downloads has run.
     pub(crate) reference_started: bool,
     /// Download failures waiting in the Online data error window.
     pub(crate) reference_errors: Vec<String>,
+    /// Text recognition's background job, shared with Settings.
+    pub(crate) ocr_work: dbmaster::formats::ocr::work::Work,
+    /// The question before a scanned file opens without the models.
+    pub(crate) pending_ocr_prompt: Option<crate::app::dialogs::ocr::OcrPrompt>,
+    /// Files whose recognition the user put off this session (Not now).
+    pub(crate) ocr_declined: std::collections::HashSet<std::path::PathBuf>,
     /// **Data -> Reference data...**, while it is up.
     pub(crate) reference_dialog: Option<crate::app::dialogs::reference_data::ReferenceState>,
     /// Find a command (Ctrl+K), while it is open.
@@ -1297,7 +1437,7 @@ pub(crate) struct OctaApp {
     /// Pending Auto-refresh dialog (`src/app/dialogs/auto_refresh.rs`).
     pub(crate) auto_refresh_dialog: Option<crate::app::dialogs::auto_refresh::AutoRefreshDialog>,
     /// Billed engines whose per-read cost warning was already shown.
-    pub(crate) billed_warned: std::collections::HashSet<octa::db::DbEngine>,
+    pub(crate) billed_warned: std::collections::HashSet<dbmaster::db::DbEngine>,
     /// Pending "rename tab" dialog, or `None` when closed. On save, sets the
     /// target tab's `user_tab_name`.
     pub(crate) tab_rename_draft: Option<TabRenameDraft>,
@@ -1429,11 +1569,13 @@ pub(crate) struct OctaApp {
     pub(crate) sql_server_job: Option<super::sql_panel::SqlServerJob>,
     /// In-flight analysis running as SQL on the server (one at a time).
     pub(crate) pushdown_job: Option<super::pushdown::PushdownJob>,
+    /// Show rows behind this number asking a database who it counted.
+    pub(crate) rows_behind_job: Option<super::rows_behind::RowsBehindJob>,
     /// The server refused an analysis; shown until closed or re-run locally.
     pub(crate) pushdown_error: Option<super::pushdown::PushdownError>,
     /// Every query run in any SQL editor, most recent first, each tagged with
     /// where it ran. Loaded once at start-up, written back on every run.
-    pub(crate) sql_history: Vec<octa::sql::history::SqlHistoryEntry>,
+    pub(crate) sql_history: Vec<dbmaster::sql::history::SqlHistoryEntry>,
     /// Column names of live-server tables, fetched on demand for the SQL
     /// editor's autocomplete. Keyed by `(conn_id, schema, table)`.
     pub(crate) server_columns: super::sql_panel::ServerColumns,

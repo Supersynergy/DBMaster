@@ -14,9 +14,13 @@ pub const DESCRIPTION: &str = "Copy a cloud object, or every object under a pref
 location. `from` and `to` are cloud URLs (`s3://bucket/key`, `az://container/key`, \
 `gs://bucket/key`). A `from` ending in `/` copies the whole folder recursively and recreates its \
 shape under `to`. Source and destination may be different buckets, different accounts, or \
-different providers (S3 -> GCS works); a copy inside one bucket is done server-side, a copy \
-across buckets is streamed in blocks so object size does not drive memory. The source is never \
-modified. Refuses to copy a folder into itself, and refuses more than 10,000 objects in one call.";
+different providers (S3 -> GCS works); a copy inside one bucket is done server-side (an SFTP \
+server has no copy of its own and streams), a copy across buckets is streamed in blocks so \
+object size does not drive memory. The source is never \
+modified. Refuses to copy a folder into itself, and refuses more than 10,000 objects in one call. \
+Pass `version` (an id from `list_objects` with `versions: true`) to copy that stored version of one \
+file instead of the current one; with `to` equal to `from` this restores it, and the bucket keeps \
+what the file held until now as a version.";
 
 /// Shared shape for the copy/move tools.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -25,18 +29,22 @@ pub struct Params {
     pub from: String,
     /// Destination cloud URL. For a folder source this is the target folder.
     pub to: String,
+    /// A stored version of the source file to copy instead of the current
+    /// one (S3 version id, Azure version id, Google Cloud generation).
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 /// `ops::copy` or `ops::move_`: source, its key, destination, its key, same
 /// store, objects at once.
 type TransferOp = fn(
-    &dyn octa::cloud::CloudProvider,
+    &dyn dbmaster::cloud::CloudProvider,
     &str,
-    &dyn octa::cloud::CloudProvider,
+    &dyn dbmaster::cloud::CloudProvider,
     &str,
     bool,
     usize,
-) -> anyhow::Result<octa::cloud::TransferReport>;
+) -> anyhow::Result<dbmaster::cloud::TransferReport>;
 
 /// Resolve both ends and run `op`. Shared by `copy_object` and `move_object`.
 pub(super) fn transfer(
@@ -73,7 +81,21 @@ pub(super) fn transfer(
 }
 
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
-    transfer(ctx, &p.from, &p.to, octa::cloud::ops::copy)
+    let Some(id) = &p.version else {
+        return transfer(ctx, &p.from, &p.to, dbmaster::cloud::ops::copy);
+    };
+    let (src, src_loc) = ctx.cloud_provider_for(&p.from)?;
+    let (dst, dst_loc) = ctx.cloud_provider_for_write(&p.to)?;
+    let bytes =
+        dbmaster::cloud::copy_version(src.as_ref(), &src_loc.key, id, dst.as_ref(), &dst_loc.key)?;
+    Ok(json!({
+        "from": p.from,
+        "to": p.to,
+        "version": id,
+        "objects": 1,
+        "bytes": bytes,
+        "server_side": false,
+    }))
 }
 
 pub async fn handle(server: &OctaMcpServer, p: Params) -> Result<CallToolResult, McpError> {

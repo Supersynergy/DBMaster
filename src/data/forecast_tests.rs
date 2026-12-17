@@ -94,6 +94,7 @@ fn overlays_name_their_series_after_the_source() {
     let s = ChartSeries {
         name: "sales".into(),
         points: seasonal_monthly(),
+        gaps: Vec::new(),
     };
     let o = overlays(&[s], XAxisKind::Date, TrendKind::Straight, 6, None).unwrap();
     let names: Vec<&str> = o.series.iter().map(|s| s.name.as_str()).collect();

@@ -5,7 +5,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -41,7 +41,7 @@ pub(crate) fn render_tab_rename_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "tab_rename_header",
-            RichText::new(octa::i18n::t("dialog.tab_rename_title")),
+            RichText::new(dbmaster::i18n::t("dialog.tab_rename_title")),
             &mut size,
         ) {
             close = true;
@@ -52,26 +52,26 @@ pub(crate) fn render_tab_rename_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         }
 
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t("dialog.tab_rename_name"));
+            ui.label(dbmaster::i18n::t("dialog.tab_rename_name"));
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut draft.name_buf)
                     .desired_width(320.0)
-                    .hint_text(octa::i18n::t("dialog.tab_rename_hint")),
+                    .hint_text(dbmaster::i18n::t("dialog.tab_rename_hint")),
             );
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.label(
-                RichText::new(octa::i18n::t("dialog.tab_rename_revert_hint"))
+                RichText::new(dbmaster::i18n::t("dialog.tab_rename_revert_hint"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                if ui.button(octa::i18n::t("common.save")).clicked() || enter {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                if ui.button(dbmaster::i18n::t("common.save")).clicked() || enter {
                     save = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });

@@ -6,7 +6,7 @@ fn file_menu_copies_source_and_command_field_stays_on_screen() {
     let mut app = OctaApp::new(
         vec![],
         Default::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let source = "/tmp/Octa Prüfliste.xlsx";
     app.tabs[0].table.source_path = Some(source.into());
@@ -52,12 +52,12 @@ fn file_menu_copies_source_and_command_field_stays_on_screen() {
         modifiers: Default::default(),
     };
     let out = frame(1500.0, vec![]);
-    let file = label(&out, &octa::i18n::t("menu.file"));
+    let file = label(&out, &dbmaster::i18n::t("menu.file"));
     frame(1500.0, vec![egui::Event::PointerMoved(file)]);
     frame(1500.0, vec![press(file, true)]);
     frame(1500.0, vec![press(file, false)]);
     let out = frame(1500.0, vec![]);
-    let copy = label(&out, &octa::i18n::t("file_menu.copy_path"));
+    let copy = label(&out, &dbmaster::i18n::t("file_menu.copy_path"));
     frame(1500.0, vec![egui::Event::PointerMoved(copy)]);
     frame(1500.0, vec![press(copy, true)]);
     let out = frame(1500.0, vec![press(copy, false)]);

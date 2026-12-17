@@ -11,10 +11,10 @@ use std::io::Write;
 
 use eframe::egui;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
-use octa::ui::toolbar::ParseScope;
+use dbmaster::ui::toolbar::ParseScope;
 
 use super::super::state::{OctaApp, TabState};
 
@@ -40,7 +40,7 @@ const PARSE_FORMATS: &[(&str, &str)] = &[
 /// The format's name as shown: format names stay, plain text is words.
 fn format_label(name: &str) -> String {
     if name == "Plain Text" {
-        octa::i18n::t("gui.plain_text")
+        dbmaster::i18n::t("gui.plain_text")
     } else {
         name.to_string()
     }
@@ -125,7 +125,7 @@ pub(crate) fn render_parse_in_new_tab_dialog(app: &mut OctaApp, ctx: &egui::Cont
         if dialog_header(
             ui,
             "parse_in_new_tab_header",
-            egui::RichText::new(octa::i18n::t("edit_menu.parse_in_new_tab")),
+            egui::RichText::new(dbmaster::i18n::t("edit_menu.parse_in_new_tab")),
             &mut size,
         ) {
             should_cancel = true;
@@ -143,8 +143,8 @@ pub(crate) fn render_parse_in_new_tab_dialog(app: &mut OctaApp, ctx: &egui::Cont
             ui.label(egui::RichText::new(&state.source_label).strong());
             ui.add_space(6.0);
 
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("dialog.pnt_parse_as"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("dialog.pnt_parse_as"));
                 egui::ComboBox::from_id_salt("parse_format_combo")
                     .selected_text(format_label(PARSE_FORMATS[state.format_idx].0))
                     .show_ui(ui, |ui| {
@@ -158,8 +158,8 @@ pub(crate) fn render_parse_in_new_tab_dialog(app: &mut OctaApp, ctx: &egui::Cont
             // the dialog stays compact.
             let ext = PARSE_FORMATS[state.format_idx].1;
             if ext == "csv" || ext == "tsv" {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    ui.label(octa::i18n::t("dialog.pnt_delimiter"));
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("dialog.pnt_delimiter"));
                     ui.add(
                         egui::TextEdit::singleline(&mut state.csv_delimiter).desired_width(48.0),
                     );
@@ -181,14 +181,14 @@ pub(crate) fn render_parse_in_new_tab_dialog(app: &mut OctaApp, ctx: &egui::Cont
             );
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
-                    .button(octa::i18n::t("dialog.pnt_open_in_new_tab"))
+                    .button(dbmaster::i18n::t("dialog.pnt_open_in_new_tab"))
                     .clicked()
                 {
                     should_open = true;
                 }
-                if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                     should_cancel = true;
                 }
             });
@@ -222,7 +222,7 @@ pub(crate) fn render_parse_in_new_tab_dialog(app: &mut OctaApp, ctx: &egui::Cont
 /// scope's contents are combined. Helps the user predict what the new
 /// tab will look like before they click Open.
 fn scope_hint(scope: &ParseScope) -> String {
-    octa::i18n::t(match scope {
+    dbmaster::i18n::t(match scope {
         ParseScope::Cell { .. } => "dialog.pnt_hint_cell",
         ParseScope::Row { .. } => "dialog.pnt_hint_row",
         ParseScope::Column { .. } => "dialog.pnt_hint_column",
@@ -243,7 +243,7 @@ fn execute_parse(app: &mut OctaApp, state: ParseModalState) {
             Ok(b) => b,
             Err(e) => {
                 app.status_message = Some((
-                    format!("{}: {}", octa::i18n::t("edit_menu.parse_in_new_tab"), e),
+                    format!("{}: {}", dbmaster::i18n::t("edit_menu.parse_in_new_tab"), e),
                     std::time::Instant::now(),
                 ));
                 return;
@@ -275,8 +275,8 @@ fn execute_parse(app: &mut OctaApp, state: ParseModalState) {
                     Ok(b) => b,
                     Err(e) => {
                         app.status_message = Some((
-                            octa::i18n::t("gui.action_failed")
-                                .replace("{action}", &octa::i18n::t("edit_menu.parse_in_new_tab"))
+                            dbmaster::i18n::t("gui.action_failed")
+                                .replace("{action}", &dbmaster::i18n::t("edit_menu.parse_in_new_tab"))
                                 .replace("{error}", &e.to_string()),
                             std::time::Instant::now(),
                         ));
@@ -298,8 +298,8 @@ fn execute_parse(app: &mut OctaApp, state: ParseModalState) {
         Ok(t) => t,
         Err(e) => {
             app.status_message = Some((
-                octa::i18n::t("gui.action_failed")
-                    .replace("{action}", &octa::i18n::t("edit_menu.parse_in_new_tab"))
+                dbmaster::i18n::t("gui.action_failed")
+                    .replace("{action}", &dbmaster::i18n::t("edit_menu.parse_in_new_tab"))
                     .replace("{error}", &e.to_string()),
                 std::time::Instant::now(),
             ));
@@ -308,8 +308,8 @@ fn execute_parse(app: &mut OctaApp, state: ParseModalState) {
     };
     if let Err(e) = tmp.write_all(&body) {
         app.status_message = Some((
-            octa::i18n::t("gui.action_failed")
-                .replace("{action}", &octa::i18n::t("edit_menu.parse_in_new_tab"))
+            dbmaster::i18n::t("gui.action_failed")
+                .replace("{action}", &dbmaster::i18n::t("edit_menu.parse_in_new_tab"))
                 .replace("{error}", &e.to_string()),
             std::time::Instant::now(),
         ));
@@ -333,7 +333,7 @@ fn execute_parse(app: &mut OctaApp, state: ParseModalState) {
         // Stash a friendly display name. The tab bar's tooltip uses
         // `source_path`, which we just cleared, so this matters less,
         // but the format-line stays informative.
-        let parsed = octa::i18n::t("dialog.pnt_parsed_from");
+        let parsed = dbmaster::i18n::t("dialog.pnt_parsed_from");
         if let Some(fmt) = tab.table.format_name.as_mut() {
             *fmt = format!("{} ({} {})", format_name, parsed, label);
         } else {
@@ -346,12 +346,12 @@ fn scope_friendly_name(scope: &ParseScope, _fallback: &str) -> String {
     match scope {
         ParseScope::Cell { row, col } => format!("R{}:C{}", row + 1, col + 1),
         ParseScope::Row { row } => {
-            octa::i18n::t("gui.scope_row").replace("{n}", &(row + 1).to_string())
+            dbmaster::i18n::t("gui.scope_row").replace("{n}", &(row + 1).to_string())
         }
         ParseScope::Column { col } => {
-            octa::i18n::t("gui.scope_col").replace("{n}", &(col + 1).to_string())
+            dbmaster::i18n::t("gui.scope_col").replace("{n}", &(col + 1).to_string())
         }
-        ParseScope::Table => octa::i18n::t("gui.scope_table"),
+        ParseScope::Table => dbmaster::i18n::t("gui.scope_table"),
     }
 }
 
@@ -385,41 +385,41 @@ fn build_synthetic_payload(
 /// All cells go in as `CellValue::String`; the format writers we route
 /// through (CSV / TSV / JSON / JSONL / YAML / TOML / Markdown / XML)
 /// serialize string cells without complaint.
-fn synthetic_table(headers: &[String], rows: Vec<Vec<String>>) -> octa::data::DataTable {
+fn synthetic_table(headers: &[String], rows: Vec<Vec<String>>) -> dbmaster::data::DataTable {
     let columns = headers
         .iter()
-        .map(|h| octa::data::ColumnInfo {
+        .map(|h| dbmaster::data::ColumnInfo {
             name: h.clone(),
             data_type: "Utf8".to_string(),
         })
         .collect();
-    let cell_rows: Vec<Vec<octa::data::CellValue>> = rows
+    let cell_rows: Vec<Vec<dbmaster::data::CellValue>> = rows
         .into_iter()
-        .map(|row| row.into_iter().map(octa::data::CellValue::String).collect())
+        .map(|row| row.into_iter().map(dbmaster::data::CellValue::String).collect())
         .collect();
-    octa::data::DataTable {
+    dbmaster::data::DataTable {
         columns,
         rows: cell_rows,
-        ..octa::data::DataTable::empty()
+        ..dbmaster::data::DataTable::empty()
     }
 }
 
 /// Round-trip a `DataTable` to bytes via the format registry's writer.
 /// Shared by `build_synthetic_payload` (Cell / Row / Column) and
 /// `serialize_active_table` (Table).
-fn serialize_table_bytes(table: &octa::data::DataTable, ext: &str) -> Result<Vec<u8>, String> {
+fn serialize_table_bytes(table: &dbmaster::data::DataTable, ext: &str) -> Result<Vec<u8>, String> {
     let tmp = tempfile::Builder::new()
         .prefix("octa-parse-src-")
         .suffix(&format!(".{}", ext))
         .tempfile()
         .map_err(|e| e.to_string())?;
     let tmp_path = tmp.path().to_path_buf();
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     let Some(reader) = registry.reader_for_path(&tmp_path) else {
-        return Err(octa::i18n::t("gui.no_writer_ext").replace("{ext}", ext));
+        return Err(dbmaster::i18n::t("gui.no_writer_ext").replace("{ext}", ext));
     };
     if !reader.supports_write() {
-        return Err(octa::i18n::t("msg.write_unsupported").replace("{format}", reader.name()));
+        return Err(dbmaster::i18n::t("msg.write_unsupported").replace("{format}", reader.name()));
     }
     reader
         .write_file(&tmp_path, table)
@@ -433,12 +433,12 @@ fn serialize_table_bytes(table: &octa::data::DataTable, ext: &str) -> Result<Vec
 fn serialize_active_table(app: &mut OctaApp, ext: &str) -> Result<Vec<u8>, String> {
     let tab_idx = app.active_tab;
     let Some(tab) = app.tabs.get_mut(tab_idx) else {
-        return Err(octa::i18n::t("errs.no_active_tab"));
+        return Err(dbmaster::i18n::t("errs.no_active_tab"));
     };
     // Apply pending edits so the serialized table matches what the user
     // sees on screen.
     tab.table.apply_edits();
-    let table_clone: octa::data::DataTable = tab.table.clone();
+    let table_clone: dbmaster::data::DataTable = tab.table.clone();
     serialize_table_bytes(&table_clone, ext)
 }
 
@@ -448,7 +448,7 @@ fn serialize_active_table(app: &mut OctaApp, ext: &str) -> Result<Vec<u8>, Strin
 /// bounds (defensive - shouldn't happen in practice).
 pub(crate) fn build_modal_state(tab: &TabState, scope: ParseScope) -> Option<ParseModalState> {
     let table = &tab.table;
-    let bdm = octa::data::BinaryDisplayMode::default();
+    let bdm = dbmaster::data::BinaryDisplayMode::default();
     match scope {
         ParseScope::Cell { row, col } => {
             // If the user has marked several cells (Ctrl+click) and the
@@ -491,7 +491,7 @@ pub(crate) fn build_modal_state(tab: &TabState, scope: ParseScope) -> Option<Par
                         cells.push(text);
                     }
                 }
-                let label = octa::i18n::t("gui.src_cells")
+                let label = dbmaster::i18n::t("gui.src_cells")
                     .replace("{n}", &selected.len().to_string())
                     .replace("{rows}", &rows.len().to_string())
                     .replace("{cols}", &cols.len().to_string());
@@ -505,7 +505,7 @@ pub(crate) fn build_modal_state(tab: &TabState, scope: ParseScope) -> Option<Par
                 .get(col)
                 .map(|c| c.name.clone())
                 .unwrap_or_else(|| "value".to_string());
-            let label = octa::i18n::t("gui.src_cell")
+            let label = dbmaster::i18n::t("gui.src_cell")
                 .replace("{row}", &(row + 1).to_string())
                 .replace("{col}", &(col + 1).to_string())
                 .replace("{column}", &col_name);
@@ -525,7 +525,7 @@ pub(crate) fn build_modal_state(tab: &TabState, scope: ParseScope) -> Option<Par
                 .map(|v| v.display_with_binary_mode(bdm))
                 .collect();
             let headers: Vec<String> = table.columns.iter().map(|c| c.name.clone()).collect();
-            let label = octa::i18n::t("gui.src_row")
+            let label = dbmaster::i18n::t("gui.src_row")
                 .replace("{n}", &(row + 1).to_string())
                 .replace("{cells}", &cells.len().to_string());
             Some(ParseModalState::new(scope, label, Some(cells), headers))
@@ -570,11 +570,11 @@ pub(crate) fn build_modal_state(tab: &TabState, scope: ParseScope) -> Option<Par
             }
 
             let label = if cols.len() == 1 {
-                octa::i18n::t("gui.src_column")
+                dbmaster::i18n::t("gui.src_column")
                     .replace("{name}", &headers[0])
                     .replace("{cells}", &row_count.to_string())
             } else {
-                octa::i18n::t("gui.src_columns")
+                dbmaster::i18n::t("gui.src_columns")
                     .replace(
                         "{names}",
                         &headers
@@ -589,7 +589,7 @@ pub(crate) fn build_modal_state(tab: &TabState, scope: ParseScope) -> Option<Par
             Some(ParseModalState::new(scope, label, Some(cells), headers))
         }
         ParseScope::Table => {
-            let label = octa::i18n::t("gui.src_table")
+            let label = dbmaster::i18n::t("gui.src_table")
                 .replace("{rows}", &table.row_count().to_string())
                 .replace("{cols}", &table.col_count().to_string());
             Some(ParseModalState::new(scope, label, None, Vec::new()))

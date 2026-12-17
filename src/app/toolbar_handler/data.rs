@@ -3,7 +3,7 @@
 //! One file per menu, mirroring `ui::toolbar::data_menu`, so a menu entry and
 //! the code it runs sit in matching files.
 
-use octa::ui;
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 
@@ -36,6 +36,15 @@ impl OctaApp {
         }
         if action.open_bands {
             self.open_bands();
+        }
+        if action.open_pseudonymise {
+            self.open_pseudonymise();
+        }
+        if action.open_restore_values {
+            self.open_restore_values();
+        }
+        if action.open_convert_units {
+            self.open_convert_units();
         }
         if action.open_reference_data {
             self.open_reference_data();
@@ -85,13 +94,16 @@ impl OctaApp {
             && !self.tabs.is_empty()
             && self.tabs[self.active_tab].table.col_count() > 0
         {
-            self.partition_dialog = Some(crate::app::state::PartitionState::new());
+            self.partition_dialog = Some(crate::app::state::PartitionState {
+                zones: self.settings.write_options.zones.clone(),
+                ..crate::app::state::PartitionState::new()
+            });
         }
         // Union and Join both need a second open table. Surface a status
         // message instead of silently doing nothing when only one tab is open.
         if (action.open_union || action.open_join) && self.tabs.len() < 2 {
             self.status_message =
-                Some((octa::i18n::t("union.need_open"), std::time::Instant::now()));
+                Some((dbmaster::i18n::t("union.need_open"), std::time::Instant::now()));
         }
         if action.open_union && self.tabs.len() >= 2 {
             let active = self.active_tab;
@@ -99,7 +111,7 @@ impl OctaApp {
             if active < selected.len() {
                 selected[active] = true;
             }
-            let plan = octa::data::union::plan_union(
+            let plan = dbmaster::data::union::plan_union(
                 &self
                     .tabs
                     .iter()
@@ -114,7 +126,7 @@ impl OctaApp {
                 selected_tabs: selected,
                 plan,
                 error: None,
-                size: octa::ui::settings::DialogSize::default(),
+                size: dbmaster::ui::settings::DialogSize::default(),
                 file_sources: Vec::new(),
                 file_names: Vec::new(),
                 file_tables: Vec::new(),

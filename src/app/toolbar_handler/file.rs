@@ -5,7 +5,7 @@
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 
@@ -19,7 +19,7 @@ impl OctaApp {
         if (action.copy_file_name || action.copy_file_path)
             && let Some(path) = self.tabs[self.active_tab].table.source_path.as_ref()
         {
-            ctx.copy_text(octa::ui::toolbar::clipboard_source(
+            ctx.copy_text(dbmaster::ui::toolbar::clipboard_source(
                 path,
                 action.copy_file_name,
             ));
@@ -67,7 +67,7 @@ impl OctaApp {
                 self.recent_files.retain(|p| p != path);
                 self.save_recent_files();
                 self.status_message = Some((
-                    octa::i18n::t("msg.file_not_found").replace("{path}", path),
+                    dbmaster::i18n::t("msg.file_not_found").replace("{path}", path),
                     std::time::Instant::now(),
                 ));
             }
@@ -147,6 +147,9 @@ impl OctaApp {
         }
         if action.open_report && self.tabs[self.active_tab].table.col_count() > 0 {
             crate::app::dialogs::report::open_report_dialog(self);
+        }
+        if action.open_sepa {
+            self.open_sepa();
         }
         if action.export_pdf && self.tabs[self.active_tab].table.col_count() > 0 {
             self.pdf_export_dialog = Some(crate::app::state::PdfExportState::default());

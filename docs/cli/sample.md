@@ -1,4 +1,4 @@
-# `octa --sample`
+# `dbmaster --sample`
 
 Print a random N-row sample of a file. The sample is taken **without
 replacement**, the chosen rows keep their **original order**, and it is
@@ -7,7 +7,7 @@ replacement**, the chosen rows keep their **original order**, and it is
 ## Synopsis
 
 ```bash
-octa --sample FILE [-n N] [--seed S] [-f tsv|json|csv] [--rows N|all]
+dbmaster --sample FILE [-n N] [--seed S] [-f tsv|json|csv] [--rows N|all]
 ```
 
 | Flag                | Default | Meaning                                                         |
@@ -22,21 +22,21 @@ octa --sample FILE [-n N] [--seed S] [-f tsv|json|csv] [--rows N|all]
 ### A reproducible 20-row sample
 
 ```bash
-octa --sample sales.parquet --seed 1
-octa --sample sales.parquet --seed 1   # identical output to the line above
+dbmaster --sample sales.parquet --seed 1
+dbmaster --sample sales.parquet --seed 1   # identical output to the line above
 ```
 
 ### Custom sample size and format
 
 ```bash
-octa --sample events.csv -n 100 --seed 7 -f json
+dbmaster --sample events.csv -n 100 --seed 7 -f json
 ```
 
 ### Different seeds give different samples
 
 ```bash
-octa --sample sales.parquet -n 5 --seed 1
-octa --sample sales.parquet -n 5 --seed 2   # a different set of 5 rows
+dbmaster --sample sales.parquet -n 5 --seed 1
+dbmaster --sample sales.parquet -n 5 --seed 2   # a different set of 5 rows
 ```
 
 ## Performance
@@ -46,7 +46,7 @@ For streaming formats the sample is drawn from the rows within the
 of a very large file, raise the cap with `--rows all`:
 
 ```bash
-octa --sample huge.parquet -n 50 --rows all
+dbmaster --sample huge.parquet -n 50 --rows all
 ```
 
 ## Notes
@@ -58,7 +58,7 @@ octa --sample huge.parquet -n 50 --rows all
 
 ## See also
 
-- [`octa --head`](head.md) / [`octa --tail`](tail.md): the first / last
+- [`dbmaster --head`](head.md) / [`dbmaster --tail`](tail.md): the first / last
   N rows.
 - [MCP `sample` tool](../mcp/tools/sample.md): the same access pattern
   via MCP, with a `seed` parameter.

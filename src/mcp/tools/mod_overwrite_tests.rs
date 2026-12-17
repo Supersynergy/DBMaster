@@ -50,6 +50,14 @@ fn overwriting_tools() -> Vec<(&'static str, Overwrite)> {
                 ]})),
             )
         }),
+        ("pseudonymize", |ctx, f| {
+            // PATH is set everywhere, and it is only ever a password here.
+            pseudonymize::run(
+                ctx,
+                &params(json!({"path": f, "columns": ["name"], "output_path": f,
+                               "key_file": f.with_extension("zip"), "password_env": "PATH"})),
+            )
+        }),
         ("convert", |ctx, f| {
             convert::run(ctx, &params(json!({"input": f, "output": f})))
         }),
@@ -72,7 +80,7 @@ fn no_tool_shortens_the_file_it_read() {
     let dir = tempfile::tempdir().unwrap();
     let path = long_csv(dir.path());
     let before = std::fs::read(&path).unwrap();
-    let _cap = octa::formats::ThreadRowCap::new(3);
+    let _cap = dbmaster::formats::ThreadRowCap::new(3);
     for (name, tool) in overwriting_tools() {
         let result = tool(&ctx(), &path);
         let err = format!(
@@ -94,7 +102,7 @@ fn a_relative_path_to_the_same_file_is_refused_too() {
         .unwrap()
         .to_path_buf();
     let before = std::fs::read(&path).unwrap();
-    let _cap = octa::formats::ThreadRowCap::new(3);
+    let _cap = dbmaster::formats::ThreadRowCap::new(3);
     let p = params(json!({"input": path, "output": relative}));
     assert!(convert::run(&ctx(), &p).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -113,7 +121,7 @@ fn a_whole_file_and_another_target_are_still_written() {
     let path = long_csv(dir.path());
     let before = std::fs::read(&path).unwrap();
     let out = dir.path().join("elsewhere.csv");
-    let _cap = octa::formats::ThreadRowCap::new(3);
+    let _cap = dbmaster::formats::ThreadRowCap::new(3);
     let answer = transform_columns::run(
         &ctx(),
         &params(json!({"path": path, "output_path": out, "drop": ["name"]})),

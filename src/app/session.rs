@@ -8,10 +8,10 @@
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 
-use octa::ui::settings::AppSettings;
+use dbmaster::ui::settings::AppSettings;
 
-use octa::data::MarkColor;
-use octa::ui::tiles::TileLayout;
+use dbmaster::data::MarkColor;
+use dbmaster::ui::tiles::TileLayout;
 
 use super::state::{OctaApp, TabState};
 
@@ -103,14 +103,14 @@ struct SessionFile {
 }
 
 fn session_path() -> Option<std::path::PathBuf> {
-    AppSettings::config_dir().map(|d| d.join("session.toml"))
+    dbmaster::config_paths::SESSION.path()
 }
 
 /// Written whole or not at all, and for the owner alone: the file holds SQL
 /// text now, and a query can hold a password.
 fn write_session_file(path: &std::path::Path, text: &str) {
-    if octa::formats::write_atomically(path, |tmp| Ok(std::fs::write(tmp, text)?)).is_ok() {
-        octa::ui::settings::restrict_file_to_owner(path);
+    if dbmaster::formats::write_atomically(path, |tmp| Ok(std::fs::write(tmp, text)?)).is_ok() {
+        dbmaster::ui::settings::restrict_file_to_owner(path);
     }
 }
 
@@ -415,7 +415,7 @@ impl OctaApp {
             }
             let at = self.tab_indices(&ids);
             let id = self.tile_tabs(&at, saved.layout);
-            let (cols, rows) = octa::ui::tiles::shape(saved.layout, at.len());
+            let (cols, rows) = dbmaster::ui::tiles::shape(saved.layout, at.len());
             if let Some(set) = self.tile_sets.iter_mut().find(|s| s.id == id) {
                 if saved.xs.len() + 1 == cols {
                     set.xs = saved.xs;

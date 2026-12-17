@@ -1,4 +1,4 @@
-# `octa --tail`
+# `dbmaster --tail`
 
 Print the last N rows of a file, the way Unix `tail` does for text
 files, except Octa understands the binary formats too. Default
@@ -7,7 +7,7 @@ files, except Octa understands the binary formats too. Default
 ## Synopsis
 
 ```bash
-octa --tail FILE [-n N] [-f tsv|json|csv] [--rows N|all]
+dbmaster --tail FILE [-n N] [-f tsv|json|csv] [--rows N|all]
 ```
 
 | Flag                | Default | Meaning                                                         |
@@ -21,20 +21,20 @@ octa --tail FILE [-n N] [-f tsv|json|csv] [--rows N|all]
 ### Default: last 20 rows as TSV
 
 ```bash
-octa --tail sales.parquet
+dbmaster --tail sales.parquet
 ```
 
 ### Custom row count
 
 ```bash
-octa --tail sales.csv -n 5             # last 5 rows
-octa --tail sales.csv -n 1             # just the final row
+dbmaster --tail sales.csv -n 5             # last 5 rows
+dbmaster --tail sales.csv -n 1             # just the final row
 ```
 
 ### JSON output for downstream tools
 
 ```bash
-octa --tail sales.parquet -n 3 -f json
+dbmaster --tail sales.parquet -n 3 -f json
 ```
 
 ## Performance
@@ -45,7 +45,7 @@ hold it. `--rows N` limits that on purpose: it then shows the end of the rows it
 and a warning on stderr says so.
 
 ```bash
-octa --tail huge.parquet -n 20 --rows 5000000
+dbmaster --tail huge.parquet -n 20 --rows 5000000
 ```
 
 For non-streaming formats (Excel, SQLite, JSON, etc.) the whole table
@@ -61,7 +61,7 @@ is loaded into memory and the last N rows are sliced off.
 
 ## See also
 
-- [`octa --head`](head.md): the first N rows.
-- [`octa --sample`](sample.md): a reproducible random sample.
+- [`dbmaster --head`](head.md): the first N rows.
+- [`dbmaster --sample`](sample.md): a reproducible random sample.
 - [MCP `tail` tool](../mcp/tools/tail.md): the same access pattern via
   MCP.

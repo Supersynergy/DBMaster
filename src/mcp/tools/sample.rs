@@ -7,7 +7,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::data::sample::sample_table;
+use dbmaster::data::sample::sample_table;
 
 use crate::mcp::OctaMcpServer;
 
@@ -55,12 +55,12 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     if let Some((snap, src)) = ctx.db_tab(&source) {
         let n = ctx.db_tab_row_cap(p.limit, snap);
         let mut c = ctx.db_tab_connect(src)?;
-        let (rows, _, _) = octa::db::pushdown::sample::run(
+        let (rows, _, _) = dbmaster::db::pushdown::sample::run(
             &mut *c,
             src,
             n,
-            octa::db::pushdown::sample::SampleMethod::Fast,
-            octa::formats::initial_load_rows(),
+            dbmaster::db::pushdown::sample::SampleMethod::Fast,
+            dbmaster::formats::initial_load_rows(),
             &std::sync::atomic::AtomicBool::new(false),
         )?;
         let mut out = table_to_json(&rows, None, ctx.cell_byte_cap);
@@ -69,7 +69,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let dt = ctx.resolve(&source)?;
     // None (unlimited) means "every row"; otherwise sample `n`.
     let n = ctx

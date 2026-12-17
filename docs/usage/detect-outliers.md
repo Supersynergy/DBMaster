@@ -80,6 +80,6 @@ hidden by the current filter are skipped.
 
 ## Command line and MCP
 
-Also available as `octa --outliers` (see the
+Also available as `dbmaster --outliers` (see the
 [`--outliers`](../cli/outliers.md) reference) and as the
 [`detect_outliers`](../mcp/tools/detect_outliers.md) MCP / assistant tool.

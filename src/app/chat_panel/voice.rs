@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use crate::ui::settings::AppSettings;
 use anyhow::{Context, Result, bail};
 use eframe::egui;
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 #[derive(Default)]
 pub(super) struct VoiceInput {
@@ -102,7 +102,7 @@ fn record(wav: &Path, stop: Receiver<()>, cancel: &Receiver<()>) -> Result<()> {
     let status = run_owned(&mut recorder, cancel, Duration::from_secs(70), Some(&stop))
         .context("Record the default microphone with ffmpeg")?;
     if !status.success() {
-        bail!("Microphone recording failed ({status}). Check microphone access for Octa.");
+        bail!("Microphone recording failed ({status}). Check microphone access for DBMaster.");
     }
     Ok(())
 }
@@ -113,7 +113,7 @@ fn transcribe(audio: &Path, directory: &Path, cancel: &Receiver<()>) -> Result<S
         transcribe_mlx(audio, directory, cancel)?
     } else {
         let config =
-            AppSettings::config_dir().context("Locate the Octa configuration directory")?;
+            AppSettings::config_dir().context("Locate the DBMaster configuration directory")?;
         let model = config.join("parakeet-ultra-Q8_0.gguf");
         let runner = config.join("parakeet-ultra");
         if !model.is_file() || !runner.is_file() {
@@ -281,13 +281,13 @@ impl VoiceInput {
             ui.spinner().on_hover_text(t("chat.voice_hint"));
         } else {
             let atoms = if label == "🎙" {
-                egui::Atoms::new(octa::ui::icons::icon_image(
+                egui::Atoms::new(dbmaster::ui::icons::icon_image(
                     ui,
-                    octa::ui::icons::Icon::Microphone,
+                    dbmaster::ui::icons::Icon::Microphone,
                 ))
             } else {
                 egui::Atoms::new((
-                    octa::ui::icons::icon_image(ui, octa::ui::icons::Icon::Microphone),
+                    dbmaster::ui::icons::icon_image(ui, dbmaster::ui::icons::Icon::Microphone),
                     label,
                 ))
             };

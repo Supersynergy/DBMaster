@@ -44,7 +44,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let mut dt = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;
 
     // Keep the last `row_cap` rows (None / 0 = keep all).

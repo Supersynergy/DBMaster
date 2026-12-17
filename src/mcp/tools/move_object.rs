@@ -27,7 +27,7 @@ pub struct Params {
 }
 
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
-    super::copy_object::transfer(ctx, &p.from, &p.to, octa::cloud::ops::move_)
+    super::copy_object::transfer(ctx, &p.from, &p.to, dbmaster::cloud::ops::move_)
 }
 
 pub async fn handle(server: &OctaMcpServer, p: Params) -> Result<CallToolResult, McpError> {

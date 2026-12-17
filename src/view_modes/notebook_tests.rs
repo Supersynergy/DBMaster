@@ -4,8 +4,8 @@
 use super::*;
 use crate::app::state::TabState;
 use base64::Engine as _;
-use octa::formats::FormatReader as _;
-use octa::formats::jupyter_reader::{JupyterReader, read_output_parts};
+use dbmaster::formats::FormatReader as _;
+use dbmaster::formats::jupyter_reader::{JupyterReader, read_output_parts};
 use std::io::Write as _;
 
 fn png(w: u32, h: u32) -> Vec<u8> {
@@ -31,7 +31,7 @@ fn notebook_tab(picture: &[u8]) -> (TabState, tempfile::NamedTempFile) {
         .tempfile()
         .unwrap();
     file.write_all(json.as_bytes()).unwrap();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
     tab.table = JupyterReader.read_file(file.path()).unwrap();
     tab.notebook_outputs = read_output_parts(file.path()).unwrap();
     (tab, file)

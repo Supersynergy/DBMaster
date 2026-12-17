@@ -9,7 +9,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::funnel::{FunnelSpec, collect, steps_from, table};
+use dbmaster::data::funnel::{FunnelSpec, collect, steps_from, table};
 
 use crate::mcp::OctaMcpServer;
 
@@ -63,7 +63,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         within_days: p.within_days,
     };
     let counts =
-        collect(&data, &spec).map_err(|e| anyhow::anyhow!("{}", octa::i18n::t(e.key())))?;
+        collect(&data, &spec).map_err(|e| anyhow::anyhow!("{}", dbmaster::i18n::t(e.key())))?;
     Ok(json!({
         "skipped": counts.skipped,
         "table": table_to_json(&table(&counts), None, ctx.cell_byte_cap),

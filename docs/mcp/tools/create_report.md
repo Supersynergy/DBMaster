@@ -7,7 +7,7 @@ correlation matrix.
 A **write** tool: it is removed under `--mcp-read-only`, and refused by a
 chat profile that does not allow writes.
 
-CLI mirror: [`octa --report`](../../cli/report.md).
+CLI mirror: [`dbmaster --report`](../../cli/report.md).
 
 ## When to use
 
@@ -84,7 +84,7 @@ path is used as given.
 
 ## See also
 
-- [`octa --report`](../../cli/report.md), the CLI mirror.
+- [`dbmaster --report`](../../cli/report.md), the CLI mirror.
 - [`profile`](profile.md): the same statistics as JSON, for answering a
   question rather than producing a document.
 - [`correlation`](correlation.md) and [`value_frequency`](value_frequency.md),

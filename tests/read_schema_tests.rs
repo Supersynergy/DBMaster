@@ -3,7 +3,7 @@
 
 mod common;
 
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 
 fn assert_agrees(path: &std::path::Path) {
     let reg = FormatRegistry::new();

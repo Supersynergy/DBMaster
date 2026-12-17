@@ -9,9 +9,9 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::CellValue;
-use octa::data::DataTable;
-use octa::data::describe::{FileDescription, describe_file};
+use dbmaster::data::CellValue;
+use dbmaster::data::DataTable;
+use dbmaster::data::describe::{FileDescription, describe_file};
 
 use crate::mcp::OctaMcpServer;
 
@@ -62,14 +62,14 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let source = source_from(&p.open_tab, &p.path, &p.table);
     match &source {
         Source::Path { path, table } => {
             let d = describe_file(path, table.as_deref(), p.sample_rows)?;
             let mut json = description_to_json(&d, ctx.cell_byte_cap);
             if p.deep {
-                let internals = octa::data::file_internals::inspect(path)?;
+                let internals = dbmaster::data::file_internals::inspect(path)?;
                 let facts: Map<String, Value> = internals
                     .facts
                     .iter()
@@ -137,7 +137,7 @@ fn tab_description_to_json(
     out.insert("initial_load_capped".to_string(), Value::Bool(false));
     out.insert(
         "initial_load_cap".to_string(),
-        Value::from(octa::formats::initial_load_rows()),
+        Value::from(dbmaster::formats::initial_load_rows()),
     );
 
     out.insert("column_count".to_string(), Value::from(dt.columns.len()));

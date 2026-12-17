@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::SearchMode;
+use dbmaster::data::SearchMode;
 
 fn tab_with_source(path: &str) -> TabState {
     let mut tab = TabState::new(SearchMode::Plain);
@@ -13,7 +13,7 @@ fn a_tab_with_pending_edits_refuses_to_unload() {
     assert!(can_unload(&tab).is_ok());
     tab.table
         .edits
-        .insert((0, 0), octa::data::CellValue::Int(1));
+        .insert((0, 0), dbmaster::data::CellValue::Int(1));
     assert!(matches!(can_unload(&tab), Err(UnloadRefusal::PendingEdits)));
 }
 

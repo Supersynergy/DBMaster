@@ -4,7 +4,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -41,7 +41,7 @@ pub(crate) fn render_bookmark_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "bookmark_header",
-            RichText::new(octa::i18n::t("dialog.bookmark_title")),
+            RichText::new(dbmaster::i18n::t("dialog.bookmark_title")),
             &mut size,
         ) {
             close = true;
@@ -55,33 +55,33 @@ pub(crate) fn render_bookmark_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.label(
                 RichText::new(format!(
                     "{} {position}",
-                    octa::i18n::t("dialog.bookmark_at")
+                    dbmaster::i18n::t("dialog.bookmark_at")
                 ))
                 .size(11.0)
                 .color(ui.visuals().weak_text_color()),
             );
             ui.add_space(6.0);
-            ui.label(octa::i18n::t("dialog.bookmark_name"));
+            ui.label(dbmaster::i18n::t("dialog.bookmark_name"));
             let resp = ui.add(
                 egui::TextEdit::singleline(&mut draft.name_buf)
                     .desired_width(320.0)
-                    .hint_text(octa::i18n::t("dialog.bookmark_name_hint")),
+                    .hint_text(dbmaster::i18n::t("dialog.bookmark_name_hint")),
             );
             // Enter in the name box saves.
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 let can_save = !draft.name_buf.trim().is_empty();
                 if ui
-                    .add_enabled(can_save, egui::Button::new(octa::i18n::t("common.save")))
+                    .add_enabled(can_save, egui::Button::new(dbmaster::i18n::t("common.save")))
                     .clicked()
                     || (enter && can_save)
                 {
                     save = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -106,7 +106,7 @@ pub(crate) fn render_bookmark_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     if save {
         let name = draft.name_buf.trim().to_string();
         app.commit_bookmark_draft(name, draft.row, draft.col);
-        app.status_message = Some((octa::i18n::t("bookmarks.saved"), std::time::Instant::now()));
+        app.status_message = Some((dbmaster::i18n::t("bookmarks.saved"), std::time::Instant::now()));
         return; // draft consumed
     }
     if !close {

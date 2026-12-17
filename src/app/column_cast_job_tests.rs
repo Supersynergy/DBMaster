@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::file_io::passes::Promotion;
-use octa::data::date_infer::DateLayout;
-use octa::data::num_parse::NumberStyle;
+use dbmaster::data::date_infer::DateLayout;
+use dbmaster::data::num_parse::NumberStyle;
 
 fn text_column() -> ColumnInfo {
     ColumnInfo {
@@ -21,7 +21,7 @@ fn a_date_answer_converts_the_copy_as_the_picker_did() {
         vec![s("02/03/2024"), CellValue::Null, s("not a date")],
         ChunkCast::Date(Promotion::Date(DateLayout::DmySlash)),
     );
-    assert_eq!(ty, octa::data::date_infer::DATE_TYPE);
+    assert_eq!(ty, dbmaster::data::date_infer::DATE_TYPE);
     assert_eq!(values[0], CellValue::Date("2024-03-02".to_string()));
     assert_eq!(values[1], CellValue::Null);
     // The picker's own rule: a value its layout cannot read becomes empty.

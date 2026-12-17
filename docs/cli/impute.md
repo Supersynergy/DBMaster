@@ -4,7 +4,7 @@ Fill missing/empty cells in one or more columns of a file and print the
 result to stdout. The input file is never modified.
 
 ```
-octa --impute COL=STRATEGY [--impute COL2=STRATEGY2 ...] FILE [-f tsv|json|csv]
+dbmaster --impute COL=STRATEGY [--impute COL2=STRATEGY2 ...] FILE [-f tsv|json|csv]
 ```
 
 Each `--impute` flag takes a `COL=STRATEGY` pair; repeat the flag to fill
@@ -27,8 +27,8 @@ Only empty/null cells are changed. A strategy that doesn't fit the column
 ## Examples
 
 ```
-octa --impute temperature=median readings.csv -f csv > filled.csv
-octa --impute region=const:unknown --impute score=mean data.parquet
+dbmaster --impute temperature=median readings.csv -f csv > filled.csv
+dbmaster --impute region=const:unknown --impute score=mean data.parquet
 ```
 
 ## See also

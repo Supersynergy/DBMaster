@@ -3,8 +3,8 @@
 Do two columns look like the same population?
 
 ```sh
-octa --compare-distributions sales.csv --dist-column amount --dist-column-b amount_last_year
-octa --compare-distributions q2.parquet --dist-column price \
+dbmaster --compare-distributions sales.csv --dist-column amount --dist-column-b amount_last_year
+dbmaster --compare-distributions q2.parquet --dist-column price \
      --dist-file-b q3.parquet
 ```
 

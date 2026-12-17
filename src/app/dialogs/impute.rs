@@ -2,10 +2,10 @@
 //!
 //! The user picks a column and a strategy (Mean / Median / Mode / Constant /
 //! Forward fill / Backward fill). Applying calls the pure engine function
-//! [`octa::data::impute::impute_column`], then writes the returned values back
+//! [`dbmaster::data::impute::impute_column`], then writes the returned values back
 //! into the column via [`DataTable::set`], which pushes individual cell-edit
 //! entries onto the undo stack; those are coalesced into one
-//! [`octa::data::UndoAction::Batch`] so a single Ctrl+Z reverts every
+//! [`dbmaster::data::UndoAction::Batch`] so a single Ctrl+Z reverts every
 //! replaced cell.
 //!
 //! Error handling (e.g. Mean on a text column) stores the message in
@@ -14,8 +14,8 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::impute::{ImputeStrategy, impute_column};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::impute::{ImputeStrategy, impute_column};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{ImputeState, OctaApp};
 
@@ -87,7 +87,7 @@ pub(crate) fn render_impute_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "impute_header",
-            RichText::new(octa::i18n::t("impute.title")),
+            RichText::new(dbmaster::i18n::t("impute.title")),
             &mut size,
         ) {
             close = true;
@@ -100,12 +100,12 @@ pub(crate) fn render_impute_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("impute_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("impute.apply")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("impute.apply")).clicked() {
                         apply = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("impute.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("impute.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -114,8 +114,8 @@ pub(crate) fn render_impute_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
         egui::CentralPanel::default().show(ui, |ui| {
             // Column picker.
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(RichText::new(octa::i18n::t("impute.column_label")).strong());
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(RichText::new(dbmaster::i18n::t("impute.column_label")).strong());
                 let col_text = col_names.get(st.col).cloned().unwrap_or_default();
                 egui::ComboBox::from_id_salt("impute_col")
                     .selected_text(col_text)
@@ -133,16 +133,16 @@ pub(crate) fn render_impute_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.add_space(6.0);
 
             // Strategy picker.
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(RichText::new(octa::i18n::t("impute.strategy_label")).strong());
-                let strat_text = octa::i18n::t(STRATEGIES[st.strategy_idx].0);
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(RichText::new(dbmaster::i18n::t("impute.strategy_label")).strong());
+                let strat_text = dbmaster::i18n::t(STRATEGIES[st.strategy_idx].0);
                 egui::ComboBox::from_id_salt("impute_strategy")
                     .selected_text(strat_text)
                     .width(180.0)
                     .show_ui(ui, |ui| {
                         for (idx, &(key, _)) in STRATEGIES.iter().enumerate() {
                             if ui
-                                .selectable_label(st.strategy_idx == idx, octa::i18n::t(key))
+                                .selectable_label(st.strategy_idx == idx, dbmaster::i18n::t(key))
                                 .clicked()
                             {
                                 st.strategy_idx = idx;
@@ -155,8 +155,8 @@ pub(crate) fn render_impute_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             // Constant value field (only shown when Constant is selected).
             if st.strategy_idx == 3 {
                 ui.add_space(4.0);
-                octa::ui::control_row::control_line(ui, |ui| {
-                    ui.label(octa::i18n::t("impute.constant_label"));
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("impute.constant_label"));
                     ui.add(egui::TextEdit::singleline(&mut st.constant).desired_width(200.0));
                 });
             }
@@ -164,7 +164,7 @@ pub(crate) fn render_impute_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             // Inline error (shown when the last Apply failed).
             if let Some(err) = &st.error {
                 ui.add_space(6.0);
-                octa::ui::message::selectable_message_sized(
+                dbmaster::ui::message::selectable_message_sized(
                     ui,
                     ui.visuals().error_fg_color,
                     err,
@@ -197,7 +197,7 @@ pub(crate) fn render_impute_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 /// and coalesce all cell-level undo entries into one batch step.
 fn apply_impute(app: &mut OctaApp, st: &ImputeState) -> Result<(), String> {
     if app.is_readonly() {
-        return Err(octa::i18n::t("impute.title"));
+        return Err(dbmaster::i18n::t("impute.title"));
     }
 
     let active = app.active_tab;
@@ -233,11 +233,11 @@ fn apply_impute(app: &mut OctaApp, st: &ImputeState) -> Result<(), String> {
         .get(col)
         .map(|c| c.name.clone())
         .unwrap_or_default();
-    app.record_step(octa::data::recipe::RecipeStep::FillMissing(
-        octa::data::recipe::FillMissing::new(col_name.clone(), &strategy),
+    app.record_step(dbmaster::data::recipe::RecipeStep::FillMissing(
+        dbmaster::data::recipe::FillMissing::new(col_name.clone(), &strategy),
     ));
     app.status_message = Some((
-        format!("{} \"{}\"", octa::i18n::t("impute.title"), col_name),
+        format!("{} \"{}\"", dbmaster::i18n::t("impute.title"), col_name),
         std::time::Instant::now(),
     ));
 

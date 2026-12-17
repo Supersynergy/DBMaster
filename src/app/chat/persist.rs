@@ -1,12 +1,10 @@
 //! Session persistence: one pretty-printed JSON file per session under
-//! `<config_dir>/chat_sessions/<id>.json`. The neutral `Message` model already
+//! `<config_dir>/assistant/chat_sessions/<id>.json`. The neutral `Message` model already
 //! derives Serde, so saving is a thin wrapper.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-
-use crate::ui::settings::AppSettings;
 
 use super::session::ChatSessionState;
 use super::types::Message;
@@ -31,9 +29,9 @@ pub struct SessionMeta {
     pub updated_unix: u64,
 }
 
-/// `<config_dir>/chat_sessions`.
+/// `<config_dir>/assistant/chat_sessions`.
 pub fn sessions_dir() -> Option<PathBuf> {
-    AppSettings::config_dir().map(|d| d.join("chat_sessions"))
+    dbmaster::config_paths::CHAT_SESSIONS.path()
 }
 
 fn now_unix() -> u64 {
@@ -59,9 +57,9 @@ pub fn snapshot(state: &ChatSessionState) -> SavedSession {
 /// Persist a session. No-op-safe: returns an error string the caller can log
 /// but need not surface aggressively.
 pub fn save(session: &SavedSession) -> Result<(), String> {
-    let dir = sessions_dir().ok_or_else(|| octa::i18n::t("errs.no_config_dir"))?;
+    let dir = sessions_dir().ok_or_else(|| dbmaster::i18n::t("errs.no_config_dir"))?;
     std::fs::create_dir_all(&dir).map_err(|e| {
-        octa::i18n::t("gui.create_failed")
+        dbmaster::i18n::t("gui.create_failed")
             .replace("{path}", &dir.display().to_string())
             .replace("{error}", &e.to_string())
     })?;
@@ -69,9 +67,9 @@ pub fn save(session: &SavedSession) -> Result<(), String> {
     crate::ui::settings::restrict_dir_to_owner(&dir);
     let path = dir.join(format!("{}.json", sanitize_id(&session.id)));
     let json = serde_json::to_string_pretty(session)
-        .map_err(|e| octa::i18n::t("errs.chat_save_failed").replace("{error}", &e.to_string()))?;
+        .map_err(|e| dbmaster::i18n::t("errs.chat_save_failed").replace("{error}", &e.to_string()))?;
     std::fs::write(&path, json).map_err(|e| {
-        octa::i18n::t("gui.write_failed")
+        dbmaster::i18n::t("gui.write_failed")
             .replace("{path}", &path.display().to_string())
             .replace("{error}", &e.to_string())
     })?;
@@ -81,15 +79,15 @@ pub fn save(session: &SavedSession) -> Result<(), String> {
 
 /// Load a session by id.
 pub fn load(id: &str) -> Result<SavedSession, String> {
-    let dir = sessions_dir().ok_or_else(|| octa::i18n::t("errs.no_config_dir"))?;
+    let dir = sessions_dir().ok_or_else(|| dbmaster::i18n::t("errs.no_config_dir"))?;
     let path = dir.join(format!("{}.json", sanitize_id(id)));
     let text = std::fs::read_to_string(&path).map_err(|e| {
-        octa::i18n::t("errs.read_failed")
+        dbmaster::i18n::t("errs.read_failed")
             .replace("{path}", &path.display().to_string())
             .replace("{error}", &e.to_string())
     })?;
     serde_json::from_str(&text).map_err(|e| {
-        octa::i18n::t("errs.chat_parse_failed")
+        dbmaster::i18n::t("errs.chat_parse_failed")
             .replace("{path}", &path.display().to_string())
             .replace("{error}", &e.to_string())
     })
@@ -134,7 +132,7 @@ pub fn delete(id: &str) -> Result<(), String> {
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(octa::i18n::t("errs.delete_failed")
+        Err(e) => Err(dbmaster::i18n::t("errs.delete_failed")
             .replace("{path}", &path.display().to_string())
             .replace("{error}", &e.to_string())),
     }

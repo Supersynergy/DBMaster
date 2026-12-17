@@ -43,7 +43,7 @@ fn a_chip_slot_inside_another_group_snaps_past_it() {
 
 #[test]
 fn the_default_colour_is_the_first_unused() {
-    use octa::data::MarkColor;
+    use dbmaster::data::MarkColor;
     let g = |c| TabGroup {
         id: GroupId(9),
         name: String::new(),
@@ -64,7 +64,7 @@ fn new_groups_take_the_smallest_free_number() {
     let g = |n: &str| TabGroup {
         id: GroupId(9),
         name: n.into(),
-        colour: octa::data::MarkColor::Blue,
+        colour: dbmaster::data::MarkColor::Blue,
         folded: false,
     };
     assert_eq!(next_group_name(&[], "Group"), "Group 1");
@@ -78,8 +78,8 @@ fn new_groups_take_the_smallest_free_number() {
 fn normalise_groups_gathers_members_and_drops_empty_groups() {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     while app.tabs.len() < 4 {
         app.tabs
@@ -89,7 +89,7 @@ fn normalise_groups_gathers_members_and_drops_empty_groups() {
     let g = |n: u64| TabGroup {
         id: GroupId(n),
         name: format!("Group {n}"),
-        colour: octa::data::MarkColor::Blue,
+        colour: dbmaster::data::MarkColor::Blue,
         folded: false,
     };
     app.tab_groups = vec![g(1), g(2)];
@@ -107,8 +107,8 @@ fn normalise_groups_gathers_members_and_drops_empty_groups() {
 fn app_with(names: &[&str]) -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs.clear();
     for name in names {
@@ -134,7 +134,7 @@ fn groups(app: &OctaApp) -> Vec<Option<GroupId>> {
 #[test]
 fn a_new_group_gathers_its_members_at_the_first() {
     let mut app = app_with(&["a", "b", "c", "d"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[1, 3]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[1, 3]);
     assert_eq!(names(&app), ["a", "b", "d", "c"]);
     assert_eq!(groups(&app), [None, Some(g), Some(g), None]);
     assert_eq!(app.tab_groups.len(), 1);
@@ -143,7 +143,7 @@ fn a_new_group_gathers_its_members_at_the_first() {
 #[test]
 fn joining_puts_the_tab_at_the_end_of_the_group() {
     let mut app = app_with(&["a", "b", "c", "d"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[1, 2]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[1, 2]);
     app.add_to_group(0, g);
     assert_eq!(names(&app), ["b", "c", "a", "d"]);
     assert_eq!(groups(&app), [Some(g), Some(g), Some(g), None]);
@@ -155,7 +155,7 @@ fn joining_puts_the_tab_at_the_end_of_the_group() {
 #[test]
 fn leaving_puts_the_tab_right_after_the_group() {
     let mut app = app_with(&["a", "b", "c", "d"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1, 2]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1, 2]);
     app.remove_from_group(0);
     assert_eq!(names(&app), ["b", "c", "a", "d"]);
     assert_eq!(groups(&app), [Some(g), Some(g), None, None]);
@@ -164,7 +164,7 @@ fn leaving_puts_the_tab_right_after_the_group() {
 #[test]
 fn ungroup_keeps_the_tabs_and_drops_the_group() {
     let mut app = app_with(&["a", "b", "c"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1]);
     app.ungroup(g);
     assert_eq!(names(&app), ["a", "b", "c"]);
     assert_eq!(groups(&app), [None, None, None]);
@@ -174,7 +174,7 @@ fn ungroup_keeps_the_tabs_and_drops_the_group() {
 #[test]
 fn close_group_closes_its_unmodified_tabs_and_asks_for_the_others() {
     let mut app = app_with(&["a", "b", "c", "d"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[1, 2, 3]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[1, 2, 3]);
     app.tabs[2].raw_content_modified = true;
     app.tabs[3].raw_content_modified = true;
     app.close_group(g);
@@ -193,7 +193,7 @@ fn close_group_closes_its_unmodified_tabs_and_asks_for_the_others() {
 #[test]
 fn folding_moves_the_active_tab_out_of_the_group() {
     let mut app = app_with(&["a", "b", "c"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1]);
     app.active_tab = 1;
     app.toggle_fold(g);
     assert!(app.tab_groups[0].folded);
@@ -205,19 +205,19 @@ fn folding_moves_the_active_tab_out_of_the_group() {
 #[test]
 fn folding_is_refused_when_every_tab_is_in_the_group() {
     let mut app = app_with(&["a", "b"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1]);
     app.toggle_fold(g);
     assert!(!app.tab_groups[0].folded);
     assert_eq!(
         app.status_message.as_ref().map(|(m, _)| m.clone()),
-        Some(octa::i18n::t("greyed.fold_all_tabs"))
+        Some(dbmaster::i18n::t("greyed.fold_all_tabs"))
     );
 }
 
 #[test]
 fn an_edge_member_released_in_place_keeps_its_group() {
     let mut app = app_with(&["a", "b", "c", "d"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1]);
     app.drop_tab(0, 0);
     app.drop_tab(1, 1);
     assert_eq!(groups(&app), [Some(g), Some(g), None, None]);
@@ -226,7 +226,7 @@ fn an_edge_member_released_in_place_keeps_its_group() {
 #[test]
 fn a_two_member_group_can_be_reordered() {
     let mut app = app_with(&["a", "b", "c"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1]);
     app.drop_tab(0, 1);
     assert_eq!(names(&app), ["b", "a", "c"]);
     assert_eq!(groups(&app), [Some(g), Some(g), None]);
@@ -235,7 +235,7 @@ fn a_two_member_group_can_be_reordered() {
 #[test]
 fn moving_a_member_past_its_group_end_keeps_it() {
     let mut app = app_with(&["x", "a", "b", "c", "y"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[1, 2, 3]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[1, 2, 3]);
     app.drop_tab(1, 3);
     assert_eq!(names(&app), ["x", "b", "c", "a", "y"]);
     assert_eq!(groups(&app), [None, Some(g), Some(g), Some(g), None]);
@@ -244,7 +244,7 @@ fn moving_a_member_past_its_group_end_keeps_it() {
 #[test]
 fn moving_an_edge_member_past_a_non_member_leaves_the_group() {
     let mut app = app_with(&["a", "b", "x"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1]);
     app.drop_tab(1, 2);
     assert_eq!(names(&app), ["a", "x", "b"]);
     assert_eq!(groups(&app), [Some(g), None, None]);
@@ -253,7 +253,7 @@ fn moving_an_edge_member_past_a_non_member_leaves_the_group() {
 #[test]
 fn a_non_member_dropped_between_two_members_joins() {
     let mut app = app_with(&["a", "b", "x"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1]);
     app.drop_tab(2, 1);
     assert_eq!(names(&app), ["a", "x", "b"]);
     assert_eq!(groups(&app), [Some(g); 3]);
@@ -262,7 +262,7 @@ fn a_non_member_dropped_between_two_members_joins() {
 #[test]
 fn a_dropped_group_block_lands_at_the_slot() {
     let mut app = app_with(&["a", "b", "x", "y"]);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Red, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Red, &[0, 1]);
     app.drop_group(g, 1);
     assert_eq!(names(&app), ["x", "a", "b", "y"]);
 }
@@ -274,7 +274,7 @@ fn a_tab_dropped_onto_a_loose_tab_starts_a_group_after_it() {
     assert_eq!(names(&app), ["b", "c", "a"]);
     let g = app.tabs[1].group.expect("grouped");
     assert_eq!(groups(&app), [None, Some(g), Some(g)]);
-    let word = octa::i18n::t("tabgroup.word");
+    let word = dbmaster::i18n::t("tabgroup.word");
     assert_eq!(app.tab_groups[0].name, format!("{word} 1"));
 
     let mut app = app_with(&["a", "b", "c"]);

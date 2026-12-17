@@ -8,8 +8,8 @@ set -euo pipefail
 #   binary  — pre-compiled, fast install
 #   version defaults to 0.0.1
 #
-# Install: paru -U pkg/build/<type>/octa-*.pkg.tar.zst
-# Remove:  paru -R octa  or  paru -R octa-bin
+# Install: paru -U pkg/build/<type>/dbmaster-*.pkg.tar.zst
+# Remove:  paru -R dbmaster  or  paru -R dbmaster-bin
 
 TYPE="${1:-}"
 VERSION="${2:-0.0.1}"
@@ -35,8 +35,8 @@ if [[ "$TYPE" == "source" ]]; then
 	# Source package — compiles during install
 	# -------------------------------------------------------------------
 	echo "==> Creating source tarball for version $VERSION..."
-	tar czf "$BUILD_DIR/octa-$VERSION.tar.gz" \
-		--transform "s,^,octa-$VERSION/," \
+	tar czf "$BUILD_DIR/dbmaster-$VERSION.tar.gz" \
+		--transform "s,^,dbmaster-$VERSION/," \
 		--exclude='.git' \
 		--exclude='target' \
 		--exclude='pkg/build' \
@@ -44,7 +44,7 @@ if [[ "$TYPE" == "source" ]]; then
 
 	cat >"$BUILD_DIR/PKGBUILD" <<'PKGBUILD_EOF'
 # Local test build (source) — not for AUR
-pkgname=octa
+pkgname=dbmaster
 pkgver=VERSION_PLACEHOLDER
 pkgrel=1
 pkgdesc="A modular multi-format data viewer and editor"
@@ -53,9 +53,9 @@ url="https://github.com/thorstenfoltz/octa"
 license=('MIT')
 depends=('gtk3' 'libxcb' 'libxkbcommon' 'openssl' 'fontconfig' 'freetype2' 'harfbuzz' 'fribidi')
 makedepends=('rust' 'cargo' 'clang' 'cmake' 'nasm' 'pkgconf' 'asciidoctor')
-conflicts=('octa-bin')
+conflicts=('dbmaster-bin')
 options=(!lto)
-source=("octa-$pkgver.tar.gz")
+source=("dbmaster-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 prepare() {
@@ -73,16 +73,16 @@ build() {
     export CARGO_BUILD_JOBS="$(nproc)"
     export MAKEFLAGS="-j$(nproc)"
     cargo build --frozen --release
-    asciidoctor -b manpage docs/cli/octa.1.adoc -o octa.1
+    asciidoctor -b manpage docs/cli/dbmaster.1.adoc -o dbmaster.1
 }
 
 package() {
     cd "$pkgname-$pkgver"
-    install -Dm755 "target/release/octa" "$pkgdir/usr/bin/octa"
-    install -Dm644 "assets/octa.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/octa.svg"
-    install -Dm644 "pkg/linux/octa.desktop" "$pkgdir/usr/share/applications/octa.desktop"
+    install -Dm755 "target/release/dbmaster" "$pkgdir/usr/bin/dbmaster"
+    install -Dm644 "assets/dbmaster.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/dbmaster.svg"
+    install -Dm644 "pkg/linux/dbmaster.desktop" "$pkgdir/usr/share/applications/dbmaster.desktop"
     install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-    install -Dm644 "octa.1" "$pkgdir/usr/share/man/man1/octa.1"
+    install -Dm644 "dbmaster.1" "$pkgdir/usr/share/man/man1/dbmaster.1"
 }
 PKGBUILD_EOF
 
@@ -103,23 +103,23 @@ else
 	cargo build --release 2>&1
 	sed -i 's/^version = .*/version = "0.0.0-dev"/' Cargo.toml
 
-	cp "$REPO_DIR/target/release/octa" "$BUILD_DIR/octa"
-	cp "$REPO_DIR/assets/octa.svg" "$BUILD_DIR/octa.svg"
-	cp "$REPO_DIR/pkg/linux/octa.desktop" "$BUILD_DIR/octa.desktop"
+	cp "$REPO_DIR/target/release/dbmaster" "$BUILD_DIR/dbmaster"
+	cp "$REPO_DIR/assets/dbmaster.svg" "$BUILD_DIR/dbmaster.svg"
+	cp "$REPO_DIR/pkg/linux/dbmaster.desktop" "$BUILD_DIR/dbmaster.desktop"
 	cp "$REPO_DIR/LICENSE" "$BUILD_DIR/LICENSE"
 	# Render the man page from the asciidoc source so the local-test
-	# binary package matches what the AUR octa-bin / release tarball ship.
+	# binary package matches what the AUR dbmaster-bin / release tarball ship.
 	if command -v asciidoctor &>/dev/null; then
-		asciidoctor -b manpage "$REPO_DIR/docs/cli/octa.1.adoc" -o "$BUILD_DIR/octa.1"
+		asciidoctor -b manpage "$REPO_DIR/docs/cli/dbmaster.1.adoc" -o "$BUILD_DIR/dbmaster.1"
 	else
 		echo "WARNING: asciidoctor not found; the local-test binary package won't include the man page."
 		# Touch a placeholder so the PKGBUILD source list still resolves.
-		: >"$BUILD_DIR/octa.1"
+		: >"$BUILD_DIR/dbmaster.1"
 	fi
 
 	cat >"$BUILD_DIR/PKGBUILD" <<'PKGBUILD_EOF'
 # Local test build (binary) — not for AUR
-pkgname=octa-bin
+pkgname=dbmaster-bin
 pkgver=VERSION_PLACEHOLDER
 pkgrel=1
 pkgdesc="A modular multi-format data viewer and editor (pre-compiled)"
@@ -127,17 +127,17 @@ arch=('x86_64')
 url="https://github.com/thorstenfoltz/octa"
 license=('MIT')
 depends=('gtk3' 'libxcb' 'libxkbcommon' 'openssl' 'fontconfig' 'freetype2' 'harfbuzz' 'fribidi')
-provides=('octa')
-conflicts=('octa')
-source=('octa' 'octa.svg' 'octa.desktop' 'LICENSE' 'octa.1')
+provides=('dbmaster')
+conflicts=('dbmaster')
+source=('dbmaster' 'dbmaster.svg' 'dbmaster.desktop' 'LICENSE' 'dbmaster.1')
 sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
-    install -Dm755 "$srcdir/octa" "$pkgdir/usr/bin/octa"
-    install -Dm644 "$srcdir/octa.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/octa.svg"
-    install -Dm644 "$srcdir/octa.desktop" "$pkgdir/usr/share/applications/octa.desktop"
-    install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/octa/LICENSE"
-    [[ -s "$srcdir/octa.1" ]] && install -Dm644 "$srcdir/octa.1" "$pkgdir/usr/share/man/man1/octa.1"
+    install -Dm755 "$srcdir/dbmaster" "$pkgdir/usr/bin/dbmaster"
+    install -Dm644 "$srcdir/dbmaster.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/dbmaster.svg"
+    install -Dm644 "$srcdir/dbmaster.desktop" "$pkgdir/usr/share/applications/dbmaster.desktop"
+    install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/dbmaster/LICENSE"
+    [[ -s "$srcdir/dbmaster.1" ]] && install -Dm644 "$srcdir/dbmaster.1" "$pkgdir/usr/share/man/man1/dbmaster.1"
 }
 PKGBUILD_EOF
 
@@ -147,15 +147,15 @@ PKGBUILD_EOF
 	cd "$BUILD_DIR"
 	makepkg -sf
 
-	PKG="$BUILD_DIR/octa-bin-${VERSION}-1-${ARCH}.pkg.tar.zst"
+	PKG="$BUILD_DIR/dbmaster-bin-${VERSION}-1-${ARCH}.pkg.tar.zst"
 	printf -v INSTALL_CMD 'paru -U %q' "$PKG"
 	echo ""
 	echo "Done! Install with:"
 	echo "$INSTALL_CMD"
 fi
 
-PKGNAME="octa"
-[[ "$TYPE" == "binary" ]] && PKGNAME="octa-bin"
+PKGNAME="dbmaster"
+[[ "$TYPE" == "binary" ]] && PKGNAME="dbmaster-bin"
 echo ""
 echo "Remove with:  paru -R $PKGNAME"
 

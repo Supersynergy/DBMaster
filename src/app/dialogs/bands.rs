@@ -1,6 +1,6 @@
 //! "Number bands" dialog (Columns menu): numbers into labelled bands, or
 //! labelled bands back into numbers, as a new column right after the source.
-//! The work is `octa::data::bands`, shared with `--bands` and the MCP tool
+//! The work is `dbmaster::data::bands`, shared with `--bands` and the MCP tool
 //! `number_bands`. One undo step. A database tab bands the loaded rows.
 
 use std::time::Instant;
@@ -8,11 +8,11 @@ use std::time::Instant;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::bands::{self, Back, BandBy, BandSpec};
-use octa::i18n::t;
-use octa::ui::control_row::{control_grid, control_row, control_text_edit};
-use octa::ui::menu_entry::disabled_tip;
-use octa::ui::settings::{
+use dbmaster::data::bands::{self, Back, BandBy, BandSpec};
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::{control_grid, control_row, control_text_edit};
+use dbmaster::ui::menu_entry::disabled_tip;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -241,10 +241,10 @@ pub(crate) fn render_bands_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             if st.col.is_some()
                 && let Some(why) = &why_not
             {
-                octa::ui::message::selectable_message(ui, ui.visuals().warn_fg_color, why);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().warn_fg_color, why);
             }
             if let Some(e) = &st.error {
-                octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
             }
         });
     });

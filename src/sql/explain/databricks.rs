@@ -112,7 +112,7 @@ pub fn parse(text: &str) -> Result<Vec<PlanStep>> {
         });
     }
     if out.is_empty() {
-        bail!("Databricks returned a plan Octa could not read");
+        bail!("Databricks returned a plan DBMaster could not read");
     }
     Ok(out)
 }

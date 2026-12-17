@@ -1,7 +1,7 @@
 //! One transient target series for a linear line chart.
 use eframe::egui;
-use octa::data::chart::{ChartConfig, ChartData, ChartKind, ChartPrep, ChartSeries, SeriesStyle};
-use octa::i18n::t;
+use dbmaster::data::chart::{ChartConfig, ChartData, ChartKind, ChartPrep, ChartSeries, SeriesStyle};
+use dbmaster::i18n::t;
 
 use crate::app::state::TabState;
 use crate::ui::theme::ThemeColors;
@@ -39,10 +39,10 @@ fn number(text: &str) -> Option<f64> {
 pub(super) fn draw_controls(ui: &mut egui::Ui, tab: &mut TabState, colors: &ThemeColors) {
     let supported = supports(&tab.chart_config);
     let hint = t("chart.target_line_hint");
-    octa::ui::control_row::control_row(ui, |ui| {
+    dbmaster::ui::control_row::control_row(ui, |ui| {
         let label = ui.label(t("chart.target_line")).on_hover_text(&hint);
         ui.add_enabled_ui(supported, |ui| {
-            octa::ui::control_row::control_text_edit(
+            dbmaster::ui::control_row::control_text_edit(
                 ui,
                 112.0,
                 egui::TextEdit::singleline(&mut tab.chart_buffers.target_line)
@@ -112,6 +112,7 @@ pub(super) fn append(prep: &mut ChartPrep, cfg: &ChartConfig, input: &str) -> Op
     series.push(ChartSeries {
         name: format!("{}: {}", t("chart.target_line"), input.trim()),
         points: vec![[low, target], [high, target]],
+        gaps: Vec::new(),
     });
     Some(slot)
 }

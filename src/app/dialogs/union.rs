@@ -2,17 +2,17 @@
 //!
 //! The user picks two or more open tabs to stack row-by-row, then reviews a
 //! reconciliation plan: one row per merged column with a keep checkbox and a
-//! target-type dropdown, pre-filled by [`octa::data::union::plan_union`].
+//! target-type dropdown, pre-filled by [`dbmaster::data::union::plan_union`].
 //!
-//! Applying calls [`octa::data::union::union_tables`] and opens the result in
+//! Applying calls [`dbmaster::data::union::union_tables`] and opens the result in
 //! a new tab (same pattern as the Pivot dialog). The active tab is pre-ticked
 //! when the dialog opens.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::union::{UnionPlan, plan_union, union_tables};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::union::{UnionPlan, plan_union, union_tables};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{OctaApp, TabState, UnionPrep, UnionProgress, UnionState};
 
@@ -78,7 +78,7 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "union_header",
-            RichText::new(octa::i18n::t("union.title")),
+            RichText::new(dbmaster::i18n::t("union.title")),
             &mut size,
         ) {
             close = true;
@@ -91,12 +91,12 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("union_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("union.apply")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("union.apply")).clicked() {
                         apply = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("union.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("union.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -106,7 +106,7 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::CentralPanel::default().show(ui, |ui| {
             // --- Source picker ---
             ui.label(
-                RichText::new(octa::i18n::t("union.sources_label"))
+                RichText::new(dbmaster::i18n::t("union.sources_label"))
                     .strong()
                     .size(13.0),
             );
@@ -146,8 +146,8 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 });
 
             ui.add_space(8.0);
-            ui.checkbox(&mut st.ignore_case, octa::i18n::t("union.ignore_case"))
-                .on_hover_text(octa::i18n::t("union.ignore_case_hint"));
+            ui.checkbox(&mut st.ignore_case, dbmaster::i18n::t("union.ignore_case"))
+                .on_hover_text(dbmaster::i18n::t("union.ignore_case_hint"));
 
             ui.add_space(8.0);
             ui.separator();
@@ -155,7 +155,7 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             // --- Reconciliation plan ---
             if !st.plan.columns.is_empty() {
                 ui.label(
-                    RichText::new(octa::i18n::t("union.columns_label"))
+                    RichText::new(dbmaster::i18n::t("union.columns_label"))
                         .strong()
                         .size(13.0),
                 );
@@ -163,13 +163,13 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 // Header row.
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(octa::i18n::t("union.keep_col"))
+                        RichText::new(dbmaster::i18n::t("union.keep_col"))
                             .size(11.0)
                             .color(ui.visuals().weak_text_color()),
                     );
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new(octa::i18n::t("union.type_col"))
+                        RichText::new(dbmaster::i18n::t("union.type_col"))
                             .size(11.0)
                             .color(ui.visuals().weak_text_color()),
                     );
@@ -181,7 +181,7 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         for (ci, col) in st.plan.columns.iter_mut().enumerate() {
-                            octa::ui::control_row::control_line(ui, |ui| {
+                            dbmaster::ui::control_row::control_line(ui, |ui| {
                                 // Keep checkbox.
                                 ui.checkbox(&mut col.include, col.name.as_str());
 
@@ -216,7 +216,7 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             // Inline error.
             if let Some(err) = &st.error {
                 ui.add_space(6.0);
-                octa::ui::message::selectable_message_sized(
+                dbmaster::ui::message::selectable_message_sized(
                     ui,
                     ui.visuals().error_fg_color,
                     err,
@@ -296,7 +296,7 @@ fn source_labels(app: &OctaApp, st: &UnionState) -> Vec<String> {
 
 /// Recompute the `UnionPlan` from the currently-selected tabs.
 fn recompute_plan(app: &OctaApp, selected: &[bool], ignore_case: bool) -> UnionPlan {
-    let schemas: Vec<&[octa::data::ColumnInfo]> = app
+    let schemas: Vec<&[dbmaster::data::ColumnInfo]> = app
         .tabs
         .iter()
         .enumerate()
@@ -315,11 +315,11 @@ fn recompute_plan(app: &OctaApp, selected: &[bool], ignore_case: bool) -> UnionP
 
 /// Recompute the `UnionPlan` from the currently-selected files (file mode).
 fn recompute_plan_for_files(
-    tables: &[octa::data::DataTable],
+    tables: &[dbmaster::data::DataTable],
     selected: &[bool],
     ignore_case: bool,
 ) -> UnionPlan {
-    let schemas: Vec<&[octa::data::ColumnInfo]> = tables
+    let schemas: Vec<&[dbmaster::data::ColumnInfo]> = tables
         .iter()
         .enumerate()
         .filter(|(i, _)| selected.get(*i).copied().unwrap_or(false))
@@ -339,7 +339,7 @@ fn recompute_plan_for_files(
 fn apply_union(app: &mut OctaApp, st: &UnionState) -> Result<(), String> {
     // Sources are either files read from disk (picked in the sidebar) or
     // snapshots of the selected open tabs.
-    let owned_tables: Vec<octa::data::DataTable> = if !st.file_sources.is_empty() {
+    let owned_tables: Vec<dbmaster::data::DataTable> = if !st.file_sources.is_empty() {
         st.file_tables
             .iter()
             .enumerate()
@@ -360,10 +360,10 @@ fn apply_union(app: &mut OctaApp, st: &UnionState) -> Result<(), String> {
             .collect()
     };
     if owned_tables.len() < 2 {
-        return Err(octa::i18n::t("union.need_two"));
+        return Err(dbmaster::i18n::t("union.need_two"));
     }
 
-    let borrow_refs: Vec<&octa::data::DataTable> = owned_tables.iter().collect();
+    let borrow_refs: Vec<&dbmaster::data::DataTable> = owned_tables.iter().collect();
 
     let result = union_tables(&borrow_refs, &st.plan).map_err(|e| format!("{e:#}"))?;
 
@@ -374,8 +374,8 @@ fn apply_union(app: &mut OctaApp, st: &UnionState) -> Result<(), String> {
     // plain Save overwrite the first input. The *format* is inherited when all
     // inputs agree, so Save As defaults back to e.g. JSON.
     new_tab.table.source_path = None;
-    new_tab.table.format_name = octa::data::union::shared_format_name(&borrow_refs);
-    new_tab.custom_tab_label = Some(octa::i18n::t("union.title"));
+    new_tab.table.format_name = dbmaster::data::union::shared_format_name(&borrow_refs);
+    new_tab.custom_tab_label = Some(dbmaster::i18n::t("union.title"));
     new_tab.filter_dirty = true;
     if new_tab.table.row_count() > 0 && new_tab.table.col_count() > 0 {
         new_tab.table_state.selected_cell = Some((0, 0));
@@ -400,13 +400,13 @@ impl OctaApp {
     /// dialog; the status bar shows a spinner with a done/total count meanwhile.
     pub(crate) fn open_union_for_files(&mut self, files: Vec<(std::path::PathBuf, String)>) {
         let (tx, rx) = std::sync::mpsc::channel();
-        let progress = UnionProgress::new(&octa::i18n::t("union.reading"), files.len());
+        let progress = UnionProgress::new(&dbmaster::i18n::t("union.reading"), files.len());
         let done = progress.done.clone();
         std::thread::spawn(move || {
             // Own registry inside the worker (`FormatRegistry::new` is cheap and
             // IO-free), so no borrow of `self.registry` crosses the thread -
             // same trick as the background single-file load.
-            let registry = octa::formats::FormatRegistry::new();
+            let registry = dbmaster::formats::FormatRegistry::new();
             let mut file_sources = Vec::new();
             let mut file_names = Vec::new();
             let mut file_tables = Vec::new();
@@ -415,7 +415,7 @@ impl OctaApp {
                 let read = registry
                     .reader_for_path(&path)
                     .ok_or_else(|| {
-                        anyhow::anyhow!(octa::i18n::t("msg.no_reader").replace("{file}", &name))
+                        anyhow::anyhow!(dbmaster::i18n::t("msg.no_reader").replace("{file}", &name))
                     })
                     .and_then(|r| r.read_file(&path));
                 match read {
@@ -454,7 +454,7 @@ impl OctaApp {
                 self.union_prep = None;
                 self.union_progress = None;
                 self.status_message =
-                    Some((octa::i18n::t("union.need_two"), std::time::Instant::now()));
+                    Some((dbmaster::i18n::t("union.need_two"), std::time::Instant::now()));
             }
         }
     }
@@ -464,17 +464,17 @@ impl OctaApp {
         &mut self,
         file_sources: Vec<std::path::PathBuf>,
         file_names: Vec<String>,
-        file_tables: Vec<octa::data::DataTable>,
+        file_tables: Vec<dbmaster::data::DataTable>,
         skipped: usize,
     ) {
         if file_tables.len() < 2 {
             self.status_message =
-                Some((octa::i18n::t("union.need_two"), std::time::Instant::now()));
+                Some((dbmaster::i18n::t("union.need_two"), std::time::Instant::now()));
             return;
         }
         if skipped > 0 {
             self.status_message = Some((
-                format!("{} {skipped}", octa::i18n::t("union_tree.skipped")),
+                format!("{} {skipped}", dbmaster::i18n::t("union_tree.skipped")),
                 std::time::Instant::now(),
             ));
         }
@@ -486,7 +486,7 @@ impl OctaApp {
             selected_tabs: Vec::new(),
             plan,
             error: None,
-            size: octa::ui::settings::DialogSize::default(),
+            size: dbmaster::ui::settings::DialogSize::default(),
             file_sources,
             file_names,
             file_tables,

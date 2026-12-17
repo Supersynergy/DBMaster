@@ -6,7 +6,7 @@
 //! was underneath - the Update, Report AI and Repair windows worst of all,
 //! since they had no resize either.
 //!
-//! `octa::ui::settings::center_on_first_show` is the replacement: it centres a
+//! `dbmaster::ui::settings::center_on_first_show` is the replacement: it centres a
 //! window through `default_pos` the first time it is shown and then lets egui
 //! remember wherever the user drags it.
 

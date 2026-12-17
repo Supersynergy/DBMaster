@@ -54,7 +54,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     if let Some((_, src)) = ctx.db_tab(&source) {
         let mut c = ctx.db_tab_connect(src)?;
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        let rows = octa::db::pushdown::count_rows(&mut *c, src, &cancel)?;
+        let rows = dbmaster::db::pushdown::count_rows(&mut *c, src, &cancel)?;
         let mut out = Map::new();
         out.insert("row_count".to_string(), Value::from(rows));
         out.insert("initial_load_capped".to_string(), Value::Bool(false));
@@ -63,13 +63,13 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let dt = ctx.resolve(&source)?;
     let row_count = dt.row_count();
     let initial_load_cap = if p.unlimited {
         usize::MAX
     } else {
-        octa::formats::initial_load_rows()
+        dbmaster::formats::initial_load_rows()
     };
     let capped = !p.unlimited && row_count >= initial_load_cap;
     let mut out = Map::new();

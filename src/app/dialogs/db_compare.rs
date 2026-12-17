@@ -2,8 +2,8 @@
 //! table on a saved connection, or against an object in cloud storage.
 //!
 //! No new comparison logic: the database side is read by
-//! `octa::db::fetch_table`, the cloud side is downloaded by
-//! `octa::cloud::fetch_url_to_temp` and read through the normal registry, and
+//! `dbmaster::db::fetch_table`, the cloud side is downloaded by
+//! `dbmaster::cloud::fetch_url_to_temp` and read through the normal registry, and
 //! both go into `compare::compare_join`, the same engine behind file-vs-file
 //! `--diff --diff-mode join`. The read runs on a worker thread (it opens a
 //! network connection and may shell out to a cloud CLI for a token), and the
@@ -15,10 +15,10 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::DataTable;
-use octa::db::DbEngine;
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::DataTable;
+use dbmaster::db::DbEngine;
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
 
@@ -47,7 +47,7 @@ pub(crate) enum CompareSource {
 /// thread so a missing table name or URL reports without spawning anything.
 enum SideB {
     Db {
-        conn: Box<octa::db::DbConnection>,
+        conn: Box<dbmaster::db::DbConnection>,
         catalog: Option<String>,
         schema: String,
         table: String,
@@ -79,9 +79,15 @@ pub(crate) struct DbCompareState {
 /// `public`, while a MySQL "schema" is the database itself.
 fn default_schema(engine: DbEngine, database: &str) -> String {
     match engine {
-        DbEngine::Postgres | DbEngine::Redshift => "public".to_string(),
+        DbEngine::Postgres | DbEngine::Redshift | DbEngine::CockroachDb | DbEngine::YugabyteDb => {
+            "public".to_string()
+        }
         // A file's Database field is its path.
         DbEngine::DuckDb | DbEngine::Sqlite => "main".to_string(),
+        // Elasticsearch, OpenSearch and DynamoDB have one level of tables, listed
+        // under `main` as a SQLite file's are; Firestore's usual database.
+        DbEngine::Elasticsearch | DbEngine::OpenSearch | DbEngine::DynamoDb => "main".to_string(),
+        DbEngine::Firestore => "(default)".to_string(),
         _ => database.to_string(),
     }
 }
@@ -185,6 +191,8 @@ impl OctaApp {
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
+        // The status column names the rows by the tab and the remote table.
+        let labels = dbmaster::data::compare::CompareLabels::named(&tab.name(), &db_label);
         // Snapshot with edits applied: the comparison must reflect what the
         // user sees, not what was last saved.
         let mut left = tab.table.clone();
@@ -207,7 +215,7 @@ impl OctaApp {
         let settings = self.settings.clone();
         let ctx = ctx.clone();
 
-        let task = self.long_tasks.start(octa::i18n::t("dbcmp.title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("dbcmp.title"));
         std::thread::spawn(move || {
             let _task = task;
             let outcome = (|| -> anyhow::Result<CompareOutcome> {
@@ -219,10 +227,10 @@ impl OctaApp {
                         table,
                     } => {
                         let secret =
-                            octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+                            dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
                         let ssh_secret =
-                            octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
-                        octa::db::fetch_table::fetch_table(
+                            dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+                        dbmaster::db::fetch_table::fetch_table(
                             &conn,
                             secret.as_deref(),
                             ssh_secret.as_deref(),
@@ -234,18 +242,19 @@ impl OctaApp {
                     // A cloud object is just a file: download it, then read it
                     // through the same registry every other read uses.
                     SideB::Cloud(url) => {
-                        let tmp = octa::cloud::fetch_url_to_temp(&url, &settings)?;
+                        let tmp = dbmaster::cloud::fetch_url_to_temp(&url, &settings)?;
                         let cap = settings.max_decompressed();
-                        octa::formats::read_table_auto(&tmp, None, cap)?
+                        dbmaster::formats::read_table_auto(&tmp, None, cap)?
                     }
                 };
-                let cap = octa::formats::initial_load_rows();
+                let cap = dbmaster::formats::initial_load_rows();
                 let capped = right.row_count() >= cap || left.row_count() >= cap;
                 let result =
-                    octa::data::compare::compare_join(&left, &right, &key_names, &options)?;
+                    dbmaster::data::compare::compare_join(&left, &right, &key_names, &options)?;
                 Ok(CompareOutcome {
-                    table: crate::compare_output::CompareOutput::new(&left, &right, &result, true)
-                        .to_table(),
+                    table: dbmaster::data::compare::build_compare_table(
+                        &left, &right, &result, &labels,
+                    ),
                     capped,
                     db_label,
                     within_tolerance: result.within_tolerance,
@@ -262,12 +271,6 @@ impl OctaApp {
     /// Open a finished comparison in a detached tab, the same way Summary and
     /// File internals do.
     fn open_compare_result_tab(&mut self, outcome: CompareOutcome) {
-        let default_search_mode = self.settings.default_search_mode;
-        let mut new_tab = super::super::state::TabState::new(default_search_mode);
-        new_tab.table = outcome.table;
-        new_tab.table.source_path = None;
-        new_tab.table.format_name = None;
-        new_tab.custom_tab_label = Some(format!("{} - {}", t("dbcmp.tab_label"), outcome.db_label));
         let mut notes = Vec::new();
         if outcome.capped {
             notes.push(t("dbcmp.capped_note"));
@@ -275,6 +278,19 @@ impl OctaApp {
         if outcome.within_tolerance > 0 {
             notes.push(t("cmptol.within").replace("{n}", &outcome.within_tolerance.to_string()));
         }
+        self.open_compare_table(outcome.table, &outcome.db_label, notes);
+    }
+
+    /// A comparison's table in a detached tab named "Compare - `what`", its
+    /// notes as the tab's banner. Shared by this dialog and the Compare
+    /// view's **Open as table**.
+    pub(crate) fn open_compare_table(&mut self, table: DataTable, what: &str, notes: Vec<String>) {
+        let default_search_mode = self.settings.default_search_mode;
+        let mut new_tab = super::super::state::TabState::new(default_search_mode);
+        new_tab.table = table;
+        new_tab.table.source_path = None;
+        new_tab.table.format_name = None;
+        new_tab.custom_tab_label = Some(format!("{} - {what}", t("dbcmp.tab_label")));
         if !notes.is_empty() {
             new_tab.parse_error_banner = Some(notes.join(" "));
         }
@@ -348,7 +364,7 @@ pub(crate) fn render_db_compare_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("db_compare_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if running {
                         ui.spinner();
                         ui.label(t("dbcmp.running"));
@@ -413,7 +429,7 @@ pub(crate) fn render_db_compare_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     .num_columns(2)
                     .spacing([12.0, 8.0])
                     .show(ui, |ui| {
-                        octa::ui::control_row::pin_control_height(ui);
+                        dbmaster::ui::control_row::pin_control_height(ui);
                         ui.label(t("dbcmp.connection"))
                             .on_hover_text(t("dbcmp.connection_hint"));
                         let selected = connections

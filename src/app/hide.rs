@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use super::state::TabState;
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 impl TabState {
     /// The columns **Hide selected columns** would hide.

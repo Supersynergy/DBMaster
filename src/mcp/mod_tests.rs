@@ -13,6 +13,8 @@ fn read_only_drops_write_tools() {
         "convert",
         "transform_columns",
         "anonymize",
+        "pseudonymize",
+        "restore_values",
         "partition_table",
         "write_db_table",
         "copy_db_table",
@@ -35,6 +37,7 @@ fn read_only_drops_write_tools() {
         "grep_files",
         "list_objects",
         "list_db_connections",
+        "list_libraries",
         "list_db_tables",
         "query_db",
         "fuzzy_duplicates",
@@ -61,6 +64,8 @@ fn default_keeps_write_tools() {
         "read_table",
         "transform_columns",
         "anonymize",
+        "pseudonymize",
+        "restore_values",
         "pivot",
         "correlation",
         "grep_files",
@@ -107,4 +112,15 @@ fn a_filter_and_read_only_both_apply() {
         !server.tool_router.has_route("write_table"),
         "read-only still wins over an explicit --mcp-tools write"
     );
+}
+
+/// The startup banner's "[N tools hidden]" counts what this server really
+/// hides. The catalogue also holds the Assistant's own tools, which MCP never
+/// serves, and counting those said 84 hidden for "exactly two tools".
+#[test]
+fn the_banner_counts_only_tools_this_server_has() {
+    let all = OctaMcpServer::tool_router().list_all().len();
+    let hidden =
+        tool_groups::hidden_tools(&["read_table".to_string(), "run_sql".to_string()], &[]).unwrap();
+    assert_eq!(hidden_route_count(&hidden), all - 2);
 }

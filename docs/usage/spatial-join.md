@@ -129,15 +129,15 @@ Nearest against `stores.csv` on the result tab.
 ### The same on the command line
 
 ```sh
-octa --spatial-join samples/features/stores.csv \
+dbmaster --spatial-join samples/features/stores.csv \
      --spatial-layer samples/features/regions.geojson
 
-octa --spatial-join samples/features/customer_locations.csv \
+dbmaster --spatial-join samples/features/customer_locations.csv \
      --spatial-layer samples/features/stores.csv \
      --spatial-op nearest --within-km 100
 ```
 
 ## Command line and MCP
 
-`octa --spatial-join` (see [`--spatial-join`](../cli/spatial-join.md)) and
+`dbmaster --spatial-join` (see [`--spatial-join`](../cli/spatial-join.md)) and
 the [`spatial_join`](../mcp/tools/spatial_join.md) MCP tool do the same.

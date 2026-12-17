@@ -1,15 +1,15 @@
-//! `octa --export-schema <FILE>` - render FILE's column schema as SQL
+//! `dbmaster --export-schema <FILE>` - render FILE's column schema as SQL
 //! DDL / a Pydantic model / a TypeScript interface / JSON Schema / a
 //! Rust struct, printed to stdout.
 //!
 //! The dialect / language is chosen with `-t` / `--target` (see
 //! [`super::SchemaTargetArg`]). The rendering itself is delegated to the
-//! pure `octa::data::schema_export` functions - this file only loads the
+//! pure `dbmaster::data::schema_export` functions - this file only loads the
 //! table and derives a table name from the file stem.
 
 use std::path::PathBuf;
 
-use octa::data::schema_export::SchemaTarget;
+use dbmaster::data::schema_export::SchemaTarget;
 
 pub fn run(path: PathBuf, target: SchemaTarget) -> anyhow::Result<()> {
     let table = super::read_table(&path)?;

@@ -9,9 +9,9 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::quality::build_quality_report;
-use octa::data::shapes::ShapeDetail;
-use octa::db::pushdown::LocalParts;
+use dbmaster::data::quality::build_quality_report;
+use dbmaster::data::shapes::ShapeDetail;
+use dbmaster::db::pushdown::LocalParts;
 
 use crate::mcp::OctaMcpServer;
 
@@ -52,12 +52,12 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let (report, local) = if let Some((snap, src)) = server {
         let mut c = ctx.db_tab_connect(src)?;
         let cancel = AtomicBool::new(false);
-        let total = octa::db::pushdown::count_rows(&mut *c, src, &cancel)?;
-        octa::db::pushdown::quality::run(&mut *c, src, &snap.table, total, shapes, &cancel)?
+        let total = dbmaster::db::pushdown::count_rows(&mut *c, src, &cancel)?;
+        dbmaster::db::pushdown::quality::run(&mut *c, src, &snap.table, total, shapes, &cancel)?
     } else {
         let _g = p
             .unlimited
-            .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+            .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
         let table = ctx.resolve(&source)?;
         (build_quality_report(&table, shapes)?, LocalParts::default())
     };
@@ -70,7 +70,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
             let mut m = Map::new();
             m.insert(
                 "title".to_string(),
-                Value::String(octa::i18n::t(&section.title_key)),
+                Value::String(dbmaster::i18n::t(&section.title_key)),
             );
             m.insert(
                 "table".to_string(),

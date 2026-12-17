@@ -6,7 +6,7 @@
 //! comparison is cross-format: a CSV row and a Parquet row containing the
 //! same logical values hash identically.
 
-use octa::data::{CellValue, DataTable};
+use dbmaster::data::{CellValue, DataTable};
 
 #[path = "../../data/row_key_encoding.rs"]
 mod row_key_encoding;
@@ -53,7 +53,7 @@ pub fn short_hex(digest: &[u8; 32]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octa::data::ColumnInfo;
+    use dbmaster::data::ColumnInfo;
 
     #[test]
     fn comparison_preview_hashes_fields_not_flattened_control_text() {

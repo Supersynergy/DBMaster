@@ -4,8 +4,8 @@ use crate::app::sql_snippets::SqlSnippet;
 fn app_with_one_snippet() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.sql_snippets = vec![SqlSnippet {
         name: "s1".into(),

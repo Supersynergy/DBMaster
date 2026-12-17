@@ -49,7 +49,7 @@ pub struct TurnRequest {
     /// Per-turn running flag (also stored on the session as `running`).
     pub running: Arc<std::sync::atomic::AtomicBool>,
     /// `Some(session_id)` when the tool-call audit log is enabled; each tool
-    /// call is then appended to `<config_dir>/chat_audit/<id>.jsonl`. `None`
+    /// call is then appended to `<config_dir>/assistant/chat_audit/<id>.jsonl`. `None`
     /// disables auditing for the turn.
     pub audit_session: Option<String>,
 }
@@ -241,7 +241,7 @@ fn run_turn(state: &Arc<Mutex<ChatSessionState>>, req: TurnRequest, ctx: &egui::
             // Whatever the reply says, the last thing that ran failed, and a
             // model is not the witness to rely on for that.
             if last_round_failed {
-                set_error_if_current(state, &running, octa::i18n::t("chat.last_tool_failed"));
+                set_error_if_current(state, &running, dbmaster::i18n::t("chat.last_tool_failed"));
             }
             return;
         }
@@ -303,6 +303,10 @@ fn run_turn(state: &Arc<Mutex<ChatSessionState>>, req: TurnRequest, ctx: &egui::
                 (hint, true)
             } else {
                 did_real_work = true;
+                // The question before a connection is used shows this call.
+                if let Some(gate) = &tool_ctx.consent {
+                    gate.set_call(&name, &shown_input);
+                }
                 match super::tools::dispatch(&tool_ctx, &name, input) {
                     Ok(v) => (truncate_for_model(&v.to_string()), false),
                     Err(e) => (e, true),
@@ -367,7 +371,7 @@ fn run_turn(state: &Arc<Mutex<ChatSessionState>>, req: TurnRequest, ctx: &egui::
             set_error_if_current(
                 state,
                 &running,
-                octa::i18n::t("chat.tool_stuck")
+                dbmaster::i18n::t("chat.tool_stuck")
                     .replace("{tool}", tool)
                     .replace("{error}", &short),
             );

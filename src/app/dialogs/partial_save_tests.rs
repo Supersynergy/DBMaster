@@ -2,7 +2,7 @@
 //! visible, on the tab. The file pickers of PDF and workbook need a desktop, so those
 //! two are pinned through the helper they both call.
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use crate::app::state::{OctaApp, ReportState};
 
@@ -19,8 +19,8 @@ fn two_rows() -> DataTable {
 fn app_with(total: Option<usize>) -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs[0].table = two_rows();
     app.tabs[0].table.total_rows = total;
@@ -28,7 +28,7 @@ fn app_with(total: Option<usize>) -> OctaApp {
 }
 
 fn banner() -> String {
-    octa::i18n::t("dialog.swb_partial").replace("{n}", "2")
+    dbmaster::i18n::t("dialog.swb_partial").replace("{n}", "2")
 }
 
 #[test]

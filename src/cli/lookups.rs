@@ -1,11 +1,11 @@
-//! `octa --lookups FILE [--lookups-min 0.95]` - columns that always follow
+//! `dbmaster --lookups FILE [--lookups-min 0.95]` - columns that always follow
 //! another column (a customer's name and city following its ID). One row per
 //! key and following column, with how consistently it follows.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use octa::data::lookups::{DEFAULT_MIN_CONSISTENCY, find_lookups, findings_table};
+use dbmaster::data::lookups::{DEFAULT_MIN_CONSISTENCY, find_lookups, findings_table};
 
 use super::OutputFormat;
 use super::output::write_table;

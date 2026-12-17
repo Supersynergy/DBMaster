@@ -1,9 +1,9 @@
 use arrow::array::*;
 use arrow::datatypes::{DataType, Field, Int8Type, Int32Type, Int64Type, Schema, TimeUnit};
 use arrow::record_batch::RecordBatch;
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::FormatReader;
-use octa::formats::parquet_reader::*;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::parquet_reader::*;
 use parquet::arrow::ArrowWriter;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -456,7 +456,7 @@ fn test_parquet_out_of_range_narrow_int_becomes_null() {
 /// `build_arrow_array`, so a multi-typed table must round-trip there too.
 #[test]
 fn test_arrow_ipc_round_trip_narrow_types() {
-    use octa::formats::arrow_ipc_reader::ArrowIpcReader;
+    use dbmaster::formats::arrow_ipc_reader::ArrowIpcReader;
     let table = DataTable {
         columns: vec![
             ColumnInfo {
@@ -688,6 +688,33 @@ fn test_parquet_dictionary_time_and_list_cells_read_as_values() {
     assert_eq!(again.rows[0][2], CellValue::Time(3_723_000_000_000));
 }
 
+/// An all-empty pandas column is stored with the type `Null`. Arrow reports none
+/// of its values as null, so each cell read as empty text.
+#[test]
+fn test_parquet_null_column_reads_as_missing() {
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("id", DataType::Int64, true),
+        Field::new("empty", DataType::Null, true),
+    ]));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        vec![
+            Arc::new(Int64Array::from(vec![1, 2])),
+            Arc::new(NullArray::new(2)),
+        ],
+    )
+    .unwrap();
+    let f = tempfile::NamedTempFile::with_suffix(".parquet").unwrap();
+    let mut writer =
+        ArrowWriter::try_new(std::fs::File::create(f.path()).unwrap(), schema, None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+
+    let t = ParquetReader.read_file(f.path()).unwrap();
+    assert_eq!(t.rows[0][1], CellValue::Null);
+    assert_eq!(t.rows[1][1], CellValue::Null);
+}
+
 #[test]
 fn time_and_duration_columns_round_trip_through_parquet() {
     use arrow::array::{
@@ -749,7 +776,7 @@ fn durations_as_integer_microseconds_read_back_as_bigint_in_duckdb() {
         rows: vec![vec![CellValue::Duration(90_000_000_000)]],
         ..DataTable::empty()
     };
-    let opts = octa::formats::write_options::ParquetOptions {
+    let opts = dbmaster::formats::write_options::ParquetOptions {
         duration_as_integer: true,
         ..Default::default()
     };
@@ -789,7 +816,7 @@ fn a_month_interval_reads_as_text_for_the_whole_column() {
             .unwrap();
     w.write(&batch).unwrap();
     w.finish().unwrap();
-    let t = octa::formats::read_table_auto(&path, None, u64::MAX).unwrap();
+    let t = dbmaster::formats::read_table_auto(&path, None, u64::MAX).unwrap();
     assert_eq!(t.columns[0].data_type, "Utf8");
     assert_eq!(t.rows[0][0], CellValue::String("1 day 01:00:00".into()));
     assert!(matches!(&t.rows[1][0], CellValue::String(s) if s.contains("mon")));

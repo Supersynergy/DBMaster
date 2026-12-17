@@ -2,20 +2,49 @@
 //! open, and dispatch their actions back to `OctaApp`.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
-use octa::cloud::{CloudConnection, CloudKind};
-use octa::ui;
+use dbmaster::cloud::{CloudConnection, CloudKind};
+use dbmaster::ui;
 
 use super::cloud_browser::{CloudSelection, ConnPrefix, ListState, SignInState};
 use super::cloud_tree::{self, CloudTreeAction, TreeCtx};
 use super::db_browser::{ConnSchema, DbListState};
 use super::db_tree::{self, DbTreeAction};
+use super::sidebar_hidden;
 use super::state::OctaApp;
 
 impl OctaApp {
+    pub(crate) fn choose_folder_in_file_manager(&self, ctx: &egui::Context) {
+        if let Some(dir) = rfd::FileDialog::new()
+            .set_title(dbmaster::i18n::t("start.open_folder_external"))
+            .pick_folder()
+        {
+            self.open_folder_in_file_manager(dir, ctx);
+        }
+    }
+
+    pub(crate) fn open_folder_in_file_manager(&self, dir: PathBuf, ctx: &egui::Context) {
+        let messages = self.pending_status_msgs.clone();
+        let ctx = ctx.clone();
+        let failure = dbmaster::i18n::t("msg.open_failed");
+        std::thread::spawn(move || {
+            if let Err(error) = dbmaster::platform::open_folder_in_file_manager(&dir) {
+                if let Ok(mut messages) = messages.lock() {
+                    messages.push(
+                        failure
+                            .replace("{file}", &dir.display().to_string())
+                            .replace("{error}", &error.to_string()),
+                    );
+                }
+                ctx.request_repaint();
+            }
+        });
+    }
+
     pub(crate) fn render_sidebar(&mut self, parent_ui: &mut egui::Ui) {
         let cloud_visible = self.cloud_browser.visible;
         let db_visible = self.db_browser.visible;
@@ -39,7 +68,7 @@ impl OctaApp {
                 set.insert(e.trim_start_matches('.').to_ascii_lowercase());
             }
             // Recipes open the Apply recipe dialog, so they belong in the tree.
-            set.insert(octa::data::recipe::EXTENSION.to_string());
+            set.insert(dbmaster::data::recipe::EXTENSION.to_string());
             Some(set)
         } else {
             None
@@ -48,7 +77,14 @@ impl OctaApp {
         // Cloud data the body closure reads. Cloned/Arc-cloned so the closure
         // borrows locals, not `self` (mirrors how the directory tree extracts
         // `state` before the panel).
-        let connections: Vec<CloudConnection> = self.settings.cloud_connections.clone();
+        // Hidden ones go to the tree's Hidden section instead of its list.
+        let (connections, cloud_hidden) = sidebar_hidden::split(
+            &self.settings.cloud_connections,
+            &self.settings.hidden_in_sidebar,
+            sidebar_hidden::Kind::Cloud,
+            |c: &CloudConnection| c.id.as_str(),
+            |c: &CloudConnection| c.name.as_str(),
+        );
         // Memoise the two per-connection lookups that touch the OS (CLI on
         // PATH; secret in keyring) so they run once, not every repaint. Copies
         // are passed into the renderer, which therefore never does IO.
@@ -57,15 +93,15 @@ impl OctaApp {
                 self.cloud_browser
                     .cli_cache
                     .entry(conn.kind)
-                    .or_insert_with(|| octa::cloud::cli_available(conn.kind));
+                    .or_insert_with(|| dbmaster::cloud::cli_available(conn.kind));
                 let id = conn.id.clone();
                 if !self.cloud_browser.secret_cache.contains_key(&id) {
                     let present = !matches!(
-                        octa::ui::settings::cloud_secrets::cloud_secret_storage(
+                        dbmaster::ui::settings::cloud_secrets::cloud_secret_storage(
                             &id,
                             &self.settings
                         ),
-                        octa::ui::settings::secrets::KeyStorage::None
+                        dbmaster::ui::settings::secrets::KeyStorage::None
                     );
                     self.cloud_browser.secret_cache.insert(id, present);
                 }
@@ -89,7 +125,13 @@ impl OctaApp {
         let cloud_search_arc = self.cloud_browser.search.clone();
 
         // Database-browser data the body closure reads (same borrow dance).
-        let db_connections: Vec<octa::db::DbConnection> = self.settings.db_connections.clone();
+        let (db_connections, db_hidden) = sidebar_hidden::split(
+            &self.settings.db_connections,
+            &self.settings.hidden_in_sidebar,
+            sidebar_hidden::Kind::Db,
+            |c: &dbmaster::db::DbConnection| c.id.as_str(),
+            |c: &dbmaster::db::DbConnection| c.name.as_str(),
+        );
         let db_expanded: HashSet<ConnSchema> = self.db_browser.expanded.clone();
         let db_listings_arc: Arc<Mutex<HashMap<ConnSchema, DbListState>>> =
             self.db_browser.listings.clone();
@@ -111,9 +153,9 @@ impl OctaApp {
         let allowed_ref = allowed_exts.as_ref();
         // Read-only view of the marks cache: the tree body closure holds a
         // mutable borrow of `directory_tree`, and these are disjoint fields.
-        let git_marks_lookup: Option<&dyn octa::git::marks::MarksLookup> =
+        let git_marks_lookup: Option<&dyn dbmaster::git::marks::MarksLookup> =
             (self.settings.git_marks_uncommitted || self.settings.git_marks_branch)
-                .then_some(&self.git_marks as &dyn octa::git::marks::MarksLookup);
+                .then_some(&self.git_marks as &dyn dbmaster::git::marks::MarksLookup);
         let mut dir_state = self.directory_tree.as_mut();
 
         let content_rect = parent_ui.ctx().content_rect();
@@ -160,6 +202,7 @@ impl OctaApp {
                         cloud_action = cloud_tree::render_cloud_tree(
                             ui,
                             &connections,
+                            &cloud_hidden,
                             &tree_ctx,
                             &mut cloud_query,
                         );
@@ -177,12 +220,14 @@ impl OctaApp {
                         db_action = db_tree::render_db_tree(
                             ui,
                             &db_connections,
+                            &db_hidden,
                             &listings,
                             &db_expanded,
                             &sign_in,
                             db_tree::DbTreeSearch {
                                 query: &mut db_query,
-                                results: &search.state,
+                                results: search.state(),
+                                warning: search.warning(),
                             },
                         );
                     }
@@ -246,6 +291,18 @@ impl OctaApp {
         if cloud_action.close {
             self.cloud_browser.visible = false;
         }
+        if let Some(key) = cloud_action.hide {
+            self.set_sidebar_hidden(key, true);
+        }
+        if let Some(key) = cloud_action.show {
+            self.set_sidebar_hidden(key, false);
+        }
+        if let Some((name, connection, key)) = cloud_action.add_library {
+            self.open_library_form_for(
+                &name,
+                dbmaster::sql::library::LibrarySource::Cloud { connection, key },
+            );
+        }
         if cloud_action.add_connection {
             // `open` already clears the cloud form, so the Cloud section comes
             // up expanded with a blank connection ready to fill in.
@@ -297,6 +354,9 @@ impl OctaApp {
         if let Some((targets, op)) = cloud_action.object_op {
             self.open_cloud_transfer(targets, op);
         }
+        if let Some((conn_id, key)) = cloud_action.versions {
+            self.open_cloud_versions(&conn_id, key);
+        }
         if let Some(at) = cloud_action.save_here {
             self.open_cloud_upload(Some(at));
         }
@@ -331,9 +391,18 @@ impl OctaApp {
         if db_action.close {
             self.db_browser.visible = false;
         }
+        if let Some(key) = db_action.hide {
+            self.set_sidebar_hidden(key, true);
+        }
+        if let Some(key) = db_action.show {
+            self.set_sidebar_hidden(key, false);
+        }
         if db_action.add_connection {
             self.settings_dialog.open(&self.settings);
             self.settings_dialog.focus_db_section = true;
+        }
+        if let Some((name, source)) = db_action.add_library {
+            self.open_library_form_for(&name, source);
         }
         if let Some((conn_id, schema)) = db_action.toggle {
             self.toggle_db_node(&ctx, conn_id, schema);
@@ -349,6 +418,14 @@ impl OctaApp {
         }
         if let Some((conn_id, catalog, schema, table)) = db_action.metadata {
             self.open_db_metadata(&ctx, conn_id, catalog, schema, table);
+        }
+        if let Some((conn_id, catalog, schema)) = db_action.overview {
+            use crate::app::dialogs::run_flow::Tick;
+            self.open_db_overview(Some(match (&catalog, &schema) {
+                (_, Some(s)) => Tick::schema(&conn_id, catalog.as_deref(), s),
+                (Some(c), None) => Tick::catalog(&conn_id, c),
+                (None, None) => Tick::root(&conn_id),
+            }));
         }
         if let Some(conn_id) = db_action.sign_in {
             self.db_sign_in(&ctx, conn_id);
@@ -368,6 +445,8 @@ impl OctaApp {
         // Dispatch directory-tree actions.
         if tree_action.close {
             self.directory_tree = None;
+        } else if let Some(dir) = tree_action.open_in_file_manager {
+            self.open_folder_in_file_manager(dir, &ctx);
         } else if let Some(files) = tree_action.union_files {
             let files = files
                 .into_iter()
@@ -389,6 +468,15 @@ impl OctaApp {
             self.add_folder_to_comparison(super::folder_compare::GuiFolderRoot::Local(dir));
         } else if let Some(dir) = tree_action.scan_schemas {
             super::dialogs::schema_drift::open_for_folder(self, &dir);
+        } else if let Some(path) = tree_action.add_library {
+            let name = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.open_library_form_for(
+                &name,
+                dbmaster::sql::library::LibrarySource::Local { path, table: None },
+            );
         } else if let Some(dir) = tree_action.open_dataset {
             // Routes through load_file's `is_dir()` branch -> dataset /
             // lakehouse detection.

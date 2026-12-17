@@ -555,7 +555,7 @@ pub(crate) fn with_write_risk(sql: &str) -> Option<String> {
         Some(Tok::Word(v)) => Some(format!(
             "On Databricks this WITH clause leads into {v}, not a query."
         )),
-        _ => Some("On Databricks Octa cannot tell what this WITH clause leads into.".to_string()),
+        _ => Some("On Databricks DBMaster cannot tell what this WITH clause leads into.".to_string()),
     }
 }
 

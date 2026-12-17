@@ -11,14 +11,14 @@ impl OctaApp {
     /// `delta`/`iceberg` extension failing to install offline). A Lance dataset
     /// never gets here: `load_file` reads those on a worker.
     pub(crate) fn load_lakehouse_dir(&mut self, path: std::path::PathBuf) {
-        let Some(kind) = octa::formats::lakehouse_reader::detect(&path) else {
+        let Some(kind) = dbmaster::formats::lakehouse_reader::detect(&path) else {
             self.status_message = Some((
-                octa::i18n::t("msg.no_lake_table").replace("{path}", &path.display().to_string()),
+                dbmaster::i18n::t("msg.no_lake_table").replace("{path}", &path.display().to_string()),
                 std::time::Instant::now(),
             ));
             return;
         };
-        match octa::formats::lakehouse_reader::read_dir_report(&path, kind) {
+        match dbmaster::formats::lakehouse_reader::read_dir_report(&path, kind) {
             Ok((table, skipped)) => {
                 self.apply_loaded_table(path, table);
                 if !skipped.is_empty() {
@@ -32,7 +32,7 @@ impl OctaApp {
                     }
                     if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                         tab.parse_error_banner = Some(
-                            octa::i18n::t("dataset.skipped_files")
+                            dbmaster::i18n::t("dataset.skipped_files")
                                 .replace("{n}", &skipped.len().to_string())
                                 .replace("{files}", &list),
                         );
@@ -41,7 +41,7 @@ impl OctaApp {
             }
             Err(e) => {
                 self.status_message = Some((
-                    octa::i18n::t("msg.lake_read_failed")
+                    dbmaster::i18n::t("msg.lake_read_failed")
                         .replace("{format}", &kind.format_name())
                         .replace("{error}", &format!("{e:#}")),
                     std::time::Instant::now(),

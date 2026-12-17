@@ -6,8 +6,8 @@ order row. A flat export like that really holds two tables, and a key whose
 rows disagree (one customer spelt two ways) is usually a typo.
 
 ```sh
-octa --lookups orders_flat.csv
-octa --lookups orders_flat.csv --lookups-min 0.8
+dbmaster --lookups orders_flat.csv
+dbmaster --lookups orders_flat.csv --lookups-min 0.8
 ```
 
 ## Flags
@@ -20,7 +20,7 @@ octa --lookups orders_flat.csv --lookups-min 0.8
 ## Output
 
 One row per key and following column. For
-`octa --lookups samples/features/orders_flat.csv --lookups-min 0.8`:
+`dbmaster --lookups samples/features/orders_flat.csv --lookups-min 0.8`:
 
 ```text
 key       follows   consistency_percent  conflicting_keys  breaking_rows

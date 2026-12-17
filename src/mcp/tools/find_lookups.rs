@@ -1,6 +1,6 @@
 //! MCP tool: `find_lookups` - hidden lookup tables, columns that always
 //! follow another column. Read-only; the same scan as the GUI's
-//! **Analyse -> Find lookup tables...** and `octa --lookups`.
+//! **Analyse -> Find lookup tables...** and `dbmaster --lookups`.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -10,7 +10,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::lookups::{DEFAULT_MIN_CONSISTENCY, find_lookups, findings_table};
+use dbmaster::data::lookups::{DEFAULT_MIN_CONSISTENCY, find_lookups, findings_table};
 
 use crate::mcp::OctaMcpServer;
 

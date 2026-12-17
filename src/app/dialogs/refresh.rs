@@ -10,7 +10,7 @@ use eframe::egui;
 use egui::RichText;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, RefreshBehaviour, center_on_first_show, dialog_header, remember_dialog_rect,
     size_dialog_window,
 };
@@ -51,7 +51,7 @@ pub(crate) fn render_refresh_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "refresh_dialog_header",
-            RichText::new(octa::i18n::t("refresh.title")),
+            RichText::new(dbmaster::i18n::t("refresh.title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -61,39 +61,39 @@ pub(crate) fn render_refresh_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         }
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(RichText::new(&title).strong());
-            ui.label(octa::i18n::t("refresh.body"));
+            ui.label(dbmaster::i18n::t("refresh.body"));
             if modified {
-                let colors = octa::ui::theme::ThemeColors::for_mode(app.theme_mode);
-                ui.label(RichText::new(octa::i18n::t("refresh.body_edits")).color(colors.warning));
+                let colors = dbmaster::ui::theme::ThemeColors::for_mode(app.theme_mode);
+                ui.label(RichText::new(dbmaster::i18n::t("refresh.body_edits")).color(colors.warning));
             }
             ui.add_space(8.0);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 let in_place_label = if modified {
                     "refresh.in_place_discard"
                 } else {
                     "refresh.in_place"
                 };
                 if ui
-                    .button(octa::i18n::t(in_place_label))
-                    .on_hover_text(octa::i18n::t("refresh.in_place_hint"))
+                    .button(dbmaster::i18n::t(in_place_label))
+                    .on_hover_text(dbmaster::i18n::t("refresh.in_place_hint"))
                     .clicked()
                 {
                     choice = Some(true);
                 }
                 if ui
-                    .button(octa::i18n::t("refresh.new_tab"))
-                    .on_hover_text(octa::i18n::t("refresh.new_tab_hint"))
+                    .button(dbmaster::i18n::t("refresh.new_tab"))
+                    .on_hover_text(dbmaster::i18n::t("refresh.new_tab_hint"))
                     .clicked()
                 {
                     choice = Some(false);
                 }
-                if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                     cancel = true;
                 }
             });
             ui.add_space(6.0);
-            ui.checkbox(&mut dont_ask, octa::i18n::t("refresh.dont_ask"))
-                .on_hover_text(octa::i18n::t("refresh.dont_ask_hint"));
+            ui.checkbox(&mut dont_ask, dbmaster::i18n::t("refresh.dont_ask"))
+                .on_hover_text(dbmaster::i18n::t("refresh.dont_ask_hint"));
         });
     });
     if let Some(inner) = inner {

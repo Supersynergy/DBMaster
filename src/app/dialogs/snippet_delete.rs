@@ -5,7 +5,7 @@ use eframe::egui;
 use egui::RichText;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -56,7 +56,7 @@ pub(crate) fn render_snippet_delete_confirm(app: &mut OctaApp, ctx: &egui::Conte
         if dialog_header(
             ui,
             "snippet_delete_header",
-            RichText::new(octa::i18n::t("sql.snippet_delete_yes")),
+            RichText::new(dbmaster::i18n::t("sql.snippet_delete_yes")),
             &mut size,
         ) {
             chrome_close = true;
@@ -65,25 +65,25 @@ pub(crate) fn render_snippet_delete_confirm(app: &mut OctaApp, ctx: &egui::Conte
             return;
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t("sql.snippet_delete_ask").replace("{name}", &name));
+            ui.label(dbmaster::i18n::t("sql.snippet_delete_ask").replace("{name}", &name));
             ui.add_space(8.0);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 if ui
-                    .button(octa::i18n::t("sql.snippet_delete_yes"))
-                    .on_hover_text(octa::i18n::t("sql.snippet_delete_yes_hint"))
+                    .button(dbmaster::i18n::t("sql.snippet_delete_yes"))
+                    .on_hover_text(dbmaster::i18n::t("sql.snippet_delete_yes_hint"))
                     .clicked()
                 {
                     delete = true;
                 }
                 if ui
-                    .button(octa::i18n::t("common.cancel"))
-                    .on_hover_text(octa::i18n::t("sql.snippet_delete_cancel_hint"))
+                    .button(dbmaster::i18n::t("common.cancel"))
+                    .on_hover_text(dbmaster::i18n::t("sql.snippet_delete_cancel_hint"))
                     .clicked()
                 {
                     cancel = true;
                 }
-                ui.checkbox(&mut dont_ask, octa::i18n::t("sql.snippet_delete_dont_ask"))
-                    .on_hover_text(octa::i18n::t("sql.snippet_delete_dont_ask_hint"));
+                ui.checkbox(&mut dont_ask, dbmaster::i18n::t("sql.snippet_delete_dont_ask"))
+                    .on_hover_text(dbmaster::i18n::t("sql.snippet_delete_dont_ask_hint"));
             });
         });
     });

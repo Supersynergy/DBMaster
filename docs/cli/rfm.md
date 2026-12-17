@@ -6,8 +6,8 @@ same engine as **Analyse > Customer segments (RFM)...**; see
 [Customer segments (RFM)](../usage/rfm.md).
 
 ```sh
-octa --rfm orders.csv --rfm-customer customer --rfm-date date --rfm-amount amount
-octa --rfm lines.parquet --rfm-customer email --rfm-date ordered_at --rfm-amount total \
+dbmaster --rfm orders.csv --rfm-customer customer --rfm-date date --rfm-amount amount
+dbmaster --rfm lines.parquet --rfm-customer email --rfm-date ordered_at --rfm-amount total \
      --rfm-order order_no --rfm-as-of 2024-12-31 --rfm-names eleven
 ```
 

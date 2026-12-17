@@ -163,7 +163,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "settings/dialog/chat_section.rs",
-        "matches!( self.chat_profile_form_kind, ChatProviderKind::OpenAiCompatible | ChatProviderKind::Ollama )",
+        "matches!( self.chat_profile_form_kind, ChatProviderKind::OpenAiCompatible | ChatProviderKind::Ollama ) || self.chat_profile_form_kind.api_address().is_some()",
         "fields of another type stay hidden (user's choice, spec section 8)",
     ),
     (
@@ -223,7 +223,17 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "settings/dialog/db_section.rs",
+        "self.db_form_engine == DbEngine::BigQuery",
+        "fields of another type stay hidden (user's choice, spec section 8)",
+    ),
+    (
+        "settings/dialog/db_section.rs",
         "self.db_form_engine == DbEngine::Mssql",
+        "fields of another type stay hidden (user's choice, spec section 8)",
+    ),
+    (
+        "settings/dialog/db_section.rs",
+        "self.db_form_engine == DbEngine::MongoDb",
         "fields of another type stay hidden (user's choice, spec section 8)",
     ),
     (
@@ -457,7 +467,7 @@ fn state_dependent_entries_are_greyed_not_hidden() {
     assert!(
         hits.is_empty(),
         "{} state-dependent entries are hidden instead of greyed (grey them with \
-         octa::ui::menu_entry, or argue an exception in ALLOWED):\n{}",
+         dbmaster::ui::menu_entry, or argue an exception in ALLOWED):\n{}",
         hits.len(),
         hits.join("\n")
     );

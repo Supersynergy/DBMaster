@@ -7,10 +7,10 @@
 
 use super::*;
 use crate::app::chat::tools::dispatch;
-use octa::data::ColumnInfo;
-use octa::db::DbEngine;
-use octa::db::pushdown::ServerSource;
-use octa::db::pushdown::view::{ServerView, page_sql};
+use dbmaster::data::ColumnInfo;
+use dbmaster::db::DbEngine;
+use dbmaster::db::pushdown::ServerSource;
+use dbmaster::db::pushdown::view::{ServerView, page_sql};
 use serde_json::json;
 
 const ROWS: i64 = 250;
@@ -19,7 +19,7 @@ const TABLE: &str = "octa_tab_probe";
 /// The sum of `amount`, which is the row's id times 1.5.
 const AMOUNT_SUM: f64 = 47_062.5;
 
-fn conn_from_env(var: &str, engine: DbEngine) -> Option<(octa::db::DbConnection, String)> {
+fn conn_from_env(var: &str, engine: DbEngine) -> Option<(dbmaster::db::DbConnection, String)> {
     let raw = std::env::var(var).ok()?;
     let part = |key: &str| {
         raw.split(';')
@@ -28,11 +28,11 @@ fn conn_from_env(var: &str, engine: DbEngine) -> Option<(octa::db::DbConnection,
             .map(|(_, v)| v.trim().to_string())
             .unwrap_or_default()
     };
-    let conn = octa::db::DbConnection {
+    let conn = dbmaster::db::DbConnection {
         host: part("host"),
         port: part("port").parse().unwrap_or(engine.default_port()),
         username: part("user"),
-        ..octa::db::DbConnection::file(
+        ..dbmaster::db::DbConnection::file(
             format!("test-{var}"),
             engine.label(),
             engine,
@@ -44,7 +44,7 @@ fn conn_from_env(var: &str, engine: DbEngine) -> Option<(octa::db::DbConnection,
 }
 
 /// Where the probe table lives on `engine`, and the statements that make it.
-fn layout(conn: &octa::db::DbConnection) -> (Option<String>, String, Vec<String>) {
+fn layout(conn: &dbmaster::db::DbConnection) -> (Option<String>, String, Vec<String>) {
     let columns =
         |text: &str, float: &str| format!("id BIGINT, grp {text}, amount {float}, day DATE");
     match conn.engine {
@@ -331,7 +331,7 @@ fn every_dialect_answers_on_the_server_live() {
         println!("  {}", engine.label());
         let (catalog, schema, create) = layout(&conn);
         let src = ServerSource {
-            conn: octa::db::DbConnection {
+            conn: dbmaster::db::DbConnection {
                 allow_writes: false,
                 ..conn.clone()
             },
@@ -346,7 +346,7 @@ fn every_dialect_answers_on_the_server_live() {
             filter: None,
             derived: Vec::new(),
         };
-        let mut setup = octa::db::connect(&conn, Some(&secret), None).expect("connect");
+        let mut setup = dbmaster::db::connect(&conn, Some(&secret), None).expect("connect");
         // A failed statement costs Oracle's driver its connection, so its DROP cannot
         // be allowed to fail.
         let drop_probe = if engine == DbEngine::Oracle {
@@ -370,7 +370,7 @@ fn every_dialect_answers_on_the_server_live() {
                 catalog.as_deref(),
                 &schema,
                 &src.table,
-                octa::db::DbWriteMode::Append,
+                dbmaster::db::DbWriteMode::Append,
                 &probe_rows(),
             )
             .expect("fill the probe table");
@@ -380,7 +380,7 @@ fn every_dialect_answers_on_the_server_live() {
             .expect("the tab's first page");
         assert_eq!(page.row_count(), LOADED);
 
-        let mut settings = octa::ui::settings::AppSettings::default();
+        let mut settings = dbmaster::ui::settings::AppSettings::default();
         settings.db_secrets.insert(conn.id.clone(), secret.clone());
         let mut ctx =
             ToolContext::for_mcp(Some(20), 65536, false, true, vec![conn.clone()], true, 0);

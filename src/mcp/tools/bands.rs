@@ -1,6 +1,6 @@
 //! MCP tool: `number_bands` - numbers into labelled bands (`18-34`, `65+`),
 //! or labelled bands back into numbers. Read-only; the same engine as the
-//! GUI's Columns > Number bands... and `octa --bands`.
+//! GUI's Columns > Number bands... and `dbmaster --bands`.
 
 use std::path::PathBuf;
 
@@ -9,8 +9,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::DataTable;
-use octa::data::bands::{Back, BandBy, BandSpec, add_band_column};
+use dbmaster::data::DataTable;
+use dbmaster::data::bands::{Back, BandBy, BandSpec, add_band_column};
 
 use crate::mcp::OctaMcpServer;
 
@@ -85,7 +85,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let mut data = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;
     let col = data.column_index(&p.column)?;
     let (name, unread) = add_band_column(&mut data, col, &spec(p)?)
-        .map_err(|e| anyhow::anyhow!("{}", octa::i18n::t(e.key())))?;
+        .map_err(|e| anyhow::anyhow!("{}", dbmaster::i18n::t(e.key())))?;
     data.apply_edits();
     let pair = DataTable {
         columns: data.columns[col..=col + 1].to_vec(),

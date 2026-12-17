@@ -9,7 +9,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::cohort::{CohortSpec, Period, Show, collect, wide};
+use dbmaster::data::cohort::{CohortSpec, Period, Show, collect, wide};
 
 use crate::mcp::OctaMcpServer;
 
@@ -77,7 +77,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
             .transpose()?,
     };
     let cells =
-        collect(&table, &spec).map_err(|e| anyhow::anyhow!("{}", octa::i18n::t(e.key())))?;
+        collect(&table, &spec).map_err(|e| anyhow::anyhow!("{}", dbmaster::i18n::t(e.key())))?;
     Ok(json!({
         "skipped": cells.skipped,
         "table": table_to_json(&wide(&cells), ctx.resolve_row_cap(p.limit), ctx.cell_byte_cap),

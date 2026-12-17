@@ -1,4 +1,4 @@
-//! `octa --reference FILE --ref-mode currency|inflation|places ...`: the
+//! `dbmaster --reference FILE --ref-mode currency|inflation|places ...`: the
 //! same lookups as Data > Reference data... and the MCP tool
 //! `reference_data`. Downloads what is due for the switched-on sources,
 //! never modifies FILE, prints the table with the new columns.
@@ -7,13 +7,13 @@ use std::path::PathBuf;
 
 use chrono::NaiveDate;
 
-use octa::data::DataTable;
-use octa::data::reference::currency::{CurrencySpec, Mark};
-use octa::data::reference::inflation::InflationSpec;
-use octa::data::reference::places::{self, KeyKind, Output, PlacesSpec};
-use octa::data::reference::{Pick, Rounding, Several, insert_columns};
-use octa::reference::{Request, lookup};
-use octa::ui::settings::AppSettings;
+use dbmaster::data::DataTable;
+use dbmaster::data::reference::currency::{CurrencySpec, Mark};
+use dbmaster::data::reference::inflation::InflationSpec;
+use dbmaster::data::reference::places::{self, KeyKind, Output, PlacesSpec};
+use dbmaster::data::reference::{Pick, Rounding, Several, insert_columns};
+use dbmaster::reference::{Request, lookup};
+use dbmaster::ui::settings::AppSettings;
 
 use super::OutputFormat;
 use super::output::write_table;

@@ -1,7 +1,7 @@
 //! Detect-outliers dialog (Analyse -> Detect outliers...).
 //!
 //! The user picks numeric columns and a method (IQR fence or Z-score) plus the
-//! `k` factor. Apply runs the pure engine [`octa::data::outliers::detect_outliers`]
+//! `k` factor. Apply runs the pure engine [`dbmaster::data::outliers::detect_outliers`]
 //! and stores the flagged `(row, col)` cells in the active tab's session-only
 //! `outlier_cells` set, which the table renderer paints orange (see
 //! `src/ui/table_view/rows.rs`). It does not modify the data.
@@ -9,8 +9,8 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::outliers::{DEFAULT_WINDOW, OutlierMethod, detect_outliers};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::outliers::{DEFAULT_WINDOW, OutlierMethod, detect_outliers};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{OctaApp, OutlierOutput, OutlierState};
 
@@ -61,7 +61,7 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "outliers_header",
-            RichText::new(octa::i18n::t("outliers.title")),
+            RichText::new(dbmaster::i18n::t("outliers.title")),
             &mut size,
         ) {
             close = true;
@@ -74,17 +74,17 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("outliers_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("outliers.apply")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("outliers.apply")).clicked() {
                         run = true;
                     }
-                    if flagged_count > 0 && ui.button(octa::i18n::t("outliers.clear")).clicked() {
+                    if flagged_count > 0 && ui.button(dbmaster::i18n::t("outliers.clear")).clicked() {
                         clear = true;
                     }
                     if flagged_count > 0 {
                         ui.label(
                             RichText::new(
-                                octa::i18n::t("outliers.flagged_status")
+                                dbmaster::i18n::t("outliers.flagged_status")
                                     .replace("{n}", &flagged_count.to_string()),
                             )
                             .size(11.0)
@@ -92,7 +92,7 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("outliers.close")).clicked() {
+                        if ui.button(dbmaster::i18n::t("outliers.close")).clicked() {
                             close = true;
                         }
                     });
@@ -103,7 +103,7 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             let neighbours = matches!(st.method, OutlierMethod::Neighbours { .. });
             // Method picker.
             ui.label(
-                RichText::new(octa::i18n::t("outliers.method_label"))
+                RichText::new(dbmaster::i18n::t("outliers.method_label"))
                     .strong()
                     .size(13.0),
             );
@@ -111,17 +111,17 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 ui.radio_value(
                     &mut st.method,
                     OutlierMethod::Iqr,
-                    octa::i18n::t("outlier_method.iqr"),
+                    dbmaster::i18n::t("outlier_method.iqr"),
                 );
                 ui.radio_value(
                     &mut st.method,
                     OutlierMethod::ZScore,
-                    octa::i18n::t("outlier_method.zscore"),
+                    dbmaster::i18n::t("outlier_method.zscore"),
                 );
                 // The settings live in the state and are read on Apply.
                 if ui
-                    .radio(neighbours, octa::i18n::t("outliers.method_neighbours"))
-                    .on_hover_text(octa::i18n::t("outliers.neighbours_hint"))
+                    .radio(neighbours, dbmaster::i18n::t("outliers.method_neighbours"))
+                    .on_hover_text(dbmaster::i18n::t("outliers.neighbours_hint"))
                     .clicked()
                     && !neighbours
                 {
@@ -136,37 +136,37 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
             // Only the Neighbours method reads these. Always in view, greyed
             // with the reason for the other two.
-            let why = octa::i18n::t("outliers.neighbours_only");
+            let why = dbmaster::i18n::t("outliers.neighbours_only");
             ui.add_enabled_ui(neighbours, |ui| {
-                octa::ui::control_row::control_row(ui, |ui| {
-                    ui.label(octa::i18n::t("outliers.order"))
-                        .on_hover_text(octa::i18n::t("outliers.order_hint"))
+                dbmaster::ui::control_row::control_row(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("outliers.order"))
+                        .on_hover_text(dbmaster::i18n::t("outliers.order_hint"))
                         .on_disabled_hover_text(&why);
                     ui.scope(|ui| {
                         super::widgets::col_combo(ui, "outliers_order", &mut st.order, &col_names)
                     })
                     .response
-                    .on_hover_text(octa::i18n::t("outliers.order_hint"))
+                    .on_hover_text(dbmaster::i18n::t("outliers.order_hint"))
                     .on_disabled_hover_text(&why);
-                    ui.label(octa::i18n::t("outliers.window"))
-                        .on_hover_text(octa::i18n::t("outliers.window_hint"))
+                    ui.label(dbmaster::i18n::t("outliers.window"))
+                        .on_hover_text(dbmaster::i18n::t("outliers.window_hint"))
                         .on_disabled_hover_text(&why);
-                    octa::ui::control_row::control_text_edit(
+                    dbmaster::ui::control_row::control_text_edit(
                         ui,
                         56.0,
                         egui::TextEdit::singleline(&mut st.window_buf)
                             .hint_text(DEFAULT_WINDOW.to_string()),
                     )
-                    .on_hover_text(octa::i18n::t("outliers.window_hint"))
+                    .on_hover_text(dbmaster::i18n::t("outliers.window_hint"))
                     .on_disabled_hover_text(&why);
-                    ui.checkbox(&mut st.same_weekday, octa::i18n::t("outliers.same_weekday"))
-                        .on_hover_text(octa::i18n::t("outliers.same_weekday_hint"))
+                    ui.checkbox(&mut st.same_weekday, dbmaster::i18n::t("outliers.same_weekday"))
+                        .on_hover_text(dbmaster::i18n::t("outliers.same_weekday_hint"))
                         .on_disabled_hover_text(&why);
                 });
             });
 
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("outliers.k_label"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("outliers.k_label"));
                 if ui
                     .add(egui::TextEdit::singleline(&mut st.k_buf).desired_width(70.0))
                     .changed()
@@ -175,7 +175,7 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 }
             });
             ui.label(
-                RichText::new(octa::i18n::t("outliers.k_hint"))
+                RichText::new(dbmaster::i18n::t("outliers.k_hint"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -185,19 +185,19 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
             // Output: highlight cells vs. add an is_outlier column.
             ui.label(
-                RichText::new(octa::i18n::t("outliers.output_label"))
+                RichText::new(dbmaster::i18n::t("outliers.output_label"))
                     .strong()
                     .size(13.0),
             );
             ui.radio_value(
                 &mut st.output,
                 OutlierOutput::Highlight,
-                octa::i18n::t("outliers.output_highlight"),
+                dbmaster::i18n::t("outliers.output_highlight"),
             );
             ui.radio_value(
                 &mut st.output,
                 OutlierOutput::NewColumn,
-                octa::i18n::t("outliers.output_column"),
+                dbmaster::i18n::t("outliers.output_column"),
             );
 
             ui.add_space(6.0);
@@ -205,10 +205,10 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
             // Column picker.
             ui.horizontal(|ui| {
-                if ui.small_button(octa::i18n::t("dialog.sel_all")).clicked() {
+                if ui.small_button(dbmaster::i18n::t("dialog.sel_all")).clicked() {
                     st.col_selected.fill(true);
                 }
-                if ui.small_button(octa::i18n::t("dialog.sel_none")).clicked() {
+                if ui.small_button(dbmaster::i18n::t("dialog.sel_none")).clicked() {
                     st.col_selected.fill(false);
                 }
                 let selected_count = st.col_selected.iter().filter(|&&b| b).count();
@@ -216,7 +216,7 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     RichText::new(format!(
                         "{} {}",
                         selected_count,
-                        octa::i18n::t("dialog.selected")
+                        dbmaster::i18n::t("dialog.selected")
                     ))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
@@ -235,7 +235,7 @@ pub(crate) fn render_outliers_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
             if let Some(err) = &st.error {
                 ui.add_space(6.0);
-                octa::ui::message::selectable_message_sized(
+                dbmaster::ui::message::selectable_message_sized(
                     ui,
                     ui.visuals().error_fg_color,
                     err,
@@ -282,9 +282,9 @@ fn apply_outliers(app: &mut OctaApp, st: &OutlierState) -> Result<(), String> {
         .trim()
         .replace(',', ".")
         .parse()
-        .map_err(|_| octa::i18n::t("outliers.bad_k"))?;
+        .map_err(|_| dbmaster::i18n::t("outliers.bad_k"))?;
     if k.is_nan() || k <= 0.0 {
-        return Err(octa::i18n::t("outliers.bad_k"));
+        return Err(dbmaster::i18n::t("outliers.bad_k"));
     }
 
     let active = app.active_tab;
@@ -298,7 +298,7 @@ fn apply_outliers(app: &mut OctaApp, st: &OutlierState) -> Result<(), String> {
         .filter_map(|(i, &on)| on.then_some(i))
         .collect();
     if cols.is_empty() {
-        return Err(octa::i18n::t("outliers.no_columns"));
+        return Err(dbmaster::i18n::t("outliers.no_columns"));
     }
 
     let method = match st.method {
@@ -306,14 +306,14 @@ fn apply_outliers(app: &mut OctaApp, st: &OutlierState) -> Result<(), String> {
             let order = st
                 .order
                 .filter(|&c| c < app.tabs[active].table.col_count())
-                .ok_or_else(|| octa::i18n::t("outliers.no_order"))?;
+                .ok_or_else(|| dbmaster::i18n::t("outliers.no_order"))?;
             let window = match st.window_buf.trim() {
                 "" => DEFAULT_WINDOW,
                 typed => typed
                     .parse::<usize>()
                     .ok()
                     .filter(|w| *w > 0)
-                    .ok_or_else(|| octa::i18n::t("outliers.bad_window"))?,
+                    .ok_or_else(|| dbmaster::i18n::t("outliers.bad_window"))?,
             };
             OutlierMethod::Neighbours {
                 order,
@@ -330,13 +330,13 @@ fn apply_outliers(app: &mut OctaApp, st: &OutlierState) -> Result<(), String> {
         OutlierOutput::Highlight => {
             app.tabs[active].outlier_cells = flagged;
             app.status_message = Some((
-                octa::i18n::t("outliers.flagged_status").replace("{n}", &count.to_string()),
+                dbmaster::i18n::t("outliers.flagged_status").replace("{n}", &count.to_string()),
                 std::time::Instant::now(),
             ));
         }
         OutlierOutput::NewColumn => {
             if app.is_readonly() {
-                return Err(octa::i18n::t("outliers.title"));
+                return Err(dbmaster::i18n::t("outliers.title"));
             }
             // One boolean per row: true when the row has >=1 flagged cell.
             let rows = app.tabs[active].table.row_count();
@@ -351,7 +351,7 @@ fn apply_outliers(app: &mut OctaApp, st: &OutlierState) -> Result<(), String> {
                 tbl.set(
                     r,
                     new_col,
-                    octa::data::CellValue::Bool(flagged_rows.contains(&r)),
+                    dbmaster::data::CellValue::Bool(flagged_rows.contains(&r)),
                 );
             }
             tbl.coalesce_undo_since(undo_start);
@@ -361,7 +361,7 @@ fn apply_outliers(app: &mut OctaApp, st: &OutlierState) -> Result<(), String> {
             app.tabs[active].filter_dirty = true;
             app.tabs[active].table_state.widths_initialized = false;
             app.status_message = Some((
-                octa::i18n::t("outliers.column_status")
+                dbmaster::i18n::t("outliers.column_status")
                     .replace("{n}", &flagged_rows.len().to_string()),
                 std::time::Instant::now(),
             ));

@@ -1,13 +1,14 @@
 //! Lance against DuckDB's real extension. It is a download of about 100 MB on first
 //! use, so these run only with `OCTA_TEST_LAKEHOUSE=1` and pass as a no-op otherwise,
-//! like `lakehouse_live_tests.rs`. Run them after touching `lance_reader.rs`.
+//! like `lakehouse_live_tests.rs`. Run them after touching `lance_reader.rs` and with
+//! every new DuckDB, whose extension is a new build (last: DuckDB 2.0.1).
 
 use std::path::Path;
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::lakehouse_reader::{self, LakehouseKind};
-use octa::formats::lance_reader::LanceReader;
-use octa::formats::{FormatReader, ThreadRowCap};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::lakehouse_reader::{self, LakehouseKind};
+use dbmaster::formats::lance_reader::LanceReader;
+use dbmaster::formats::{FormatReader, ThreadRowCap};
 
 /// The `lance-live` CI job fails on the word `skipped:`, or a typo in its env var
 /// would pass every test here without touching the extension.
@@ -321,7 +322,7 @@ fn a_folder_with_any_name_reads_and_writes() {
     LanceReader.write_file(&path, &table).unwrap();
 
     assert_eq!(lakehouse_reader::detect(&path), Some(LakehouseKind::Lance));
-    let back = octa::formats::read_table_auto(&path, None, u64::MAX).unwrap();
+    let back = dbmaster::formats::read_table_auto(&path, None, u64::MAX).unwrap();
     assert_eq!(back.get(0, 0), Some(&CellValue::Int(7)));
     assert_eq!(back.format_name.as_deref(), Some("Lance"));
 }
@@ -363,7 +364,7 @@ fn a_duckdb_files_vectors_stay_vectors_in_a_dataset() {
              MAP {'k': 1} mp",
         )
         .unwrap();
-    let table = octa::formats::read_table_auto(&source, None, u64::MAX).unwrap();
+    let table = dbmaster::formats::read_table_auto(&source, None, u64::MAX).unwrap();
 
     let path = dir.path().join("v.lance");
     LanceReader.write_file(&path, &table).unwrap();
@@ -382,7 +383,7 @@ fn the_sample_opens_with_its_vectors() {
         return;
     }
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/lance-table.lance");
-    let table = octa::formats::read_table_auto(&path, None, u64::MAX).unwrap();
+    let table = dbmaster::formats::read_table_auto(&path, None, u64::MAX).unwrap();
     assert_eq!(table.row_count(), 4);
     let embedding = table
         .columns
@@ -402,8 +403,8 @@ fn a_folder_scan_counts_a_dataset_once() {
     let dir = tempfile::tempdir().unwrap();
     make(&dir.path().join("d.lance"), "SELECT 1 id, 'x' AS note");
 
-    let registry = octa::formats::FormatRegistry::new();
-    let (files, skipped) = octa::data::schema_drift::collect_schemas(dir.path(), true, &registry);
+    let registry = dbmaster::formats::FormatRegistry::new();
+    let (files, skipped) = dbmaster::data::schema_drift::collect_schemas(dir.path(), true, &registry);
 
     assert_eq!(skipped, Vec::new());
     assert_eq!(files.len(), 1, "{files:?}");
@@ -411,7 +412,7 @@ fn a_folder_scan_counts_a_dataset_once() {
 }
 
 fn octa(config: &Path) -> std::process::Command {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_octa"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_dbmaster"));
     command.env("OCTA_CONFIG_DIR", config);
     command
 }

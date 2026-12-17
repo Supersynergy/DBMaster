@@ -58,10 +58,17 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("", "SQL", "format name"),
     ("", "PDF", "format name"),
     ("", "HTML", "format name"),
+    ("", "XML", "format name"),
     ("", "TOML", "format name"),
     ("", "Markdown", "format name"),
     ("", "Excel", "format name"),
+    ("", "ZIP", "format name"),
     ("", "DuckDB / SQLite", "format names"),
+    (
+        "sql_panel/file.rs",
+        "MongoDB",
+        "product name, the editor file picker's filter for its queries",
+    ),
     (
         "",
         "PEM (.crt, .pem, .cer)",
@@ -78,6 +85,21 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "company name after a translated verb",
     ),
     ("dialogs/sql_write_back.rs", "DuckDB", "engine name"),
+    (
+        "dialog/db_section.rs",
+        "admin",
+        "MongoDB's database name, the Auth database field's placeholder",
+    ),
+    (
+        "dialog/cloud_section.rs",
+        "nyu-mll/glue",
+        "a Hugging Face dataset id, the Dataset field's placeholder",
+    ),
+    (
+        "dialog/cloud_section.rs",
+        "main",
+        "Hugging Face's default branch, the Revision field's placeholder",
+    ),
     ("dialogs/sql_write_back.rs", "SQLite", "engine name"),
     (
         "view_modes/map.rs",
@@ -86,6 +108,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     // Example values in an empty field's hint: what the user would type.
     ("dialogs/anonymize.rs", "person_id", "example column name"),
+    ("dialog/library_section.rs", "sales", "example library name"),
+    (
+        "dialog/library_section.rs",
+        "raw/2026/",
+        "example cloud folder",
+    ),
     (
         "dialogs/db_compare.rs",
         "s3://bucket/exports/day.parquet",

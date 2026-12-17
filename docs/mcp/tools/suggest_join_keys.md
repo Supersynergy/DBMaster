@@ -109,4 +109,4 @@ arithmetic through with a checkable example.
   within one table.
 - [Join Key Finder](../../usage/join-key-finder.md): the same feature in
   the GUI.
-- Command line: [`octa --unique-columns`](../../cli/unique-columns.md)
+- Command line: [`dbmaster --unique-columns`](../../cli/unique-columns.md)

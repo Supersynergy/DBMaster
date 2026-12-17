@@ -14,7 +14,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use octa::auth::oauth_browser::{OAuthBrowserConfig, acquire_token_cancellable};
+use dbmaster::auth::oauth_browser::{OAuthBrowserConfig, acquire_token_cancellable};
 
 /// A one-shot HTTP server that answers a single request with `body`, then
 /// stops. Returns its URL and the thread handle.

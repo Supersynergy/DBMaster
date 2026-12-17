@@ -6,7 +6,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -40,7 +40,7 @@ pub(crate) fn render_sheet_picker_dialog(app: &mut OctaApp, ctx: &egui::Context)
         if dialog_header(
             ui,
             "sheet_picker_header",
-            RichText::new(octa::i18n::t("dialog.sheets_title")),
+            RichText::new(dbmaster::i18n::t("dialog.sheets_title")),
             &mut size,
         ) {
             close = true;
@@ -56,18 +56,18 @@ pub(crate) fn render_sheet_picker_dialog(app: &mut OctaApp, ctx: &egui::Context)
         egui::Panel::bottom("sheet_picker_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let open_btn = ui.add_enabled(
                         count > 0,
                         egui::Button::new(format!(
                             "{} ({count})",
-                            octa::i18n::t("dialog.open_selected_sheets")
+                            dbmaster::i18n::t("dialog.open_selected_sheets")
                         )),
                     );
                     if open_btn.clicked() {
                         confirm = true;
                     }
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -82,19 +82,19 @@ pub(crate) fn render_sheet_picker_dialog(app: &mut OctaApp, ctx: &egui::Context)
             ui.label(format!(
                 "{} - {}",
                 file_label,
-                octa::i18n::t("dialog.sheets_prompt")
+                dbmaster::i18n::t("dialog.sheets_prompt")
             ));
             ui.add_space(6.0);
 
             ui.horizontal(|ui| {
                 if ui
-                    .small_button(octa::i18n::t("dialog.select_all"))
+                    .small_button(dbmaster::i18n::t("dialog.select_all"))
                     .clicked()
                 {
                     picker.selected.fill(true);
                 }
                 if ui
-                    .small_button(octa::i18n::t("dialog.select_none"))
+                    .small_button(dbmaster::i18n::t("dialog.select_none"))
                     .clicked()
                 {
                     picker.selected.fill(false);

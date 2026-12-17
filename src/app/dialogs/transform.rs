@@ -2,9 +2,9 @@
 //! column shaping over the active tab, in place. The op selector picks one of
 //! [`TransformOp`]; the op-specific widgets gather parameters; **Apply**
 //! materialises the result through the pure functions in
-//! [`octa::data::transform`].
+//! [`dbmaster::data::transform`].
 //!
-//! Apply builds the matching recipe step (`octa::data::recipe`) and runs it,
+//! Apply builds the matching recipe step (`dbmaster::data::recipe`) and runs it,
 //! so a replayed recipe does exactly what this dialog did: same new-column
 //! names, same positions. The step mutates through `insert_column` / `set`,
 //! and the whole transform folds into one undo entry.
@@ -12,15 +12,15 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::DataTable;
-use octa::data::SearchMode;
-use octa::data::id_checks::IdKind;
-use octa::data::recipe::{
+use dbmaster::data::DataTable;
+use dbmaster::data::SearchMode;
+use dbmaster::data::id_checks::IdKind;
+use dbmaster::data::recipe::{
     Extract, Fill, Merge, RecipeStep, RepairEncoding, Replace, Split, TidyId,
 };
-use octa::data::search::RowMatcher;
-use octa::data::validation::ValidationKind;
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::search::RowMatcher;
+use dbmaster::data::validation::ValidationKind;
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{OctaApp, SplitMode, TransformOp, TransformState};
 
@@ -61,7 +61,7 @@ pub(crate) fn render_transform_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "transform_header",
-            RichText::new(octa::i18n::t("transform.title")),
+            RichText::new(dbmaster::i18n::t("transform.title")),
             &mut size,
         ) {
             close = true;
@@ -74,12 +74,12 @@ pub(crate) fn render_transform_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("transform_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("transform.apply")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("transform.apply")).clicked() {
                         apply = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.close")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                             close = true;
                         }
                     });
@@ -88,15 +88,15 @@ pub(crate) fn render_transform_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
         egui::CentralPanel::default().show(ui, |ui| {
             // Op selector.
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("transform.operation"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("transform.operation"));
                 egui::ComboBox::from_id_salt("tr_op")
-                    .selected_text(octa::i18n::t(st.op.i18n_key()))
+                    .selected_text(dbmaster::i18n::t(st.op.i18n_key()))
                     .width(200.0)
                     .show_ui(ui, |ui| {
                         for &op in TransformOp::ALL {
                             if ui
-                                .selectable_label(st.op == op, octa::i18n::t(op.i18n_key()))
+                                .selectable_label(st.op == op, dbmaster::i18n::t(op.i18n_key()))
                                 .clicked()
                             {
                                 st.op = op;
@@ -121,7 +121,7 @@ pub(crate) fn render_transform_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
             if let Some(err) = &st.error {
                 ui.add_space(6.0);
-                octa::ui::message::selectable_message_sized(
+                dbmaster::ui::message::selectable_message_sized(
                     ui,
                     ui.visuals().error_fg_color,
                     err,
@@ -155,7 +155,7 @@ fn op_body(ui: &mut egui::Ui, st: &mut TransformState, cols: &[String], table: &
     match st.op {
         TransformOp::TidyId => {
             ui.label(
-                RichText::new(octa::i18n::t("transform.tidy_desc"))
+                RichText::new(dbmaster::i18n::t("transform.tidy_desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -163,15 +163,15 @@ fn op_body(ui: &mut egui::Ui, st: &mut TransformState, cols: &[String], table: &
             source_col(ui, "tr_tidy_col", &mut st.col, cols);
             // The kind names and hints are Data validation's, so the two
             // features never describe the same check in different words.
-            let label = |k: IdKind| octa::i18n::t(ValidationKind::Id(k).i18n_key());
+            let label = |k: IdKind| dbmaster::i18n::t(ValidationKind::Id(k).i18n_key());
             let hint = |k: IdKind| {
                 ValidationKind::Id(k)
                     .hint_key()
-                    .map(octa::i18n::t)
+                    .map(dbmaster::i18n::t)
                     .unwrap_or_default()
             };
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("transform.tidy_kind"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("transform.tidy_kind"));
                 egui::ComboBox::from_id_salt("tr_tidy_kind")
                     .selected_text(label(st.tidy_kind))
                     .width(180.0)
@@ -194,7 +194,7 @@ fn op_body(ui: &mut egui::Ui, st: &mut TransformState, cols: &[String], table: &
                     .count();
                 ui.add_space(4.0);
                 ui.label(
-                    octa::i18n::t("transform.tidy_count")
+                    dbmaster::i18n::t("transform.tidy_count")
                         .replace("{changed}", &changes.to_string())
                         .replace("{invalid}", &invalid.to_string()),
                 );
@@ -202,54 +202,54 @@ fn op_body(ui: &mut egui::Ui, st: &mut TransformState, cols: &[String], table: &
         }
         TransformOp::Split => {
             ui.label(
-                RichText::new(octa::i18n::t("transform.split_desc"))
+                RichText::new(dbmaster::i18n::t("transform.split_desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
             ui.add_space(4.0);
             source_col(ui, "tr_split_col", &mut st.col, cols);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("transform.split_by"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("transform.split_by"));
                 egui::ComboBox::from_id_salt("tr_split_mode")
-                    .selected_text(octa::i18n::t(st.split_mode.i18n_key()))
+                    .selected_text(dbmaster::i18n::t(st.split_mode.i18n_key()))
                     .show_ui(ui, |ui| {
                         for &m in SplitMode::ALL {
-                            ui.selectable_value(&mut st.split_mode, m, octa::i18n::t(m.i18n_key()));
+                            ui.selectable_value(&mut st.split_mode, m, dbmaster::i18n::t(m.i18n_key()));
                         }
                     });
             });
-            octa::ui::control_row::control_line(ui, |ui| match st.split_mode {
+            dbmaster::ui::control_row::control_line(ui, |ui| match st.split_mode {
                 SplitMode::Delimiter => {
-                    ui.label(octa::i18n::t("transform.delimiter"));
+                    ui.label(dbmaster::i18n::t("transform.delimiter"));
                     ui.add(egui::TextEdit::singleline(&mut st.split_delim).desired_width(120.0));
                 }
                 SplitMode::Regex => {
-                    ui.label(octa::i18n::t("transform.pattern"));
+                    ui.label(dbmaster::i18n::t("transform.pattern"));
                     ui.add(egui::TextEdit::singleline(&mut st.split_regex).desired_width(180.0));
                 }
                 SplitMode::FixedWidth => {
-                    ui.label(octa::i18n::t("transform.width"));
+                    ui.label(dbmaster::i18n::t("transform.width"));
                     ui.add(egui::TextEdit::singleline(&mut st.split_width).desired_width(60.0));
                 }
             });
         }
         TransformOp::Merge => {
             ui.label(
-                RichText::new(octa::i18n::t("transform.merge_desc"))
+                RichText::new(dbmaster::i18n::t("transform.merge_desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
             ui.add_space(4.0);
-            ui.label(RichText::new(octa::i18n::t("transform.merge_cols")).strong());
+            ui.label(RichText::new(dbmaster::i18n::t("transform.merge_cols")).strong());
             multi_col_picker(ui, "tr_merge", &mut st.merge_cols, cols);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("transform.separator"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("transform.separator"));
                 ui.add(egui::TextEdit::singleline(&mut st.merge_sep).desired_width(80.0));
             });
         }
         TransformOp::RepairEncoding => {
             ui.label(
-                RichText::new(octa::i18n::t("transform.repair_encoding_desc"))
+                RichText::new(dbmaster::i18n::t("transform.repair_encoding_desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -258,7 +258,7 @@ fn op_body(ui: &mut egui::Ui, st: &mut TransformState, cols: &[String], table: &
         }
         TransformOp::FillDown | TransformOp::FillUp => {
             ui.label(
-                RichText::new(octa::i18n::t("transform.fill_desc"))
+                RichText::new(dbmaster::i18n::t("transform.fill_desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -267,27 +267,27 @@ fn op_body(ui: &mut egui::Ui, st: &mut TransformState, cols: &[String], table: &
         }
         TransformOp::Extract => {
             ui.label(
-                RichText::new(octa::i18n::t("transform.extract_desc"))
+                RichText::new(dbmaster::i18n::t("transform.extract_desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
             ui.add_space(4.0);
             source_col(ui, "tr_extract_col", &mut st.col, cols);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("transform.pattern"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("transform.pattern"));
                 ui.add(egui::TextEdit::singleline(&mut st.extract_pattern).desired_width(220.0));
             });
         }
         TransformOp::Replace => {
             ui.label(
-                RichText::new(octa::i18n::t("transform.replace_desc"))
+                RichText::new(dbmaster::i18n::t("transform.replace_desc"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
             ui.add_space(4.0);
             source_col(ui, "tr_replace_col", &mut st.col, cols);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("transform.find"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("transform.find"));
                 ui.add(egui::TextEdit::singleline(&mut st.replace_query).desired_width(150.0));
                 egui::ComboBox::from_id_salt("tr_replace_mode")
                     .selected_text(st.replace_mode.label_t())
@@ -297,8 +297,8 @@ fn op_body(ui: &mut egui::Ui, st: &mut TransformState, cols: &[String], table: &
                         }
                     });
             });
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("transform.replace_with"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("transform.replace_with"));
                 ui.add(egui::TextEdit::singleline(&mut st.replace_with).desired_width(150.0));
             });
         }
@@ -307,11 +307,11 @@ fn op_body(ui: &mut egui::Ui, st: &mut TransformState, cols: &[String], table: &
 
 /// Single source-column dropdown.
 fn source_col(ui: &mut egui::Ui, id: &str, sel: &mut Option<usize>, cols: &[String]) {
-    octa::ui::control_row::control_line(ui, |ui| {
-        ui.label(octa::i18n::t("transform.column"));
+    dbmaster::ui::control_row::control_line(ui, |ui| {
+        ui.label(dbmaster::i18n::t("transform.column"));
         let text = sel
             .and_then(|i| cols.get(i).cloned())
-            .unwrap_or_else(|| octa::i18n::t("transform.pick"));
+            .unwrap_or_else(|| dbmaster::i18n::t("transform.pick"));
         egui::ComboBox::from_id_salt(id)
             .selected_text(text)
             .width(180.0)
@@ -360,8 +360,8 @@ fn new_column_controls(ui: &mut egui::Ui, st: &mut TransformState, cols: &[Strin
 
     // Output column name.
     let name_hint = default_new_name(st, cols);
-    octa::ui::control_row::control_line(ui, |ui| {
-        ui.label(octa::i18n::t("transform.new_name"));
+    dbmaster::ui::control_row::control_line(ui, |ui| {
+        ui.label(dbmaster::i18n::t("transform.new_name"));
         ui.add(
             egui::TextEdit::singleline(&mut st.new_name)
                 .desired_width(180.0)
@@ -370,7 +370,7 @@ fn new_column_controls(ui: &mut egui::Ui, st: &mut TransformState, cols: &[Strin
     });
     if st.op == TransformOp::Split {
         ui.label(
-            RichText::new(octa::i18n::t("transform.split_name_hint"))
+            RichText::new(dbmaster::i18n::t("transform.split_name_hint"))
                 .size(10.0)
                 .color(ui.visuals().weak_text_color()),
         );
@@ -379,8 +379,8 @@ fn new_column_controls(ui: &mut egui::Ui, st: &mut TransformState, cols: &[Strin
     // Insert position (1-based), mirroring the Insert-column dialog.
     let col_count = cols.len();
     let default_pos = default_insert_index(st, cols) + 1;
-    octa::ui::control_row::control_line(ui, |ui| {
-        ui.label(octa::i18n::t("transform.position"));
+    dbmaster::ui::control_row::control_line(ui, |ui| {
+        ui.label(dbmaster::i18n::t("transform.position"));
         let buf_empty = st.insert_pos_text.is_empty();
         let valid = buf_empty
             || st
@@ -433,7 +433,7 @@ fn transform_step(st: &TransformState, col_names: &[String]) -> Result<RecipeSte
     let column = || {
         st.col
             .and_then(|c| col_names.get(c).cloned())
-            .ok_or_else(|| octa::i18n::t("transform.need_column"))
+            .ok_or_else(|| dbmaster::i18n::t("transform.need_column"))
     };
     let new_name = st.new_name.trim().to_string();
     let position = typed_position(&st.insert_pos_text);
@@ -442,14 +442,14 @@ fn transform_step(st: &TransformState, col_names: &[String]) -> Result<RecipeSte
             let (by, value) = match st.split_mode {
                 SplitMode::Delimiter => {
                     if st.split_delim.is_empty() {
-                        return Err(octa::i18n::t("transform.need_delimiter"));
+                        return Err(dbmaster::i18n::t("transform.need_delimiter"));
                     }
                     ("delimiter", st.split_delim.clone())
                 }
                 SplitMode::Regex => ("regex", st.split_regex.clone()),
                 SplitMode::FixedWidth => {
                     if !st.split_width.trim().parse::<usize>().is_ok_and(|w| w > 0) {
-                        return Err(octa::i18n::t("transform.need_width"));
+                        return Err(dbmaster::i18n::t("transform.need_width"));
                     }
                     ("width", st.split_width.trim().to_string())
                 }
@@ -464,7 +464,7 @@ fn transform_step(st: &TransformState, col_names: &[String]) -> Result<RecipeSte
         }
         TransformOp::Merge => {
             if st.merge_cols.len() < 2 {
-                return Err(octa::i18n::t("transform.need_two_cols"));
+                return Err(dbmaster::i18n::t("transform.need_two_cols"));
             }
             RecipeStep::Merge(Merge {
                 columns: st
@@ -496,10 +496,10 @@ fn transform_step(st: &TransformState, col_names: &[String]) -> Result<RecipeSte
         TransformOp::Extract => {
             let column = column()?;
             if st.extract_pattern.trim().is_empty() {
-                return Err(octa::i18n::t("transform.need_pattern"));
+                return Err(dbmaster::i18n::t("transform.need_pattern"));
             }
             if let Err(e) = regex::Regex::new(&st.extract_pattern) {
-                return Err(format!("{}: {e}", octa::i18n::t("transform.bad_regex")));
+                return Err(format!("{}: {e}", dbmaster::i18n::t("transform.bad_regex")));
             }
             RecipeStep::Extract(Extract {
                 column,
@@ -511,13 +511,13 @@ fn transform_step(st: &TransformState, col_names: &[String]) -> Result<RecipeSte
         TransformOp::Replace => {
             let column = column()?;
             if st.replace_query.is_empty() {
-                return Err(octa::i18n::t("transform.need_find"));
+                return Err(dbmaster::i18n::t("transform.need_find"));
             }
             if matches!(
                 RowMatcher::new(&st.replace_query, st.replace_mode),
                 RowMatcher::Invalid
             ) {
-                return Err(octa::i18n::t("transform.bad_regex"));
+                return Err(dbmaster::i18n::t("transform.bad_regex"));
             }
             RecipeStep::Replace(Replace::new(
                 column,
@@ -534,7 +534,7 @@ fn transform_step(st: &TransformState, col_names: &[String]) -> Result<RecipeSte
 /// (already localized) on bad input.
 fn apply_transform(app: &mut OctaApp, st: &TransformState) -> Result<(), String> {
     if app.is_readonly() {
-        return Err(octa::i18n::t("transform.readonly"));
+        return Err(dbmaster::i18n::t("transform.readonly"));
     }
     let active = app.active_tab;
     let col_names: Vec<String> = app.tabs[active]
@@ -548,7 +548,7 @@ fn apply_transform(app: &mut OctaApp, st: &TransformState) -> Result<(), String>
     let tab = &mut app.tabs[active];
     let start = tab.table.undo_stack.len();
     step.apply(&mut tab.table)
-        .map_err(|e| format!("{}: {e:#}", octa::i18n::t("transform.failed")))?;
+        .map_err(|e| format!("{}: {e:#}", dbmaster::i18n::t("transform.failed")))?;
     tab.table.coalesce_undo_since(start);
     tab.table_state.widths_initialized = false;
     tab.filter_dirty = true;

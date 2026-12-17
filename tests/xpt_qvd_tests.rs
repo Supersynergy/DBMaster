@@ -8,8 +8,8 @@
 //! `QvdTable.from_pandas(df).to_qvd(path)`, with `released` as a date and
 //! `in_stock` as 1/0.
 
-use octa::data::DataTable;
-use octa::formats::FormatRegistry;
+use dbmaster::data::DataTable;
+use dbmaster::formats::FormatRegistry;
 use std::path::{Path, PathBuf};
 
 fn root(rel: &str) -> PathBuf {

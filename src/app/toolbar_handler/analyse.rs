@@ -5,7 +5,7 @@
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 
@@ -21,8 +21,8 @@ impl OctaApp {
         }
         if action.open_correlation && self.tabs[self.active_tab].table.col_count() > 0 {
             self.correlation_dialog = Some(crate::app::state::CorrelationState {
-                method: octa::data::correlation::CorrMethod::Pearson,
-                size: octa::ui::settings::DialogSize::default(),
+                method: dbmaster::data::correlation::CorrMethod::Pearson,
+                size: dbmaster::ui::settings::DialogSize::default(),
             });
         }
         if action.open_lookups && self.tabs[self.active_tab].table.col_count() > 0 {
@@ -31,13 +31,9 @@ impl OctaApp {
             self.lookups_dialog = Some(st);
         }
         if action.open_referential && self.tabs[self.active_tab].table.col_count() > 0 {
-            self.referential_dialog = Some(crate::app::state::ReferentialState {
-                parent_tab: self.active_tab,
-                parent_col: None,
-                child_tab: self.active_tab,
-                child_col: None,
-                size: octa::ui::settings::DialogSize::default(),
-            });
+            self.referential_dialog = Some(crate::app::state::ReferentialState::new(
+                self.tabs[self.active_tab].id,
+            ));
         }
         if action.open_dist_compare && self.tabs[self.active_tab].table.col_count() > 0 {
             // Both sides start on the active tab: comparing two of its columns
@@ -48,7 +44,7 @@ impl OctaApp {
                 col_a: None,
                 tab_b: self.active_tab,
                 col_b: None,
-                size: octa::ui::settings::DialogSize::default(),
+                size: dbmaster::ui::settings::DialogSize::default(),
             });
         }
         if action.toggle_chat_panel {
@@ -77,6 +73,9 @@ impl OctaApp {
         }
         if action.open_rel_map {
             self.open_rel_map_dialog();
+        }
+        if action.open_db_overview {
+            self.open_db_overview(None);
         }
         if action.open_db_compare {
             self.open_db_compare_dialog(None, None);
@@ -128,6 +127,9 @@ impl OctaApp {
         }
         if action.open_pii && self.tabs[self.active_tab].table.col_count() > 0 {
             self.open_pii_dialog();
+        }
+        if action.open_pii_map {
+            self.open_pii_map();
         }
     }
 }

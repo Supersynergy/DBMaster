@@ -1,6 +1,6 @@
 //! MCP tool: `resample_timeseries` - group rows into time buckets. Mirrors the
 //! GUI Time series dialog and CLI `--resample`; all three build the SQL with
-//! `octa::data::timeseries` and run it through `octa::sql::run_query`.
+//! `dbmaster::data::timeseries` and run it through `dbmaster::sql::run_query`.
 
 use std::path::PathBuf;
 
@@ -9,8 +9,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::data::timeseries::{Interval, ResampleSpec, TimeAgg, build_resample_sql};
-use octa::db::pushdown::dialect::is_time_type;
+use dbmaster::data::timeseries::{Interval, ResampleSpec, TimeAgg, build_resample_sql};
+use dbmaster::db::pushdown::dialect::is_time_type;
 
 use crate::mcp::OctaMcpServer;
 
@@ -69,7 +69,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     let interval = match p.interval.as_deref() {
         None => Interval::Day,
@@ -106,9 +106,9 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         let sums = matches!(agg, TimeAgg::Sum | TimeAgg::Mean);
         // As in the GUI: a date in a text column and a sum over times stay local.
         if type_of(&spec.time_col).is_some_and(is_time_type)
-            && !octa::db::pushdown::sums_time_locally(sums, &values)
+            && !dbmaster::db::pushdown::sums_time_locally(sums, &values)
         {
-            let (table, more) = octa::db::pushdown::timeseries::resample(
+            let (table, more) = dbmaster::db::pushdown::timeseries::resample(
                 &mut *ctx.db_tab_connect(src)?,
                 src,
                 columns,
@@ -121,7 +121,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
     let dt = ctx.resolve(&source)?;
     let sql = build_resample_sql(&spec, &dt.columns)?;
-    let outcome = octa::sql::run_query(&dt, &sql)
+    let outcome = dbmaster::sql::run_query(&dt, &sql)
         .map_err(|e| anyhow::anyhow!("resample query failed: {e:#}"))?;
 
     let row_cap = ctx.resolve_row_cap(p.limit);

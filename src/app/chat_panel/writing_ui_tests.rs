@@ -5,16 +5,16 @@ use crate::app::chat::writing::{CLOSE_FENCE, OPEN_FENCE};
 fn app_with_text(text: &str) -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.settings.show_readonly_notice = false;
-    octa::ui::settings::chat_profiles::ensure_profiles(&mut app.settings);
+    dbmaster::ui::settings::chat_profiles::ensure_profiles(&mut app.settings);
     for p in &mut app.settings.chat_profiles {
         p.allow_writes = true;
     }
     app.tabs[0].raw_content = Some(text.into());
-    app.tabs[0].view_mode = octa::data::ViewMode::Raw;
+    app.tabs[0].view_mode = dbmaster::data::ViewMode::Raw;
     app
 }
 
@@ -113,7 +113,7 @@ fn show_opens_the_comparison_and_discard_restores_the_view() {
     let mut app = app_with_text("old\n");
     reply(&mut app, "old\n", &proposal("new"));
     press(&mut app, SHOW);
-    assert_eq!(app.tabs[0].view_mode, octa::data::ViewMode::Compare);
+    assert_eq!(app.tabs[0].view_mode, dbmaster::data::ViewMode::Compare);
     assert_eq!(app.tabs[0].compare_right_raw.as_deref(), Some("new\n"));
     assert_eq!(
         app.tabs[0].raw_content.as_deref(),
@@ -122,7 +122,7 @@ fn show_opens_the_comparison_and_discard_restores_the_view() {
     );
 
     press(&mut app, DISCARD);
-    assert_eq!(app.tabs[0].view_mode, octa::data::ViewMode::Raw);
+    assert_eq!(app.tabs[0].view_mode, dbmaster::data::ViewMode::Raw);
     assert!(app.tabs[0].compare_right_raw.is_none());
     assert_eq!(app.tabs[0].raw_content.as_deref(), Some("old\n"));
     assert!(app.chat.writing_offer.is_none());
@@ -138,7 +138,7 @@ fn accept_puts_the_text_in_as_an_unsaved_change() {
     assert!(app.tabs[0].raw_content_modified);
     assert_eq!(
         app.tabs[0].view_mode,
-        octa::data::ViewMode::Raw,
+        dbmaster::data::ViewMode::Raw,
         "back from the comparison"
     );
     assert!(app.tabs[0].compare_right_raw.is_none());
@@ -232,7 +232,7 @@ fn a_new_session_drops_a_pending_proposal_and_its_comparison() {
     press(&mut app, SHOW);
     app.new_chat_session();
     assert!(app.chat.writing_offer.is_none());
-    assert_eq!(app.tabs[0].view_mode, octa::data::ViewMode::Raw);
+    assert_eq!(app.tabs[0].view_mode, dbmaster::data::ViewMode::Raw);
 }
 
 #[test]
@@ -258,15 +258,15 @@ fn apply_directly_still_asks_where_it_may_not_write() {
 #[test]
 fn closing_the_comparison_by_hand_returns_to_the_view_it_came_from() {
     let mut app = app_with_text("old\n");
-    app.tabs[0].view_mode = octa::data::ViewMode::Markdown;
+    app.tabs[0].view_mode = dbmaster::data::ViewMode::Markdown;
     reply(&mut app, "old\n", &proposal("new"));
     press(&mut app, SHOW);
     // What the compare view's own close button does.
     app.tabs[0].compare_right_path = None;
     app.tabs[0].compare_right_raw = None;
-    app.tabs[0].view_mode = octa::data::ViewMode::Table;
+    app.tabs[0].view_mode = dbmaster::data::ViewMode::Table;
     app.writing_comparison_closed(0);
-    assert_eq!(app.tabs[0].view_mode, octa::data::ViewMode::Markdown);
+    assert_eq!(app.tabs[0].view_mode, dbmaster::data::ViewMode::Markdown);
     assert!(
         app.chat.writing_offer.is_some(),
         "the proposal is still on offer"
@@ -274,7 +274,7 @@ fn closing_the_comparison_by_hand_returns_to_the_view_it_came_from() {
     // And it can still be accepted from there.
     press(&mut app, ACCEPT);
     assert_eq!(app.tabs[0].raw_content.as_deref(), Some("new\n"));
-    assert_eq!(app.tabs[0].view_mode, octa::data::ViewMode::Markdown);
+    assert_eq!(app.tabs[0].view_mode, dbmaster::data::ViewMode::Markdown);
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn compare_pressed_twice_keeps_the_view_to_return_to() {
     press(&mut app, SHOW);
     press(&mut app, SHOW);
     press(&mut app, DISCARD);
-    assert_eq!(app.tabs[0].view_mode, octa::data::ViewMode::Raw);
+    assert_eq!(app.tabs[0].view_mode, dbmaster::data::ViewMode::Raw);
 }
 
 #[test]

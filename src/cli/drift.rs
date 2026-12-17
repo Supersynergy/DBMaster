@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use octa::data::drift::{DriftOptions, compare_profiles, parse_thresholds, report_table};
+use dbmaster::data::drift::{DriftOptions, compare_profiles, parse_thresholds, report_table};
 
 use super::OutputFormat;
 use super::output::write_table;

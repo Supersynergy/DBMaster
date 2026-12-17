@@ -2,7 +2,7 @@
 
 Join by location: the polygon each point lies in, or the nearest point of each
 layer with its distance. The same join as the GUI's
-[Spatial join](../../usage/spatial-join.md) and `octa --spatial-join`.
+[Spatial join](../../usage/spatial-join.md) and `dbmaster --spatial-join`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

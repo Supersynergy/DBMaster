@@ -63,6 +63,19 @@ fn escapes(out: &Path) -> Vec<String> {
             "  /* note */ COPY (SELECT 1 AS a) TO '{}'",
             at("comment.csv")
         ),
+        // DuckDB 2.0 lets a WITH change data, and can log to files.
+        format!(
+            "WITH gone AS (DELETE FROM data RETURNING *) COPY gone TO '{}'",
+            at("with.csv")
+        ),
+        format!(
+            "CALL enable_logging(storage = 'file', storage_path = '{}')",
+            at("log")
+        ),
+        format!(
+            "PRAGMA enable_profiling = 'json'; PRAGMA profiling_output = '{}'; SELECT 1",
+            at("profile.json")
+        ),
     ]
 }
 
@@ -118,6 +131,13 @@ fn the_seal_cannot_be_lifted_from_inside() {
         "SET enable_external_access = true",
         "SET lock_configuration = false",
         "RESET lock_configuration",
+        // New with DuckDB 2.0: another way to fetch code from a host.
+        "CREATE EXTENSION REPOSITORY duckdb.org",
+        "CREATE EXTENSION REPOSITORY mine WITH PREFIX 'https://127.0.0.1:1/'",
+        "SET allow_extension_repositories = 'allowed'",
+        "INSTALL AND LOAD legacy_parser",
+        "INSTALL spatial",
+        "LOAD spatial",
     ] {
         assert!(ws.execute(query).is_err(), "{query}");
     }
@@ -454,7 +474,7 @@ fn a_save_the_row_limit_cut_says_so() {
     let export = tempfile::tempdir().unwrap();
     let chat = chat_with_writes(&source, export.path());
     let plain = plain_server();
-    let _cap = octa::formats::ThreadRowCap::new(3);
+    let _cap = dbmaster::formats::ThreadRowCap::new(3);
     for (ctx, name) in [
         (&plain, "plain.sqlite"),
         (&plain, "plain.csv"),
@@ -483,7 +503,7 @@ fn a_save_that_lost_nothing_says_nothing() {
     let source = csv_in(dir.path(), "source.csv");
     let export = tempfile::tempdir().unwrap();
     let plain = plain_server();
-    let _cap = octa::formats::ThreadRowCap::new(3);
+    let _cap = dbmaster::formats::ThreadRowCap::new(3);
     for (name, query, rows) in [
         ("exact.sqlite", "SELECT i FROM range(3) t(i)", 3),
         ("exact.csv", "SELECT i FROM range(3) t(i)", 3),
@@ -504,7 +524,7 @@ fn a_save_from_a_partly_read_source_says_so() {
     let source = dir.path().join("long.csv");
     std::fs::write(&source, "id\n1\n2\n3\n4\n5\n").unwrap();
     let plain = plain_server();
-    let _cap = octa::formats::ThreadRowCap::new(3);
+    let _cap = dbmaster::formats::ThreadRowCap::new(3);
     let target = dir.path().join("out.duckdb");
     let out = run(&plain, &saved_into(&source, "SELECT * FROM data", &target)).unwrap();
     assert_eq!(out["rows_written"], 3, "{out}");
@@ -530,4 +550,28 @@ fn an_unrestricted_server_is_not_sealed() {
     let copy = format!("COPY (SELECT 1 AS a) TO '{}'", target.display());
     run(&ctx, &params(&source, &copy)).unwrap();
     assert!(target.exists());
+}
+
+/// An agent's SQL never sees this computer's stored DuckDB secrets, sealed
+/// or not: they would reach buckets past every saved connection's rules.
+#[test]
+fn an_agents_sql_runs_without_the_stored_duckdb_secrets() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = csv_in(dir.path(), "a.csv");
+    let unsealed = ToolContext::for_mcp(Some(1000), 65536, true, false, vec![], false, 0);
+    for ctx in [read_only_ctx(0), unsealed] {
+        let out = run(
+            &ctx,
+            &params(
+                &source,
+                "SELECT current_setting('allow_persistent_secrets') AS s",
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            out["result"]["rows"][0][0].to_string().trim_matches('"'),
+            "false",
+            "{out}"
+        );
+    }
 }

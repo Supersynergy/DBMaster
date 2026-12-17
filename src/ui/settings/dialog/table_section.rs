@@ -172,6 +172,10 @@ impl SettingsDialog {
                         })
                         .response
                         .on_hover_text(crate::i18n::t("settings_hint.image_thumbnails"));
+                    ui.label(crate::i18n::t("settings.copy_hidden_columns"))
+                        .on_hover_text(crate::i18n::t("settings_hint.copy_hidden_columns"));
+                    ui.checkbox(&mut self.draft.copy_hidden_columns, "")
+                        .on_hover_text(crate::i18n::t("settings_hint.copy_hidden_columns"));
                     ui.end_row();
 
                     ui.label(crate::i18n::t("settings.binary_display"))
@@ -222,6 +226,19 @@ impl SettingsDialog {
                         })
                         .response
                         .on_hover_text(crate::i18n::t("settings_hint.default_mark_color"));
+                    ui.end_row();
+                    ui.label(crate::i18n::t("tabgroup.colour"));
+                    ui.menu_button(crate::i18n::t("edit_menu.mark"), |ui| {
+                        if let Some(pair) = crate::ui::table_view::custom_mark(
+                            ui,
+                            Some(self.draft.default_mark_color),
+                        ) {
+                            self.draft.default_mark_color = pair;
+                            ui.close();
+                        }
+                    })
+                    .response
+                    .on_hover_text(crate::i18n::t("settings_hint.default_mark_color"));
                     ui.end_row();
 
                     ui.label(crate::i18n::t("settings.mark_filter_cell_mode"))

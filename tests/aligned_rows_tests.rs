@@ -1,4 +1,4 @@
-//! Guard: a row of controls is an `octa::ui::control_row` row, never a bare
+//! Guard: a row of controls is an `dbmaster::ui::control_row` row, never a bare
 //! `ui.horizontal`.
 //!
 //! A bare row starts 18px tall while Octa's themed buttons are 26-30px, so a
@@ -132,7 +132,7 @@ fn rows_of_controls_go_through_control_row() {
     assert!(
         offenders.is_empty(),
         "a bare `ui.horizontal` holding buttons, combos or text fields comes out \
-         ragged under Octa's themes. Use `octa::ui::control_row::control_line` \
+         ragged under Octa's themes. Use `dbmaster::ui::control_row::control_line` \
          (or `control_row` for a wrapping row):\n  {}",
         offenders.join("\n  ")
     );
@@ -165,7 +165,7 @@ fn grids_of_combos_pin_the_control_height() {
     assert!(
         offenders.is_empty(),
         "a grid holding a ComboBox must call \
-         `octa::ui::control_row::pin_control_height(ui)` first in its `show` \
+         `dbmaster::ui::control_row::pin_control_height(ui)` first in its `show` \
          closure (or be a `control_grid`):\n  {}",
         offenders.join("\n  ")
     );

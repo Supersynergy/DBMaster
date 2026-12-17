@@ -3,7 +3,7 @@
 //! One file per menu, mirroring `ui::toolbar::columns_menu`, so a menu entry and
 //! the code it runs sit in matching files.
 
-use octa::ui;
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 
@@ -73,15 +73,7 @@ impl OctaApp {
             && self.tabs[self.active_tab].table.col_count() > 0
             && !self.is_readonly()
         {
-            let col = self.tabs[self.active_tab]
-                .table_state
-                .selected_cell
-                .map(|(_, c)| c)
-                .unwrap_or(0);
-            self.retype_dialog = Some(crate::app::state::RetypeState::new(
-                col,
-                octa::data::retype::TargetType::Text,
-            ));
+            self.open_retype_dialog();
         }
         if action.open_column_format {
             self.open_column_format_for_selection();

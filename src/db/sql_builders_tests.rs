@@ -102,6 +102,7 @@ fn kill_sql_rejects_a_non_numeric_session_id() {
 fn qualified_name_prefixes_the_catalog() {
     let sql = create_table_sql(
         DbEngine::Snowflake,
+        None,
         "analytics",
         "orders",
         &[crate::data::ColumnInfo {
@@ -609,5 +610,91 @@ fn other_engines_batch_by_rows_alone() {
     assert!(
         inserts(DbEngine::Postgres, &[]).is_empty(),
         "no rows, no statement"
+    );
+}
+
+/// A change stamp is a catalog read with the names as literals, per engine;
+/// the engines a library reads live, and those that cannot tell, have none.
+#[test]
+fn stamp_sql_reads_the_catalog_with_quoted_names() {
+    let sf = stamp_sql(DbEngine::Snowflake, Some("DB"), "S'X", "T").unwrap();
+    assert!(
+        sf.contains("\"DB\".INFORMATION_SCHEMA.TABLES") && sf.contains("'S''X'"),
+        "{sf}"
+    );
+    let dbx = stamp_sql(DbEngine::Databricks, Some("main"), "s", "t").unwrap();
+    assert_eq!(dbx, "DESCRIBE HISTORY `main`.`s`.`t` LIMIT 1");
+    let bq = stamp_sql(DbEngine::BigQuery, Some("proj"), "ds", "t").unwrap();
+    assert!(
+        bq.contains("`proj`.`ds`.__TABLES__") && bq.contains("table_id = 't'"),
+        "{bq}"
+    );
+    let ch = stamp_sql(DbEngine::ClickHouse, None, "db", "t").unwrap();
+    assert!(
+        ch.contains("system.parts") && ch.contains("count() = 0, NULL"),
+        "{ch}"
+    );
+    let ms = stamp_sql(DbEngine::Mssql, None, "dbo", "t").unwrap();
+    assert!(
+        ms.contains("OBJECT_ID('[dbo].[t]')") && ms.contains("sqlserver_start_time"),
+        "{ms}"
+    );
+    let ex = stamp_sql(DbEngine::Exasol, None, "s", "t").unwrap();
+    assert!(
+        ex.contains("EXA_ALL_OBJECTS") && ex.contains("UPPER(ROOT_NAME) = UPPER('s')"),
+        "{ex}"
+    );
+    for e in [
+        DbEngine::Oracle,
+        DbEngine::Trino,
+        DbEngine::Athena,
+        DbEngine::Postgres,
+        DbEngine::Redshift,
+        DbEngine::MySql,
+        DbEngine::DuckDb,
+        DbEngine::Sqlite,
+    ] {
+        assert_eq!(stamp_sql(e, None, "s", "t"), None, "{e:?}");
+    }
+}
+
+/// A zoned column's cells are clocks in its zone; a server reads a bare
+/// literal as UTC (Postgres is pinned to it), so the moment goes out.
+#[test]
+fn a_zoned_date_and_time_is_written_as_its_moment() {
+    let cell = CellValue::DateTime("2020-07-01 09:35:48".into());
+    let zoned = r#"Timestamp(Microsecond, Some("+02:00"))"#;
+    assert_eq!(
+        sql_literal_in(DbEngine::Postgres, &cell, zoned),
+        "'2020-07-01 07:35:48'"
+    );
+    assert_eq!(
+        sql_literal_in(DbEngine::Trino, &cell, zoned),
+        "TIMESTAMP '2020-07-01 07:35:48'"
+    );
+    assert_eq!(
+        sql_literal_in(DbEngine::Postgres, &cell, "Timestamp(Microsecond, None)"),
+        "'2020-07-01 09:35:48'"
+    );
+}
+
+/// Exasol has no information_schema, so the generic question answered nothing
+/// and every Exasol table opened read-only.
+#[test]
+fn exasols_key_comes_from_its_own_views() {
+    let sql = row_key_sql(DbEngine::Exasol, None, "S", "o'rders");
+    assert!(sql.contains("SYS.EXA_ALL_CONSTRAINT_COLUMNS"), "{sql}");
+    assert!(sql.contains("c.CONSTRAINT_ENABLED"), "{sql}");
+    assert!(sql.contains("'o''rders'"), "{sql}");
+    assert!(!sql.contains("information_schema"), "{sql}");
+}
+
+/// Exasol takes no leading underscore in an alias, and no OFFSET without an
+/// ORDER BY.
+#[test]
+fn exasols_page_has_an_order() {
+    assert_eq!(
+        paged_sql(DbEngine::Exasol, "SELECT 1", 5, 10),
+        "SELECT * FROM (SELECT 1) AS octa_page ORDER BY NULL LIMIT 5 OFFSET 10"
     );
 }

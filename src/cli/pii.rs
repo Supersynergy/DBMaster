@@ -1,4 +1,4 @@
-//! `octa --detect-pii <FILE> [--pii-sample N]`
+//! `dbmaster --detect-pii <FILE> [--pii-sample N]`
 //!
 //! Scan FILE for likely PII columns and print a synthetic result: `column`
 //! (Utf8), `kind` (Utf8), `confidence` (Float64), `by_name` (Boolean),
@@ -6,8 +6,8 @@
 //! how the confidence was reached (header signal vs fraction of matching
 //! values).
 
-use octa::data::pii::scan_pii;
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::pii::scan_pii;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;

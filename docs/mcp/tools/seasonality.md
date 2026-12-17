@@ -5,7 +5,7 @@ Split one column over time into its trend, its repeating pattern and the rest
 one that comes every season. The season is read from the date spacing (24
 hourly, 7 daily, 52 weekly, 12 monthly, 4 quarterly). The same split as the
 GUI's [Seasonality to table](../../usage/forecast.md#seasonality-to-table) and
-`octa --seasonality`.
+`dbmaster --seasonality`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

@@ -9,9 +9,9 @@
 
 use eframe::egui;
 
-use octa::data::CellValue;
-use octa::data::num_format::{NumberFormat, format_cell_number};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::CellValue;
+use dbmaster::data::num_format::{NumberFormat, format_cell_number};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::super::state::OctaApp;
 
@@ -31,7 +31,7 @@ pub(crate) fn render_column_format_dialog(app: &mut OctaApp, ctx: &egui::Context
     let numeric_cols: Vec<(usize, String)> = {
         let table = &app.tabs[app.active_tab].table;
         (0..table.col_count())
-            .filter(|&c| octa::data::is_numeric_data_type(&table.columns[c].data_type))
+            .filter(|&c| dbmaster::data::is_numeric_data_type(&table.columns[c].data_type))
             .map(|c| (c, table.columns[c].name.clone()))
             .collect()
     };
@@ -84,7 +84,7 @@ pub(crate) fn render_column_format_dialog(app: &mut OctaApp, ctx: &egui::Context
             "octa_column_format_header",
             egui::RichText::new(format!(
                 "{} - {column_name}",
-                octa::i18n::t("column_format.title")
+                dbmaster::i18n::t("column_format.title")
             )),
             &mut size,
         );
@@ -97,12 +97,12 @@ pub(crate) fn render_column_format_dialog(app: &mut OctaApp, ctx: &egui::Context
         // no matter how tall the column list grows.
         egui::Panel::bottom("octa_column_format_footer").show(ui, |ui| {
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                if ui.button(octa::i18n::t("column_format.done")).clicked() {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                if ui.button(dbmaster::i18n::t("column_format.done")).clicked() {
                     close = true;
                 }
                 if ui
-                    .button(octa::i18n::t("column_format.clear_format"))
+                    .button(dbmaster::i18n::t("column_format.clear_format"))
                     .clicked()
                 {
                     clear = true;
@@ -112,17 +112,17 @@ pub(crate) fn render_column_format_dialog(app: &mut OctaApp, ctx: &egui::Context
 
         egui::CentralPanel::default().show(ui, |ui| {
             // Decimals: free-text signed integer. Empty = Auto.
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("column_format.decimals"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("column_format.decimals"));
                 ui.add(
                     egui::TextEdit::singleline(&mut new_buf)
                         .desired_width(56.0)
-                        .hint_text(octa::i18n::t("column_format.auto")),
+                        .hint_text(dbmaster::i18n::t("column_format.auto")),
                 );
             });
             // Always-visible hint - the negative behaviour isn't obvious.
             ui.label(
-                egui::RichText::new(octa::i18n::t("column_format.decimals_hint"))
+                egui::RichText::new(dbmaster::i18n::t("column_format.decimals_hint"))
                     .small()
                     .color(ui.visuals().weak_text_color()),
             );
@@ -130,8 +130,8 @@ pub(crate) fn render_column_format_dialog(app: &mut OctaApp, ctx: &egui::Context
             ui.add_space(4.0);
             ui.add_enabled_ui(fmt.decimals.is_some(), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(octa::i18n::t("column_format.rounding"));
-                    for mode in octa::data::num_format::RoundingMode::ALL {
+                    ui.label(dbmaster::i18n::t("column_format.rounding"));
+                    for mode in dbmaster::data::num_format::RoundingMode::ALL {
                         ui.radio_value(&mut fmt.rounding, *mode, mode.label_t());
                     }
                 });
@@ -151,22 +151,22 @@ pub(crate) fn render_column_format_dialog(app: &mut OctaApp, ctx: &egui::Context
             ui.label(
                 egui::RichText::new(format!(
                     "{} {preview}",
-                    octa::i18n::t("column_format.preview")
+                    dbmaster::i18n::t("column_format.preview")
                 ))
                 .color(ui.visuals().weak_text_color()),
             );
 
             ui.separator();
-            ui.label(octa::i18n::t("column_format.apply_to"));
-            octa::ui::control_row::control_line(ui, |ui| {
+            ui.label(dbmaster::i18n::t("column_format.apply_to"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
-                    .button(octa::i18n::t("column_format.select_all"))
+                    .button(dbmaster::i18n::t("column_format.select_all"))
                     .clicked()
                 {
                     selected_cols = numeric_cols.iter().map(|(c, _)| *c).collect();
                 }
                 if ui
-                    .button(octa::i18n::t("column_format.select_none"))
+                    .button(dbmaster::i18n::t("column_format.select_none"))
                     .clicked()
                 {
                     selected_cols.clear();

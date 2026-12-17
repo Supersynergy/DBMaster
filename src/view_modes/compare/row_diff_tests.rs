@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{ColumnInfo, SearchMode};
+use dbmaster::data::{ColumnInfo, SearchMode};
 
 fn sheet(names: &[&str], rows: &[&[&str]]) -> DataTable {
     DataTable {

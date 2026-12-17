@@ -1,6 +1,6 @@
 //! Ordered / Join renderer for the Compare view. Unlike the hash-based
 //! `row_diff`, these route through the shared pure logic in
-//! `octa::data::compare` (the same code the CLI `--diff` and the MCP
+//! `dbmaster::data::compare` (the same code the CLI `--diff` and the MCP
 //! `diff_tables` tool use), so the GUI, CLI, and MCP report identical results.
 //!
 //! - **Ordered** - positional row-by-row cell comparison (`compare_ordered`):
@@ -17,9 +17,9 @@ use eframe::egui;
 use egui::{RichText, ScrollArea};
 use egui_extras::{Column, TableBuilder};
 
-use octa::data::DataTable;
-use octa::data::compare::{CompareOptions, CompareResult, compare_join, compare_ordered};
-use octa::i18n::t;
+use dbmaster::data::DataTable;
+use dbmaster::data::compare::{CompareOptions, CompareResult, compare_join, compare_ordered};
+use dbmaster::i18n::t;
 
 use crate::app::state::TabState;
 use crate::compare_output::CompareOutput;
@@ -37,6 +37,9 @@ pub struct KeyDiffKey {
     join: bool,
     keys: Vec<String>,
     options: CompareOptions,
+    /// The status column's words, by the two tabs' names: a renamed tab
+    /// renames its rows.
+    labels: dbmaster::data::compare::CompareLabels,
     // The right-hand table is not in the key: every site that changes it drops
     // `compare_cache` (`app/file_io/compare.rs`, `central_panel/views.rs`).
     left: Generation,
@@ -71,11 +74,19 @@ fn reusable(cache: &KeyDiffCache, key: &KeyDiffKey, pass: u64) -> bool {
     cache.key == *key && pass <= cache.pass.saturating_add(1)
 }
 
-pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode, join: bool) {
+/// Draw the Ordered or Join comparison. Returns the whole result table when
+/// the user asked to open it in a tab of its own (every row, not the grid's
+/// display cap).
+pub fn render(
+    ui: &mut egui::Ui,
+    tab: &mut TabState,
+    theme_mode: ThemeMode,
+    join: bool,
+) -> Option<DataTable> {
     let colors = ui::theme::ThemeColors::for_mode(theme_mode);
     if tab.compare_right_table.is_none() {
         ui.label(RichText::new(t("cmptol.no_table")).color(colors.text_muted));
-        return;
+        return None;
     }
     let left_names: Vec<String> = tab.table.columns.iter().map(|c| c.name.clone()).collect();
 
@@ -106,7 +117,7 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode, join
         .collect();
     if join && key_names.is_empty() {
         ui.label(RichText::new(t("cmptol.pick_keys")).color(colors.text_muted));
-        return;
+        return None;
     }
 
     let options = tab.compare_tolerance.options(&left_names);
@@ -114,6 +125,7 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode, join
         join,
         keys: key_names.clone(),
         options: options.clone(),
+        labels: dbmaster::data::compare::CompareLabels::named(&tab.name(), &tab.compare_right_name()),
         left: generation(&tab.table),
     };
     let pass = ui.ctx().cumulative_pass_nr();
@@ -135,20 +147,21 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode, join
         .map_err(|e| format!("{e:#}"));
         tab.compare_cache = Some(KeyDiffCache { key, pass, outcome });
     }
-    let Some(cache) = tab.compare_cache.as_mut() else {
-        return;
-    };
+    let cache = tab.compare_cache.as_mut()?;
     cache.pass = pass;
     let result = match &cache.outcome {
         Ok(result) => result,
         Err(err) => {
             ui.label(RichText::new(err).color(colors.warning));
-            return;
+            return None;
         }
     };
+    let right = tab.compare_right_table.as_deref()?;
+    let output = CompareOutput::new(&tab.table, right, result, join);
+    let mut open = false;
 
     // Summary line: the true totals up front.
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         ui.label(
             RichText::new(
                 t("cmptol.summary")
@@ -169,12 +182,19 @@ pub fn render(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMode, join
                 .size(12.0),
             );
         }
+        let why = (output.row_count() == 0).then(|| t("cmptol.no_differences"));
+        open |= ui
+            .add_enabled(why.is_none(), egui::Button::new(t("compare.open_table")))
+            .on_hover_text(t("compare.open_table_hint"))
+            .on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(
+                &t("compare.open_table_hint"),
+                why.as_deref().unwrap_or_default(),
+            ))
+            .clicked();
     });
     ui.add_space(6.0);
-    if let Some(right) = tab.compare_right_table.as_deref() {
-        let output = CompareOutput::new(&tab.table, right, result, join);
-        draw_result_table(ui, &output, &colors);
-    }
+    open |= draw_result_table(ui, &output, &colors);
+    open.then(|| output.to_table())
 }
 
 /// Checkbox list of the left table's columns, used to pick join keys.
@@ -208,10 +228,11 @@ fn draw_key_picker(
     }
 }
 
-fn draw_result_table(ui: &mut egui::Ui, rows: &CompareOutput<'_>, colors: &ui::theme::ThemeColors) {
+fn draw_result_table(ui: &mut egui::Ui, rows: &CompareOutput<'_>, colors: &ui::theme::ThemeColors) -> bool {
+    let mut open = false;
     if rows.row_count() == 0 {
         ui.label(RichText::new(t("cmptol.no_differences")).color(colors.success));
-        return;
+        return false;
     }
     let grid = draw_result_grid(ui, rows, colors);
     let area = ui.interact(
@@ -219,10 +240,18 @@ fn draw_result_table(ui: &mut egui::Ui, rows: &CompareOutput<'_>, colors: &ui::t
         ui.make_persistent_id("compare_key_diff_menu"),
         egui::Sense::click(),
     );
-    let mut copy = area.hovered() && octa::ui::text_selection::copy_pressed(ui.ctx());
+    let mut copy = area.hovered() && dbmaster::ui::text_selection::copy_pressed(ui.ctx());
     area.context_menu(|ui| {
         if ui.button(t("compare.copy_table")).clicked() {
             copy = true;
+            ui.close();
+        }
+        if ui
+            .button(t("compare.open_table"))
+            .on_hover_text(t("compare.open_table_hint"))
+            .clicked()
+        {
+            open = true;
             ui.close();
         }
     });
@@ -234,6 +263,7 @@ fn draw_result_table(ui: &mut egui::Ui, rows: &CompareOutput<'_>, colors: &ui::t
             }
         }
     }
+    open
 }
 
 /// Only viewport rows are laid out. The horizontal scroll owns both header
@@ -243,7 +273,7 @@ fn draw_result_grid(
     rows: &CompareOutput<'_>,
     colors: &ui::theme::ThemeColors,
 ) -> egui::scroll_area::ScrollAreaOutput<()> {
-    let height = octa::ui::control_row::control_height(ui).max(20.0);
+    let height = dbmaster::ui::control_row::control_height(ui).max(20.0);
     ScrollArea::horizontal()
         .id_salt("compare_key_diff_horizontal")
         .auto_shrink([false, false])

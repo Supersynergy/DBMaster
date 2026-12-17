@@ -1,4 +1,4 @@
-//! `octa --outliers <FILE> [--outlier-method iqr|zscore|neighbours]
+//! `dbmaster --outliers <FILE> [--outlier-method iqr|zscore|neighbours]
 //!     [--outlier-cols COLS] [--outlier-k K]
 //!     [--order-by COL --outlier-window N --outlier-same-weekday]`
 //!
@@ -7,8 +7,8 @@
 //! synthetic three-column result table: `row` (Int64), `column` (Utf8),
 //! `value` (Utf8). One row per flagged cell, sorted by (row, col).
 
-use octa::data::outliers::{OutlierMethod, detect_outliers};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::outliers::{OutlierMethod, detect_outliers};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;

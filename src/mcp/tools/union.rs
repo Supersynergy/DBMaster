@@ -2,7 +2,7 @@
 //! reconciling differing schemas.
 //!
 //! Each source is resolved through the shared `ToolContext` (a file path or an
-//! open GUI tab). The plan is computed by `octa::data::union::plan_union` and
+//! open GUI tab). The plan is computed by `dbmaster::data::union::plan_union` and
 //! can be adjusted via `drop` / `cast` before the actual stack operation.
 
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::data::union::{plan_union, union_tables};
+use dbmaster::data::union::{plan_union, union_tables};
 
 use crate::mcp::OctaMcpServer;
 
@@ -92,16 +92,16 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
 
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
-    let snaps: Vec<octa::data::DataTable> = p
+    let snaps: Vec<dbmaster::data::DataTable> = p
         .sources
         .iter()
         .map(|s| ctx.resolve(&source_from(&s.open_tab, &s.path, &s.table)))
         .collect::<anyhow::Result<_>>()?;
 
-    let tables: Vec<&octa::data::DataTable> = snaps.iter().collect();
-    let schemas: Vec<&[octa::data::ColumnInfo]> =
+    let tables: Vec<&dbmaster::data::DataTable> = snaps.iter().collect();
+    let schemas: Vec<&[dbmaster::data::ColumnInfo]> =
         tables.iter().map(|t| t.columns.as_slice()).collect();
     let mut plan = plan_union(&schemas, p.ignore_case);
 

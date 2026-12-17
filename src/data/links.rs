@@ -5,6 +5,9 @@
 //! text is a single `http://` or `https://` URL with no interior whitespace.
 //! This keeps false positives out of ordinary prose cells that merely mention a
 //! URL, and keeps the check cheap on the hot render path.
+//!
+//! [`resolve_file_path`] does the same for local files: the cell menu's
+//! **File** entries act on the path a cell's whole text names.
 
 use std::path::{Path, PathBuf};
 
@@ -241,6 +244,22 @@ pub fn image_cells(table: &crate::data::DataTable, order: &[usize]) -> Vec<(usiz
 /// cap exists so opening the viewer on a pathological sheet cannot allocate
 /// an unbounded list.
 const MAX_IMAGE_CELLS: usize = 100_000;
+
+/// [`resolve_file_path`] for one cell: a text cell, read against the folder
+/// of the file the table came from. A table read from an address
+/// (`s3://...`, `https://...`) has no folder here, so a relative name in it
+/// names no file.
+pub fn cell_file_path(table: &super::DataTable, row: usize, col: usize) -> Option<PathBuf> {
+    let Some(super::CellValue::String(text)) = table.get(row, col) else {
+        return None;
+    };
+    let base = table
+        .source_path
+        .as_deref()
+        .filter(|p| !p.contains("://"))
+        .and_then(|p| Path::new(p).parent());
+    resolve_file_path(text, base)
+}
 
 #[cfg(test)]
 #[path = "links_tests.rs"]

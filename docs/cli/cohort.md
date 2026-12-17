@@ -5,7 +5,7 @@ in which period, and how many came back (or a column's sum) in each later
 period. The input file is never modified.
 
 ```
-octa --cohort FILE --cohort-who COL --cohort-when COL
+dbmaster --cohort FILE --cohort-who COL --cohort-when COL
      [--cohort-period day|week|month|quarter|year]
      [--cohort-show share|count|sum] [--cohort-sum COL] [-f tsv|json|csv]
 ```
@@ -27,7 +27,7 @@ no readable date are left out, and their number is printed on stderr.
 ## Example
 
 ```
-$ octa --cohort orders.csv --cohort-who customer --cohort-when ordered_at
+$ dbmaster --cohort orders.csv --cohort-who customer --cohort-when ordered_at
 cohort size month_0 month_1 month_2
 2024-01 2 100.0 50.0 50.0
 2024-02 1 100.0 0.0

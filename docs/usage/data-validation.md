@@ -95,7 +95,7 @@ all the time, and a half-right check would paint good numbers red.
 
 **A red cell never stops you.** It is a flag, not a gate: you can edit,
 save, export and share the table as it is. What to do about it is your
-call. Only `octa --check` in a script turns a flag into an exit code,
+call. Only `dbmaster --check` in a script turns a flag into an exit code,
 because that is what it is for.
 
 Keep code columns as **text**. A barcode such as `036000291452` read as a
@@ -188,7 +188,7 @@ A rules file that half applies is worse than one that fails loudly.
 The same file runs from the command line:
 
 ```bash
-octa --check orders.parquet --rules quality.toml
+dbmaster --check orders.parquet --rules quality.toml
 ```
 
 That exits **1** on any violation and on any rule that could not run,

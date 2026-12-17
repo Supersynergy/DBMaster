@@ -4,7 +4,7 @@
 mod common;
 
 use common::{ensure_fixtures, fixture_path};
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 use std::fs;
 
 #[test]

@@ -18,8 +18,8 @@
 
 use eframe::egui;
 use egui::text::{CCursor, CCursorRange};
-use octa::ui::settings::CaretClick;
-use octa::ui::shortcuts::{KeyCombo, ShortcutAction as SA, Shortcuts};
+use dbmaster::ui::settings::CaretClick;
+use dbmaster::ui::shortcuts::{KeyCombo, ShortcutAction as SA, Shortcuts};
 
 /// What adds a caret, from the settings.
 #[derive(Debug, Clone, Copy)]

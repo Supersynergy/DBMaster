@@ -1,4 +1,4 @@
-//! `octa --rfm FILE --rfm-customer COL --rfm-date COL --rfm-amount COL`:
+//! `dbmaster --rfm FILE --rfm-customer COL --rfm-date COL --rfm-amount COL`:
 //! customer segments, every customer marked 1 to 5 for how recently, how
 //! often and how much they bought, and named. Same engine as the GUI dialog
 //! and the MCP tool `rfm_segments`.
@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use chrono::NaiveDate;
-use octa::data::rfm::{Names, RfmSpec, collect, table};
+use dbmaster::data::rfm::{Names, RfmSpec, collect, table};
 
 use super::OutputFormat;
 use super::output::write_table;

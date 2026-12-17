@@ -6,7 +6,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -18,28 +18,28 @@ use super::super::state::OctaApp;
 fn server_sample_note(
     asked: usize,
     capped: bool,
-    ran: octa::db::pushdown::sample::SampleMethod,
+    ran: dbmaster::db::pushdown::sample::SampleMethod,
     fell_back: bool,
     filtered: bool,
 ) -> String {
-    let fmt = octa::ui::status_bar::format_number;
+    let fmt = dbmaster::ui::status_bar::format_number;
     let mut note = match (ran, filtered) {
-        (octa::db::pushdown::sample::SampleMethod::Fast, _) => {
-            octa::i18n::t("dbview.sample_note_fast").replace("{n}", &fmt(asked))
+        (dbmaster::db::pushdown::sample::SampleMethod::Fast, _) => {
+            dbmaster::i18n::t("dbview.sample_note_fast").replace("{n}", &fmt(asked))
         }
-        (_, true) => octa::i18n::t("dbview.sample_note_filtered"),
-        (_, false) => octa::i18n::t("dbview.sample_note"),
+        (_, true) => dbmaster::i18n::t("dbview.sample_note_filtered"),
+        (_, false) => dbmaster::i18n::t("dbview.sample_note"),
     };
     if fell_back {
         note.push(' ');
-        note.push_str(&octa::i18n::t("dbview.sample_fast_fell_back"));
+        note.push_str(&dbmaster::i18n::t("dbview.sample_fast_fell_back"));
     }
     if capped {
         note.push(' ');
         note.push_str(
-            &octa::i18n::t("dbview.sample_capped")
+            &dbmaster::i18n::t("dbview.sample_capped")
                 .replace("{asked}", &fmt(asked))
-                .replace("{cap}", &fmt(octa::formats::initial_load_rows())),
+                .replace("{cap}", &fmt(dbmaster::formats::initial_load_rows())),
         );
     }
     note
@@ -63,7 +63,7 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
     let mut close = false;
     let mut apply = false;
 
-    use octa::db::pushdown::sample::{SampleMethod, fast_available};
+    use dbmaster::db::pushdown::sample::{SampleMethod, fast_available};
     // On a partial database tab the rows come from the whole table on the
     // server (or from what its database filter keeps).
     let server_src = {
@@ -105,7 +105,7 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
             }
             crate::app::pushdown::TaskPoll::Cancelled => {
                 state.server = None;
-                state.server_error = Some(octa::i18n::t("pushdown.cancelled"));
+                state.server_error = Some(dbmaster::i18n::t("pushdown.cancelled"));
             }
             crate::app::pushdown::TaskPoll::Failed(e) => {
                 state.server = None;
@@ -133,7 +133,7 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
         if dialog_header(
             ui,
             "random_sample_header",
-            RichText::new(octa::i18n::t("sample.title")),
+            RichText::new(dbmaster::i18n::t("sample.title")),
             &mut size,
         ) {
             close = true;
@@ -145,14 +145,14 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("sample.hint"))
+                RichText::new(dbmaster::i18n::t("sample.hint"))
                     .size(11.0)
                     .color(ui.visuals().weak_text_color()),
             );
             ui.add_space(6.0);
-            octa::ui::control_row::control_row(ui, |ui| {
-                ui.label(octa::i18n::t("sample.rows"));
-                let resp = octa::ui::control_row::control_text_edit(
+            dbmaster::ui::control_row::control_row(ui, |ui| {
+                ui.label(dbmaster::i18n::t("sample.rows"));
+                let resp = dbmaster::ui::control_row::control_text_edit(
                     ui,
                     100.0,
                     egui::TextEdit::singleline(&mut state.n_buf).hint_text("100"),
@@ -162,42 +162,42 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
                 }
             });
             if let Some(src) = &server_src {
-                octa::ui::control_row::control_row(ui, |ui| {
-                    ui.label(octa::i18n::t("dbview.sample_how"));
-                    ui.radio_value(&mut state.fast, false, octa::i18n::t("dbview.sample_exact"))
-                        .on_hover_text(octa::i18n::t("dbview.sample_exact_hint"));
+                dbmaster::ui::control_row::control_row(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("dbview.sample_how"));
+                    ui.radio_value(&mut state.fast, false, dbmaster::i18n::t("dbview.sample_exact"))
+                        .on_hover_text(dbmaster::i18n::t("dbview.sample_exact_hint"));
                     let fast_reason = if !engine_has_fast {
-                        octa::i18n::t("dbview.sample_fast_no_engine_hint")
+                        dbmaster::i18n::t("dbview.sample_fast_no_engine_hint")
                             .replace("{engine}", src.engine().label())
                     } else {
-                        octa::i18n::t("dbview.sample_fast_filtered_hint")
+                        dbmaster::i18n::t("dbview.sample_fast_filtered_hint")
                     };
                     ui.add_enabled_ui(fast_ok, |ui| {
-                        ui.radio_value(&mut state.fast, true, octa::i18n::t("dbview.sample_fast"))
-                            .on_hover_text(octa::i18n::t("dbview.sample_fast_hint"))
+                        ui.radio_value(&mut state.fast, true, dbmaster::i18n::t("dbview.sample_fast"))
+                            .on_hover_text(dbmaster::i18n::t("dbview.sample_fast_hint"))
                             .on_disabled_hover_text(&fast_reason);
                     });
                 });
             }
             if running {
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     ui.spinner();
-                    ui.label(octa::i18n::t("dbview.sample_running"));
+                    ui.label(dbmaster::i18n::t("dbview.sample_running"));
                     if ui
-                        .button(octa::i18n::t("common.cancel"))
-                        .on_hover_text(octa::i18n::t("pushdown.cancel_hint"))
+                        .button(dbmaster::i18n::t("common.cancel"))
+                        .on_hover_text(dbmaster::i18n::t("pushdown.cancel_hint"))
                         .clicked()
                     {
                         cancel_server = true;
                     }
                 });
             } else if let Some(e) = &state.server_error {
-                octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
                 if ui
-                    .button(octa::i18n::t("dbview.use_loaded"))
+                    .button(dbmaster::i18n::t("dbview.use_loaded"))
                     .on_hover_text(
-                        octa::i18n::t("dbview.sample_loaded_hint")
-                            .replace("{loaded}", &octa::ui::status_bar::format_number(loaded)),
+                        dbmaster::i18n::t("dbview.sample_loaded_hint")
+                            .replace("{loaded}", &dbmaster::ui::status_bar::format_number(loaded)),
                     )
                     .clicked()
                 {
@@ -206,16 +206,16 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
             }
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 if ui
-                    .add_enabled(!running, egui::Button::new(octa::i18n::t("sample.create")))
-                    .on_disabled_hover_text(octa::i18n::t("dbview.sample_running"))
+                    .add_enabled(!running, egui::Button::new(dbmaster::i18n::t("sample.create")))
+                    .on_disabled_hover_text(dbmaster::i18n::t("dbview.sample_running"))
                     .clicked()
                 {
                     apply = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -240,7 +240,7 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
     if cancel_server {
         // Dropping the task cancels the statement on the server.
         state.server = None;
-        state.server_error = Some(octa::i18n::t("pushdown.cancelled"));
+        state.server_error = Some(dbmaster::i18n::t("pushdown.cancelled"));
     }
     // Zero and huge values are clamped by the builder against the row count.
     let n = parse_n(&state.n_buf);
@@ -256,7 +256,7 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
                 } else {
                     SampleMethod::Exact
                 };
-                let cap = octa::formats::initial_load_rows();
+                let cap = dbmaster::formats::initial_load_rows();
                 state.server_error = None;
                 state.server_asked = Some((
                     n,
@@ -266,8 +266,8 @@ pub(crate) fn render_random_sample_dialog(app: &mut OctaApp, ctx: &egui::Context
                 ));
                 state.server = Some(app.spawn_server_task(
                     src.conn.clone(),
-                    octa::i18n::t("sample.title"),
-                    move |c, stop| octa::db::pushdown::sample::run(c, &src, n, method, cap, stop),
+                    dbmaster::i18n::t("sample.title"),
+                    move |c, stop| dbmaster::db::pushdown::sample::run(c, &src, n, method, cap, stop),
                 ));
             }
             None => {

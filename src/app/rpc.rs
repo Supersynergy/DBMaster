@@ -1,4 +1,4 @@
-//! Answers to `octa --rpc '<json>'` while the app is running.
+//! Answers to `dbmaster --rpc '<json>'` while the app is running.
 //!
 //! A request arrives over the `single_instance` channel (same port + token
 //! the file hand-over uses) and lands here on the UI thread, so the reply
@@ -30,7 +30,7 @@ pub(crate) fn handle(app: &mut OctaApp, line: &str) -> String {
     };
     match req["method"].as_str().unwrap_or("") {
         "ping" => {
-            json!({"ok": true, "app": "octa", "version": env!("CARGO_PKG_VERSION")}).to_string()
+            json!({"ok": true, "app": "dbmaster", "version": env!("CARGO_PKG_VERSION")}).to_string()
         }
         "tabs" => tabs(app),
         "view_page" => view_page(app, &req["params"]).unwrap_or_else(err),
@@ -68,7 +68,7 @@ fn tabs(app: &OctaApp) -> String {
 
 /// Read a bounded section of the current filtered grid, without moving focus.
 fn view_page(app: &OctaApp, params: &Value) -> Result<String, &'static str> {
-    use octa::data::CellValue;
+    use dbmaster::data::CellValue;
     let tab = app.tabs.get(app.active_tab).ok_or("no active tab")?;
     if tab.filter_dirty {
         return Err("view is updating; retry after the next frame");
@@ -164,7 +164,7 @@ fn set_column_visible(app: &mut OctaApp, params: &Value) -> Result<String, &'sta
         .ok_or("visible must be a boolean")?;
     if !visible
         && !tab.hidden_columns.contains(&index)
-        && !octa::ui::table_view::can_hide_column(tab.table.col_count(), &tab.hidden_columns)
+        && !dbmaster::ui::table_view::can_hide_column(tab.table.col_count(), &tab.hidden_columns)
     {
         return Err("keep one column visible");
     }
@@ -223,8 +223,8 @@ fn enrich(app: &mut OctaApp, params: &Value) -> String {
 #[cfg(test)]
 mod grid_rpc_tests {
     use super::*;
-    use octa::data::{CellValue, ColumnInfo};
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::data::{CellValue, ColumnInfo};
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
 
     #[test]
     fn grid_rpc_projection_follows_view_and_layout_is_guarded() {

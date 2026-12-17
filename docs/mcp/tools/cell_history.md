@@ -2,7 +2,7 @@
 
 The Git history of one cell in a file inside a Git repository: the commits
 that changed it, newest first. The same history as the GUI's
-[Cell History](../../usage/cell-history.md) and `octa --cell-history`.
+[Cell History](../../usage/cell-history.md) and `dbmaster --cell-history`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

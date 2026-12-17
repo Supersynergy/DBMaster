@@ -7,13 +7,14 @@ use eframe::egui;
 use egui::text::{LayoutJob, TextFormat};
 use strum::IntoEnumIterator;
 
-use octa::i18n::{t, t_english};
-use octa::ui::command_match::rank;
-use octa::ui::settings::{
+use dbmaster::i18n::{t, t_english};
+use dbmaster::ui::command_match::rank;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
-use octa::ui::shortcuts::{ShortcutAction as SA, queue_command};
+use dbmaster::ui::shortcuts::{ShortcutAction as SA, queue_command};
 
+use super::dialogs::add_column::FormulaExamples;
 use super::state::OctaApp;
 
 fn window_id() -> egui::Id {
@@ -38,19 +39,68 @@ pub(crate) struct CommandSearchState {
     focus_set: bool,
 }
 
+const GROUPED_RELATIONSHIP: &str = "related_group.command";
+const DECIMAL_RELATIONSHIP: &str = "related_group.decimal_filter";
+const DATE_RELATIONSHIP: &str = "related_group.date_filter";
+const CLOCK_RELATIONSHIP: &str = "related_group.clock_filter";
+const TIMESTAMP_RELATIONSHIP: &str = "related_group.timestamp_filter";
+
+fn is_grouped_relationship(key: &str) -> bool {
+    matches!(
+        key,
+        GROUPED_RELATIONSHIP
+            | DECIMAL_RELATIONSHIP
+            | DATE_RELATIONSHIP
+            | CLOCK_RELATIONSHIP
+            | TIMESTAMP_RELATIONSHIP
+    )
+}
+
 /// Features that live inside a dialog and have no command of their own: the
 /// name the dialog gives them, and the command that opens that dialog. Find a
 /// command lists each under its own name. A new kind, method or option inside
 /// a dialog gets a line here (CLAUDE.md, "Findable by name").
 pub(crate) const INSIDE: &[(&str, SA)] = &[
+    ("lead_contact.title", SA::OpenLeadBatch),
+    ("lead_coverage.title", SA::OpenLeadBatch),
+    ("lead_result_source.title", SA::OpenLeadBatch),
+    ("lead_email_domain.title", SA::OpenLeadBatch),
+    ("start.lead_lookup", SA::MultiSearch),
+    ("lead_delimited.add_sources", SA::OpenLeadBatch),
+    ("lead_catalogue.use_scope", SA::OpenLeadBatch),
+    ("lead_catalogue.add_range", SA::OpenLeadBatch),
+    ("lead_batch.more_names", SA::OpenLeadBatch),
+    ("lead_batch.status_filter", SA::OpenLeadBatch),
+    ("summary_stat.unique_count", SA::OpenFullTableFormula),
+    ("lead_review.preview_filtered", SA::OpenLeadReview),
+    ("lead_original.sqlite_title", SA::OpenLeadBatch),
+    ("lead_parquet.title", SA::OpenLeadBatch),
+    #[cfg(unix)]
+    ("lead_delimited.title", SA::OpenLeadBatch),
+    #[cfg(unix)]
+    ("lead_xlsx_original.title", SA::OpenLeadBatch),
+    ("lead_decisions.save", SA::OpenLeadCompare),
+    ("lead_decisions.manage", SA::OpenLeadCompare),
     ("instant_search.placeholder", SA::FocusSearch),
+    ("fake_kind.email", SA::OpenRowLinks),
+    ("fake_kind.phone", SA::OpenRowLinks),
+    ("report.open", SA::OpenRowLinks),
     ("chart.seasonality_to_table", SA::OpenChart),
     ("chart.target_line", SA::OpenChart),
+    ("retype.zones_heading", SA::OpenRetypeColumn),
+    ("enum2.scope_places", SA::MultiSearch),
     ("gui.kind_pareto", SA::OpenChart),
     ("dialog.tc_kind_working_days", SA::OpenTimeCalc),
     ("dialog.vf_count_words", SA::ColumnValueFrequency),
     ("dialog.vf_count_pairs", SA::ColumnValueFrequency),
     ("dialog.vf_result_tab", SA::ColumnValueFrequency),
+    ("dialog.cnf_whole_row", SA::OpenConditionalFormat),
+    ("dialog.cnf_load_rows", SA::OpenConditionalFormat),
+    ("dialog.cnf_save_rows", SA::OpenConditionalFormat),
+    ("dialog.cnf_priority", SA::OpenConditionalFormat),
+    ("recipe.save_shared", SA::ToggleRecipePanel),
+    ("settings.reduce_motion", SA::OpenSettings),
+    ("ccol.add_condition", SA::OpenConditionalFormat),
     ("transform_op.split", SA::OpenTransform),
     ("outliers.method_neighbours", SA::OpenOutliers),
     ("calc.kind_previous", SA::OpenCalculatedColumn),
@@ -63,17 +113,120 @@ pub(crate) const INSIDE: &[(&str, SA)] = &[
     ("refdata.mode_places", SA::OpenReferenceData),
     ("refdata.key_postcode", SA::OpenReferenceData),
     ("refdata.key_kreis", SA::OpenReferenceData),
+    ("facet.colour_overview", SA::OpenColumnFilter),
+    ("join.preview", SA::OpenJoin),
+    ("refint.compare", SA::OpenReferential),
+    ("relmap.trail", SA::OpenRelMap),
+    ("relmap_composite.command", SA::OpenRelMap),
+    ("relmap_verified.show", SA::OpenRelMap),
+    ("relmap_unassigned.inspect", SA::OpenRelMap),
+    ("relmap_native.title", SA::OpenRelMap),
+    ("relmap_binding.load", SA::OpenRelMap),
+    ("relmap_uniq.measure", SA::OpenRelMap),
+    ("relmap_binding.save", SA::OpenRelMap),
+    ("relmap.trail_compare", SA::OpenRelMap),
+    ("relmap.trail_compare", SA::OpenRelMap),
+    (GROUPED_RELATIONSHIP, SA::OpenFormulaScope),
+    (DECIMAL_RELATIONSHIP, SA::OpenFormulaScope),
+    (DATE_RELATIONSHIP, SA::OpenFormulaScope),
+    (CLOCK_RELATIONSHIP, SA::OpenFormulaScope),
+    (TIMESTAMP_RELATIONSHIP, SA::OpenFormulaScope),
+    ("related_refresh.lineage", SA::OpenRelatedRefresh),
+    ("model_names.enable", SA::OpenModelPackage),
     ("refdata.key_nuts", SA::OpenReferenceData),
     // Cell right-click file actions on a path the cell text points at.
     ("context_menu.open_file", SA::OpenFile),
     ("context_menu.reveal_file", SA::OpenFile),
     ("context_menu.open_file_in_tab", SA::OpenFile),
     ("context_menu.copy_file_path", SA::OpenFile),
+    ("sql.ask_history", SA::ToggleSqlPanel),
+    // A new library, the workspace's button: opens the Libraries form.
+    ("library.form_new", SA::Libraries),
+    // A tab's or a sidebar row's right-click: the form, filled in.
+    ("library.add_as", SA::Libraries),
+    // The table picker a database or other multi-table file raises on open.
+    ("table_picker.open_ticked", SA::OpenFile),
+    ("table_picker.filter", SA::OpenFile),
+    // The box on every connection form; the database one names them all.
+    ("db.assistant_asks", SA::OpenSettings),
+    ("ocr.settings_title", SA::OpenSettings),
+    // The handle and arrows before every saved connection, endpoint,
+    // library and chat profile in Settings.
+    ("reorder.drag", SA::OpenSettings),
+    // Table View: whether a copy takes hidden columns along.
+    ("settings.copy_hidden_columns", SA::OpenSettings),
+    // SQL > Editor: problems marked while writing.
+    ("settings.sql_mark_problems", SA::OpenSettings),
+    // The Compare view's Ordered and Join results.
+    ("compare.open_table", SA::CompareSelectedTabs),
+    // The database and cloud connection forms' button.
+    ("db.test_connection", SA::OpenSettings),
+    // A folder library's choice in the Libraries form.
+    ("library.subfolders", SA::Libraries),
+    // SQL > Libraries: how far a cloud library with subfolders lists.
+    ("settings.library_list_limit", SA::OpenSettings),
+    // SQL > Libraries: the question, and how fetched tables are kept.
+    ("settings.confirm_same_source_libraries", SA::OpenSettings),
+    ("settings.library_reuse_minutes", SA::OpenSettings),
+    ("settings.library_cache_limit", SA::OpenSettings),
+    ("settings.library_cache_folder", SA::OpenSettings),
+    ("settings.keep_library_tables", SA::OpenSettings),
+    // Chat / Assistant: what the Ask boxes send and keep.
+    ("chat.ask_sample_values", SA::OpenSettings),
+    ("chat.ask_history_limit", SA::OpenSettings),
+    // A Google Cloud connection's key for Delta and Iceberg tables.
+    ("cloud.gcs_hmac_id", SA::OpenSettings),
+    // The Pivot dialog's button that writes a native Excel pivot table.
+    ("dialog.pv_excel", SA::OpenPivot),
+    // The cloud connection form's Hugging Face kind.
+    ("cloud.hf_dataset", SA::OpenSettings),
+    // A file kind with no control of its own: an e-invoice opens as tables.
+    ("file_menu.e_invoices", SA::OpenFile),
+    ("file_menu.sheet_tables", SA::OpenFile),
+    // A workbook opens as Excel shows it: hidden rows and columns, merges.
+    ("inside.excel_hidden_merged", SA::OpenFile),
+    ("dialog.msort_own_order", SA::OpenMultiSort),
+    // Save to database: change the rows that are there, add the others.
+    ("dialog.swb_mode_update", SA::SaveTableToDb),
+    // The SQL editor's target: a server, in its own language (MongoDB too).
+    ("sql.run_on", SA::ToggleSqlPanel),
+    // The editor keeps the name SQL; NoSQL databases are queried there too.
+    ("sql.other_languages_note", SA::ToggleSqlPanel),
+    // Find duplicates: the Merge mode and its rules per column.
+    ("merge.mode", SA::FindDuplicates),
+    // Find near-duplicates: merge each group, after a confirm step.
+    ("merge.out_merge", SA::OpenFuzzyDuplicates),
+    // Save As: the character set of a CSV, TSV, text or fixed-width file.
+    ("charset.label", SA::SaveFileAs),
+    // Saving files: the question about time zones and its standing answer.
+    ("settings.time_zones", SA::OpenSettings),
+    // Save As: fixed-width text, with its Columns section.
+    ("fmtname.fwf", SA::SaveFileAs),
+    // Split into files: one workbook, a sheet per value.
+    ("partwb.one_workbook", SA::OpenPartition),
+    // A file kind with no control of its own: Word and Writer tables open.
+    ("inside.word_writer_tables", SA::OpenFile),
+    // Opening files: how many of them open at once.
+    ("doctables.auto_open", SA::OpenSettings),
+    // Right-click Hide on a connection or library in the side trees; the
+    // tree's Hidden line shows them again.
+    ("sidebar.hide", SA::ToggleDbBrowser),
+    ("sidebar.hide", SA::ToggleCloudBrowser),
+    ("sidebar.hide", SA::ToggleSqlPanel),
+    // A BigQuery connection's project that runs and pays for the queries.
+    ("db.bq_billing_project", SA::OpenSettings),
 ];
+
+/// A Settings row's label without its closing colon (` :` in French), so
+/// it reads as a name in the list.
+fn unlabel(label: String) -> String {
+    label.trim_end_matches([':', ' ']).to_string()
+}
 
 /// One listed command, in rank order.
 struct Row {
     action: SA,
+    example: Option<&'static str>,
     /// The catalogue key the hover text hangs off (`<key>_hint`).
     hint_of: &'static str,
     name: String,
@@ -135,7 +288,7 @@ impl RowStyle {
         // A command keeps its UI identity if filtering moves it to another
         // position. A mouse-up cannot activate a new result in the old slot.
         let response = ui
-            .push_id((row.action, row.hint_of), |ui| {
+            .push_id((row.action, row.hint_of, row.example), |ui| {
                 ui.add_enabled(row.why.is_none(), button)
             })
             .inner;
@@ -185,6 +338,23 @@ impl OctaApp {
         let need_file =
             || (!tab.is_some_and(|t| t.table.source_path.is_some())).then(|| t("greyed.need_file"));
         match a {
+            SA::OpenNamedViews => need_table().or_else(|| tab?.named_views_block().map(t)),
+            SA::OpenLeadReview => (!self
+                .tabs
+                .iter()
+                .any(|t| t.protected_origin.is_none() && t.table.col_count() > 0))
+            .then(|| t("lead_batch.need_sources")),
+            SA::OpenFullTableFormula => self.full_table_formula_unavailable(),
+            SA::OpenTemporalRelationship => self.temporal_relationship_unavailable(),
+            SA::OpenFormulaVersions => (!self.tabs.iter().any(|t| !t.related_recipes.is_empty()))
+                .then(|| t("formula_versions.need_recipe")),
+            SA::OpenFormulaDependencies => tab
+                .is_none_or(|t| t.related_recipes.is_empty())
+                .then(|| t("formula_deps.need_recipe")),
+            SA::OpenRelatedRefresh => need_table().or_else(|| {
+                tab.is_none_or(|t| t.related_recipes.is_empty())
+                    .then(|| t("related_refresh.need_recipe"))
+            }),
             SA::ToggleFocusGuides => need_table().or_else(|| tab?.focus_guides_block().map(t)),
             SA::FillDown | SA::FillRight => {
                 use super::fill_down::Direction;
@@ -208,8 +378,11 @@ impl OctaApp {
             | SA::OpenHashColumns
             | SA::OpenCalculatedColumn
             | SA::OpenFormulaExamples
+            | SA::OpenFormulaScope
             | SA::OpenClassify
             | SA::OpenAnonymize
+            | SA::OpenPseudonymise
+            | SA::OpenRestoreValues
             | SA::OpenDedupe
             | SA::OpenImpute
             | SA::OpenRetypeColumn
@@ -260,7 +433,7 @@ impl OctaApp {
             | SA::OpenTestData => need_table(),
             SA::SelectBlanks => need_table().or_else(|| {
                 tab.and_then(|tab| {
-                    if tab.view_mode != octa::data::ViewMode::Table {
+                    if tab.view_mode != dbmaster::data::ViewMode::Table {
                         Some(t("greyed.need_table_view"))
                     } else {
                         tab.filtered_rows
@@ -269,14 +442,26 @@ impl OctaApp {
                     }
                 })
             }),
+            SA::OpenRowLinks => self.row_links_unavailable(),
             SA::FilterToCellValue => self.selected_cell_filter().err().map(t),
+            SA::FilterByCellColour => self.selected_cell_colour_filter().err().map(t),
+            SA::ShowPivotSource => self.selected_pivot_source().err().map(t),
             SA::FillSelectedValue => self.fill_value_unavailable(),
+
+            SA::ShowRowsBehind => tab
+                .is_none_or(|t| t.drill.is_none())
+                .then(|| t("greyed.not_an_analysis")),
             SA::SaveDbSql | SA::RunSqlOnServer => need_db(),
             SA::ToggleFollow
             | SA::OpenFileVersions
             | SA::OpenTableFolder
             | SA::OpenGitCompare
             | SA::OpenFileInternals => need_file(),
+            SA::OpenDbOverview => self
+                .settings
+                .db_connections
+                .is_empty()
+                .then(|| t("greyed.need_db_connection")),
             _ => None,
         }
     }
@@ -296,26 +481,70 @@ impl OctaApp {
                 a.label().to_string(),
             )
         });
-        let inside = INSIDE
-            .iter()
-            .map(|&(key, a)| (a, key, t(key), a.display_name(), t_english(key)));
+        let inside = INSIDE.iter().map(|&(key, a)| {
+            let place = if is_grouped_relationship(key) {
+                t("dialog.add_column_title")
+            } else {
+                a.display_name()
+            };
+            (a, key, unlabel(t(key)), place, t_english(key))
+        });
+        // Every engine the connection form's picker offers, under the name the
+        // picker shows (a proper noun, the same in every language), so typing
+        // "MongoDB" finds where such a connection is made.
+        let engines = dbmaster::db::DbEngine::ALL.iter().map(|e| {
+            let a = SA::OpenSettings;
+            (
+                a,
+                "db.engine",
+                e.label().to_string(),
+                a.display_name(),
+                e.label().to_string(),
+            )
+        });
         let mut rows: Vec<(u8, usize, Row)> = commands
             .chain(inside)
+            .chain(engines)
             .enumerate()
             .filter_map(|(i, (a, hint_of, name, place, english))| {
                 let r = rank(query, &name, &place, &english)?;
                 let combo = shortcuts.combo(a);
-                let keys = if combo.key.is_some() {
+                let keys = if combo.key.is_some()
+                    && !is_grouped_relationship(hint_of)
+                    && !matches!(
+                        hint_of,
+                        "lead_catalogue.use_scope"
+                            | "lead_catalogue.add_range"
+                            | "lead_result_source.title"
+                            | "lead_email_domain.title"
+                            | "start.lead_lookup"
+                    ) {
                     combo.label()
                 } else {
                     String::new()
                 };
-                let why = self.command_unavailable(a);
+                let why = if is_grouped_relationship(hint_of) {
+                    self.grouped_relationship_unavailable()
+                } else if matches!(
+                    hint_of,
+                    "lead_catalogue.use_scope" | "lead_catalogue.add_range"
+                ) {
+                    self.lead_catalogue_unavailable()
+                } else if hint_of == "lead_result_source.title" {
+                    self.lead_result_sources_unavailable()
+                } else if hint_of == "lead_email_domain.title" {
+                    self.lead_email_domain_unavailable()
+                } else if hint_of == "start.lead_lookup" {
+                    self.lead_search_unavailable()
+                } else {
+                    self.command_unavailable(a)
+                };
                 Some((
                     r,
                     i,
                     Row {
                         action: a,
+                        example: None,
                         hint_of,
                         name,
                         place,
@@ -326,7 +555,23 @@ impl OctaApp {
             })
             .collect();
         rows.sort_by_key(|r| (r.0, r.1));
-        rows.into_iter().map(|(_, _, row)| row).collect()
+        let mut rows: Vec<_> = rows.into_iter().map(|(_, _, row)| row).collect();
+        if let Some((example, name)) = FormulaExamples::command_example(query) {
+            let action = SA::OpenFormulaExamples;
+            rows.insert(
+                0,
+                Row {
+                    action,
+                    example: Some(example),
+                    hint_of: action.name_key(),
+                    name,
+                    place: action.display_name(),
+                    keys: String::new(),
+                    why: self.command_unavailable(action),
+                },
+            );
+        }
+        rows
     }
 
     pub(crate) fn render_command_search(&mut self, ctx: &egui::Context) {
@@ -348,7 +593,7 @@ impl OctaApp {
         } else {
             Default::default()
         };
-        let mut run: Option<SA> = None;
+        let mut run: Option<(SA, Option<&'static str>, &'static str)> = None;
         let mut close = escape;
         let mut size = ctx.data_mut(|d| d.get_temp::<DialogSize>(size_key()).unwrap_or_default());
         let minimized = size == DialogSize::Minimized;
@@ -423,7 +668,7 @@ impl OctaApp {
                     && enter
                     && let Some(row) = rows.get(st.selected).filter(|r| r.why.is_none())
                 {
-                    run = Some(row.action);
+                    run = Some((row.action, row.example, row.hint_of));
                 }
 
                 if rows.is_empty() {
@@ -452,7 +697,7 @@ impl OctaApp {
                             for idx in visible {
                                 let row = &rows[idx];
                                 if style.show(ui, row, idx == st.selected).clicked() && !close {
-                                    run = Some(row.action);
+                                    run = Some((row.action, row.example, row.hint_of));
                                 }
                             }
                         });
@@ -463,8 +708,22 @@ impl OctaApp {
         if let Some(inner) = inner {
             remember_dialog_rect(ctx, window_id(), size, inner.response.rect);
         }
-        if let Some(a) = run {
-            queue_command(a);
+        if let Some((action, example, key)) = run {
+            if is_grouped_relationship(key) {
+                self.open_grouped_relationship(ctx);
+            } else if matches!(key, "lead_catalogue.use_scope" | "lead_catalogue.add_range") {
+                self.open_lead_catalogue(ctx);
+            } else if key == "lead_result_source.title" {
+                self.open_lead_result_sources(ctx);
+            } else if key == "lead_email_domain.title" {
+                self.open_lead_email_domain(ctx);
+            } else if key == "start.lead_lookup" {
+                self.open_lead_search(ctx);
+            } else if let Some(example) = example {
+                self.open_formula_examples_with_query(Some(example));
+            } else {
+                queue_command(action);
+            }
             close = true;
             ctx.request_repaint();
         }

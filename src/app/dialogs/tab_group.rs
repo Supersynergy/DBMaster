@@ -4,13 +4,13 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::MarkColor;
-use octa::i18n::t;
-use octa::ui::control_row::{control_grid, control_line, control_row, control_text_edit};
-use octa::ui::settings::{
+use dbmaster::data::MarkColor;
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::{control_grid, control_line, control_row, control_text_edit};
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
-use octa::ui::theme::ThemeColors;
+use dbmaster::ui::theme::ThemeColors;
 
 use super::super::state::OctaApp;
 use super::super::tabs::groups::GroupId;
@@ -115,7 +115,7 @@ pub(crate) fn render_tab_group_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 if ui
                     .add_enabled(named, egui::Button::new(t(ok)))
                     .on_hover_text(t(ok_hint))
-                    .on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(
+                    .on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(
                         &t(ok_hint),
                         &t("tabgroup.name_needed"),
                     ))

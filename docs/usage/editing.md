@@ -219,32 +219,32 @@ opens a modal that:
    use as the dedupe **key**. The Apply button is greyed until at
    least one column is selected.
 2. Lets you pick what happens with the duplicates:
-   - **Highlight rows in place (Orange mark)** marks every row whose key
-     matches another row with an orange row mark in the active table.
-     Use **Edit → Mark → Clear all marks** to remove them.
-   - **Open duplicates in a new tab** clones the columns and just
-     the duplicate rows into a fresh scratch tab, including pending
-     cell edits. The source tab stays unchanged. The new tab has no source
-     path so a Save prompts
-     for one.
-   - **Show only the duplicate rows** filters the active table down to
-     the repeats, leaving the data alone. A removable chip appears above
-     the table; one click on it shows every row again.
-   - **Show only the rows that occur once** is the same filter inverted:
-     the repeats are hidden and what is left appeared exactly once on the
-     key columns.
-   - **Drop duplicate rows** is the one mode that edits the table. Choose
-     whether to **keep the first** or **keep the last** occurrence of each
-     key. **Preview** shows the number of rows to remove, including rows
-     hidden by a filter or manual hiding, and sample row numbers and keys.
-     Only **Delete** removes them; **Cancel** returns to the key picker.
-     If the targets or their visibility changed, open a new preview.
-     One undo restores the removed rows. This action requires a complete
-     writable table. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> opens the
-     picker with every column ticked. The same engine is available as
-     [`octa --dedupe`](../cli/dedupe.md) and the
-     [`drop_duplicates`](../mcp/tools/drop_duplicates.md) MCP / assistant
-     tool.
+    - **Highlight rows in place (Orange mark)** marks every row whose key
+      matches another row with an orange row mark in the active table.
+      Use **Edit → Mark → Clear all marks** to remove them.
+    - **Open duplicates in a new tab** clones the columns and just
+      the duplicate rows into a fresh scratch tab. The source tab is
+      untouched. The new tab has no source path so a Save prompts
+      for one.
+    - **Show only the duplicate rows** filters the active table down to
+      the repeats, leaving the data alone. A removable chip appears above
+      the table; one click on it shows every row again.
+    - **Show only the rows that occur once** is the same filter inverted:
+      the repeats are hidden and what is left appeared exactly once on the
+      key columns.
+    - **Drop duplicate rows** is the one mode that edits the table. Choose
+      whether to **keep the first** or **keep the last** occurrence of each
+      key; the rest are removed as a single undoable step (Ctrl+Z restores
+      them all) and the status bar reports how many rows went. The radio
+      button is greyed in read-only mode. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>
+      opens the dialog preset to this mode with every column ticked, so
+      whole-row repeats are two keys away. The same engine is available as
+      [`dbmaster --dedupe`](../cli/dedupe.md) and the
+      [`drop_duplicates`](../mcp/tools/drop_duplicates.md) MCP / assistant
+      tool.
+    - **Merge duplicate rows into one** keeps one row per group and fills
+      each of its columns by a rule you pick per column, so nothing a
+      repeat knew is lost. See [Merging duplicates](#merging-duplicates).
 
 The two filter modes remember the **key columns**, not the row numbers
 they resolved to, so the filter stays correct after you edit, insert or
@@ -272,6 +272,45 @@ The dialog seeds its key from the currently selected column (or the
 column of the selected cell), so the common one-column dedupe is two
 keys away: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> →
 <kbd>Apply</kbd>.
+
+### Merging duplicates
+
+**Merge duplicate rows into one** turns each group of duplicates into
+one row. Every column gets a rule, picked from a list beside its name;
+empty cells are skipped, so a gap in one row is filled from another.
+
+| Rule                         | What the merged row gets                                    | Columns                                   |
+|------------------------------|-------------------------------------------------------------|-------------------------------------------|
+| First filled value (default) | the first value that is not empty, from the top down        | any                                       |
+| Last filled value            | the last value that is not empty                            | any                                       |
+| From the newest row          | the value of the newest row that has one                    | any, needs **Newest by**                  |
+| Most common value            | the value seen most often; on a tie, the one seen first     | any                                       |
+| Largest                      | the largest number, the latest date or the longest time     | numbers, dates, times, durations          |
+| Smallest                     | the smallest number, the earliest date or the shortest time | numbers, dates, times, durations          |
+| Sum                          | all the numbers added up, exactly                           | numbers                                   |
+| Longest text                 | the value with the most characters                          | any                                       |
+| All different values         | every different value, joined with a comma                  | any; a number or date column becomes text |
+
+**Newest by** names the date or number column that says which row is
+the newest. **From the newest row** stays greyed until one is picked,
+and a rule that does not fit a column is greyed in that column's list
+with the reason on hover.
+
+- Rows whose key cells are all empty are never merged: they say
+  nothing about which record they are.
+- The merge is one undo step. The status bar says how many rows
+  became how many.
+- The mode is greyed in read-only mode and on a very large file, where
+  the tab holds one page of the file at a time.
+- The merge is recorded in the tab's [recipe](recipes.md) by column
+  names, so it replays on next month's file.
+- The same merge runs as
+  [`dbmaster --dedupe FILE --dedupe-merge`](../cli/dedupe.md) and as
+  `merge: true` on the [`drop_duplicates`](../mcp/tools/drop_duplicates.md)
+  MCP / assistant tool.
+
+For rows that are only *almost* the same, see
+[Find near-duplicates](find-near-duplicates.md#merging-near-duplicates).
 
 ## Parse in new tab
 
@@ -408,6 +447,11 @@ English one.
   offering European, English or *Leave as text*. Nothing is converted
   until you answer.
 
+A whole number written with a leading zero, such as the postcode `01067` or
+the part number `0007`, is a code, not a number: its column stays text, so
+the zeros survive a save or a conversion to Parquet or Excel. A lone `0` and
+`0.5` are still numbers.
+
 **Saving keeps the convention.** A CSV whose numbers were read the European
 way is written back with decimal commas, so the spreadsheet program it came
 from still reads them as numbers. **Save as** to a new CSV lets you choose,
@@ -444,6 +488,10 @@ Right-click any table region for context-aware actions:
 | Cell          | Copy / Cut / Paste, Copy as, [Fill series...](#fill-with-a-series), Mark, Insert / Delete / Move row, **Use as header row**, Rename / Insert / Delete / Move column, Sort A-Z / Z-A, Parse in new tab                                                                                                                              |
 | Row number    | Copy / Cut / Paste row, Mark row, Insert / Delete / Move row, **Use as header row**                                                                                                                                                                                                                                                |
 | Column header | Rename, Copy / Cut / Paste, Mark column, Sort A-Z / Z-A, Insert / Delete column, **Change Type** (String / Int64 / Float64 / Boolean / Date32 / Timestamp), Move column, Hide column, Copy column name(s), [Filter values...](filter-facets.md), [Value frequency...](value-frequency.md), Number format... (numeric columns only) |
+
+On a cell whose text is the path of a file, **File** opens the file, shows it
+in the file manager, reads it into a new tab or copies its path: see
+[File paths in cells](table-view.md#file-paths-in-cells).
 
 ## Command line and MCP
 

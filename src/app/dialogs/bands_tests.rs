@@ -24,12 +24,12 @@ fn the_form_says_what_is_missing() {
 fn it_opens_on_the_selected_column_and_not_when_read_only() {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let table = &mut app.tabs[0].table;
     table.columns = ["name", "age"]
-        .map(|n| octa::data::ColumnInfo {
+        .map(|n| dbmaster::data::ColumnInfo {
             name: n.into(),
             data_type: "Utf8".into(),
         })
@@ -48,11 +48,11 @@ fn it_opens_on_the_selected_column_and_not_when_read_only() {
 /// after the source, as one undo step.
 #[test]
 fn the_dialog_draws_and_adds_the_column_in_one_undo_step() {
-    use octa::data::{CellValue, ColumnInfo};
+    use dbmaster::data::{CellValue, ColumnInfo};
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let table = &mut app.tabs[0].table;
     table.columns = vec![

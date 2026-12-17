@@ -7,9 +7,10 @@ use std::collections::HashSet;
 
 use eframe::egui;
 
-use octa::data::column_list::{ColumnEntry, column_entries, filter_entries, move_column};
-use octa::i18n::t;
-use octa::ui::settings::PanelPosition;
+use dbmaster::data::column_list::{ColumnEntry, column_entries, filter_entries, move_column};
+use dbmaster::i18n::t;
+use dbmaster::ui::reorder::{arrow_button, step_target};
+use dbmaster::ui::settings::PanelPosition;
 
 use super::state::OctaApp;
 
@@ -47,7 +48,7 @@ impl OctaApp {
             ui.available_height()
         };
         let panel =
-            octa::ui::panel_fit::docked("octa_column_navigator", position, available, 260.0, 160.0);
+            dbmaster::ui::panel_fit::docked("octa_column_navigator", position, available, 260.0, 160.0);
         let mut action = ColumnNavigatorAction::default();
         panel.show(ui, |ui| {
             // Fill both axes, or the panel snaps back to its content next
@@ -78,7 +79,7 @@ impl OctaApp {
             )
         };
 
-        octa::ui::control_row::control_line(ui, |ui| {
+        dbmaster::ui::control_row::control_line(ui, |ui| {
             ui.label(egui::RichText::new(t("navigator.title")).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
@@ -90,7 +91,7 @@ impl OctaApp {
                 }
             });
         });
-        octa::ui::control_row::control_line(ui, |ui| {
+        dbmaster::ui::control_row::control_line(ui, |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.column_navigator_query)
                     .hint_text(t("navigator.search")),
@@ -150,7 +151,7 @@ impl OctaApp {
             let tab = &mut self.tabs[self.active_tab];
             if !tab.hidden_columns.remove(&idx)
                 && idx < tab.table.col_count()
-                && octa::ui::table_view::can_hide_column(tab.table.col_count(), &tab.hidden_columns)
+                && dbmaster::ui::table_view::can_hide_column(tab.table.col_count(), &tab.hidden_columns)
             {
                 tab.hidden_columns.insert(idx);
             }
@@ -172,44 +173,6 @@ impl OctaApp {
     }
 }
 
-/// Where one step up or down takes the column at `index`, in table order.
-/// `None` at either end, where the step has nowhere to go. Table order, not
-/// list order: with a search active the neighbour in the list may be several
-/// columns away, and the arrows promise one place.
-fn step_target(index: usize, col_count: usize, up: bool) -> Option<usize> {
-    if up {
-        index.checked_sub(1)
-    } else {
-        (index + 1 < col_count).then_some(index + 1)
-    }
-}
-
-/// A small button with a painted triangle. Painted rather than a glyph:
-/// egui's bundled font draws the arrow characters as tofu.
-fn arrow_button(ui: &mut egui::Ui, up: bool, enabled: bool) -> egui::Response {
-    let size = egui::vec2(20.0, octa::ui::control_row::control_height(ui));
-    let response = ui.add_enabled(enabled, egui::Button::new("").min_size(size));
-    let color = if enabled {
-        ui.style().interact(&response).fg_stroke.color
-    } else {
-        ui.visuals().weak_text_color()
-    };
-    let c = response.rect.center();
-    let s = 4.0;
-    let tip = if up { -s } else { s };
-    let base = -tip * 0.6;
-    ui.painter().add(egui::Shape::convex_polygon(
-        vec![
-            egui::pos2(c.x, c.y + tip),
-            egui::pos2(c.x + s, c.y + base),
-            egui::pos2(c.x - s, c.y + base),
-        ],
-        color,
-        egui::Stroke::NONE,
-    ));
-    response
-}
-
 /// One row: drag handle, up / down arrows, eye toggle, name, type, pin
 /// toggle. A free function (not a method) since it needs no access to
 /// `OctaApp` beyond what is already passed in.
@@ -222,7 +185,7 @@ fn draw_navigator_row(
     action: &mut ColumnNavigatorAction,
 ) {
     let row_id = ui.id().with(("octa_column_navigator_row", entry.index));
-    let row = octa::ui::control_row::control_line(ui, |ui| {
+    let row = dbmaster::ui::control_row::control_line(ui, |ui| {
         let drag_id = ui.id().with(("octa_column_navigator_drag", entry.index));
         if readonly {
             ui.add_enabled(false, egui::Label::new("::").sense(egui::Sense::hover()))
@@ -247,6 +210,8 @@ fn draw_navigator_row(
                 "navigator.move_down_last_hint",
             ),
         ] {
+            // Table order, not list order: with a search active the neighbour in the list
+            // may be several columns away, and the arrows promise one place.
             let target = step_target(entry.index, col_count, up);
             let disabled_hint = if readonly {
                 t("navigator.drag_disabled_hint")
@@ -273,7 +238,7 @@ fn draw_navigator_row(
         }
 
         ui.label(&entry.name);
-        ui.weak(&entry.data_type);
+        ui.weak(dbmaster::data::type_label(&entry.data_type));
 
         if ui
             .selectable_label(entry.frozen, t("navigator.freeze"))

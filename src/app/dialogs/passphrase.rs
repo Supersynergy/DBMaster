@@ -12,7 +12,7 @@
 
 use eframe::egui;
 
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 use crate::app::state::OctaApp;
 
@@ -27,11 +27,11 @@ use crate::app::state::OctaApp;
 /// want the archive listing to take the secret and stay open.
 fn decrypt_first_zip_entry(
     path: &std::path::Path,
-    secret: &octa::formats::decrypt::OpenSecret,
+    secret: &dbmaster::formats::decrypt::OpenSecret,
 ) -> Result<(String, Vec<u8>), String> {
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     let entries =
-        octa::formats::archive_reader::list_zip_entries(path).map_err(|e| format!("{e:#}"))?;
+        dbmaster::formats::archive_reader::list_zip_entries(path).map_err(|e| format!("{e:#}"))?;
     let readable = entries
         .iter()
         .filter(|e| !e.is_dir)
@@ -43,7 +43,7 @@ fn decrypt_first_zip_entry(
                 .is_some_and(|x| registry.all_extensions().contains(&x.to_lowercase()))
         })
         .ok_or_else(|| t("passphrase.no_readable_entry"))?;
-    let bytes = octa::formats::decrypt::open_zip_entry(path, &readable.path, secret)
+    let bytes = dbmaster::formats::decrypt::open_zip_entry(path, &readable.path, secret)
         .map_err(|e| format!("{e:#}"))?;
     Ok((readable.path.clone(), bytes))
 }
@@ -54,28 +54,19 @@ fn decrypt_first_zip_entry(
 /// listing's Open selected entry extracts members there. Decided here, where
 /// the entry is chosen, rather than trusting what the registry claims.
 fn opens_outside_private_folder(entry: &std::path::Path) -> bool {
-    use octa::formats::FormatReader;
+    use dbmaster::formats::FormatReader;
     let name = entry
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    let archive_exts = octa::formats::archive_reader::ArchiveReader.extensions();
-    octa::formats::compression::detect_codec(entry).is_some()
+    let archive_exts = dbmaster::formats::archive_reader::ArchiveReader.extensions();
+    dbmaster::formats::compression::detect_codec(entry).is_some()
         // `detect_codec` leaves `.tar.gz` to the archive side on purpose.
         || name.ends_with(".tar.gz")
         || std::path::Path::new(&name)
             .extension()
             .and_then(|x| x.to_str())
             .is_some_and(|x| archive_exts.contains(&x))
-}
-
-/// Keyring id for a protected file's passphrase.
-///
-/// Namespaced so it cannot collide with a chat provider key, and keyed by
-/// the full path: two files with the same name in different folders are
-/// different secrets.
-pub(crate) fn keyring_id(path: &std::path::Path) -> String {
-    format!("octa-file-passphrase:{}", path.display())
 }
 
 /// State for one prompt.
@@ -118,7 +109,7 @@ pub(crate) fn render_passphrase_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     // Centred on first show, not anchored: `Area::anchor` calls
     // `movable(false)`, so an anchored window cannot be dragged out of the
     // way. `dialog_movability_tests` enforces this across every dialog.
-    let default_pos = octa::ui::dialog_chrome::center_on_first_show(ctx, egui::vec2(360.0, 200.0));
+    let default_pos = dbmaster::ui::dialog_chrome::center_on_first_show(ctx, egui::vec2(360.0, 200.0));
     egui::Window::new(t("passphrase.title"))
         .collapsible(false)
         .resizable(false)
@@ -149,11 +140,11 @@ pub(crate) fn render_passphrase_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 // Selectable: an error you cannot copy is an error you
                 // cannot report.
                 let colour = ui.visuals().error_fg_color;
-                octa::ui::message::selectable_message(ui, colour, err);
+                dbmaster::ui::message::selectable_message(ui, colour, err);
             }
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 let can_open = !st.entry.is_empty();
                 let btn = ui.add_enabled(can_open, egui::Button::new(t("passphrase.open")));
                 let btn = if can_open {
@@ -181,7 +172,7 @@ pub(crate) fn render_passphrase_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     }
     if open && !st.entry.is_empty() {
         let path = st.path.clone();
-        let secret = octa::formats::decrypt::OpenSecret::Passphrase(st.entry.clone());
+        let secret = dbmaster::formats::decrypt::OpenSecret::Passphrase(st.entry.clone());
         match app.open_protected(&path, &secret) {
             Ok(()) => {
                 if st.remember {
@@ -207,9 +198,9 @@ impl OctaApp {
     /// Remember and was silently not obeyed would find out only when the
     /// next open asked again.
     pub(crate) fn remember_passphrase(&mut self, path: &std::path::Path, passphrase: &str) {
-        let id = keyring_id(path);
+        let id = dbmaster::formats::decrypt::keyring_id(path);
         if let Err(e) =
-            octa::ui::settings::secrets::set_key_for(&id, passphrase, &mut self.settings)
+            dbmaster::ui::settings::secrets::set_key_for(&id, passphrase, &mut self.settings)
         {
             self.status_message = Some((
                 format!("{}: {e}", t("passphrase.remember_failed")),
@@ -220,7 +211,11 @@ impl OctaApp {
 
     /// A passphrase already stored for this file, if any.
     pub(crate) fn remembered_passphrase(&self, path: &std::path::Path) -> Option<String> {
-        octa::ui::settings::secrets::get_key_for(&keyring_id(path), None, &self.settings)
+        dbmaster::ui::settings::secrets::get_key_for(
+            &dbmaster::formats::decrypt::keyring_id(path),
+            None,
+            &self.settings,
+        )
     }
 }
 
@@ -235,16 +230,16 @@ impl OctaApp {
     pub(crate) fn open_protected(
         &mut self,
         path: &std::path::Path,
-        secret: &octa::formats::decrypt::OpenSecret,
+        secret: &dbmaster::formats::decrypt::OpenSecret,
     ) -> Result<(), String> {
         // An Access database is decrypted by its reader as it is read, so
         // there is no plain copy: the reader keeps the password for this
         // session and the ordinary load runs on the file itself.
-        if octa::formats::access_reader::needs_password(path) {
-            let octa::formats::decrypt::OpenSecret::Passphrase(password) = secret else {
+        if dbmaster::formats::access_reader::needs_password(path) {
+            let dbmaster::formats::decrypt::OpenSecret::Passphrase(password) = secret else {
                 return Err(t("passphrase.need_entry"));
             };
-            octa::formats::access_reader::unlock(path, password).map_err(|e| format!("{e:#}"))?;
+            dbmaster::formats::access_reader::unlock(path, password).map_err(|e| format!("{e:#}"))?;
             self.passphrase_prompt = None;
             self.load_file(path.to_path_buf());
             return Ok(());
@@ -253,7 +248,7 @@ impl OctaApp {
         // explained but not opened: see `decrypt::xlsx_needs_passphrase`
         // for why its decryption was dropped.
         let (entry, plain) = decrypt_first_zip_entry(path, secret)?;
-        let temp = octa::formats::encrypt::ProtectedTempDir::new().map_err(|e| format!("{e:#}"))?;
+        let temp = dbmaster::formats::encrypt::ProtectedTempDir::new().map_err(|e| format!("{e:#}"))?;
         // The entry's own name, so the tab and the format registry see
         // `report.csv`, not a random temp name.
         let file_name = std::path::Path::new(&entry)
@@ -263,8 +258,8 @@ impl OctaApp {
         let temp_file = temp.path().join(file_name);
         std::fs::write(&temp_file, &plain).map_err(|e| format!("{e:#}"))?;
         let passphrase = match secret {
-            octa::formats::decrypt::OpenSecret::Passphrase(p) => p.clone(),
-            octa::formats::decrypt::OpenSecret::None => String::new(),
+            dbmaster::formats::decrypt::OpenSecret::Passphrase(p) => p.clone(),
+            dbmaster::formats::decrypt::OpenSecret::None => String::new(),
         };
         self.pending_protected_origins
             .push(crate::app::state::ProtectedOrigin {
@@ -293,15 +288,18 @@ impl OctaApp {
         if self.pending_protected_origins.is_empty() {
             return;
         }
-        let in_flight = [
-            self.pending_load.as_ref().map(|p| p.path.as_path()),
+        let recognising = self.ocr_work.file();
+        let mut in_flight = vec![
             self.pending_table_picker.as_ref().map(|p| p.path.as_path()),
             self.pending_sheet_picker.as_ref().map(|p| p.path.as_path()),
             self.pending_large_file_notice
                 .as_ref()
                 .map(|p| p.path.as_path()),
             self.pending_file_repair.as_ref().map(|p| p.path.as_path()),
+            self.pending_ocr_prompt.as_ref().map(|p| p.path.as_path()),
+            recognising.as_deref(),
         ];
+        in_flight.extend(self.pending_loads.iter().map(|p| Some(p.path.as_path())));
         retain_in_flight(&mut self.pending_protected_origins, &in_flight);
     }
 
@@ -384,20 +382,20 @@ impl OctaApp {
         // dropped over two reachable advisories (see
         // `decrypt::xlsx_needs_passphrase`). Saying so beats a corrupt-file
         // error, and beats a prompt that could never succeed.
-        if octa::formats::decrypt::xlsx_needs_passphrase(path).unwrap_or(false) {
+        if dbmaster::formats::decrypt::xlsx_needs_passphrase(path).unwrap_or(false) {
             self.status_message = Some((
                 t("passphrase.workbook_unsupported"),
                 std::time::Instant::now(),
             ));
             return true;
         }
-        if !octa::formats::access_reader::needs_password(path)
-            && !octa::formats::decrypt::zip_needs_passphrase(path).unwrap_or(false)
+        if !dbmaster::formats::access_reader::needs_password(path)
+            && !dbmaster::formats::decrypt::zip_needs_passphrase(path).unwrap_or(false)
         {
             return false;
         }
         if let Some(saved) = self.remembered_passphrase(path) {
-            let secret = octa::formats::decrypt::OpenSecret::Passphrase(saved);
+            let secret = dbmaster::formats::decrypt::OpenSecret::Passphrase(saved);
             if self.open_protected(path, &secret).is_ok() {
                 return true;
             }

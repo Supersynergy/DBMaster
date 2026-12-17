@@ -44,7 +44,7 @@ static CACHE: OnceLock<Option<FetchCache>> = OnceLock::new();
 pub(crate) fn global() -> Option<&'static FetchCache> {
     CACHE
         .get_or_init(|| {
-            octa::ui::settings::AppSettings::config_dir()
+            dbmaster::ui::settings::AppSettings::config_dir()
                 .map(|d| FetchCache::load(d.join("fetch_cache.json")))
         })
         .as_ref()

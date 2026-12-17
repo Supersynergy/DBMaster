@@ -6,7 +6,7 @@
 //! 0.2 -> 0.8 rewrite of `sas_reader.rs`. That was verified by hand against a
 //! real file, diffing schema and rows before and after.
 
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 
 #[test]
 fn sas_reader_resolves_via_extension() {

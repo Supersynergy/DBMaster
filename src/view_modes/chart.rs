@@ -5,8 +5,8 @@
 //!
 //! The chart is opened as its own tab (see `OctaApp::open_chart_tab`); this
 //! renderer doesn't care how it got there. Data prep + sampling live in
-//! `octa::data::chart`; export to PNG / SVG / PDF lives in
-//! `octa::data::chart_export`.
+//! `dbmaster::data::chart`; export to PNG / SVG / PDF lives in
+//! `dbmaster::data::chart_export`.
 
 use eframe::egui;
 use egui_plot::{
@@ -17,18 +17,18 @@ use egui_plot::{
 use crate::app::chart_server::ChartShow;
 use crate::app::state::TabState;
 use crate::ui::theme::{ThemeColors, ThemeMode};
-use octa::data::chart::{
+use dbmaster::data::chart::{
     Aggregation, ChartData, ChartKind, ChartLimits, LegendPosition, MAX_HIST_BINS, SeriesStyle,
     XAxisKind, build_chart, calendar_cell, default_x_range, format_clock_tick, format_days_as_date,
     format_seconds_as_datetime, has_numeric_column, heat_rgb, is_chart_numeric, text_on,
 };
-use octa::data::chart::{ChartConfig, ChartSeries};
-use octa::data::chart_export::{self, ExportOptions};
-use octa::data::forecast::{Band, TrendKind, forecast, forecast_table, overlays};
-use octa::data::seasonality::{decompose, decomposition_table};
-use octa::db::pushdown::chart::ChartKey;
-use octa::i18n::t;
-use octa::ui::control_row::{control_row, control_text_edit};
+use dbmaster::data::chart::{ChartConfig, ChartSeries};
+use dbmaster::data::chart_export::{self, ExportOptions};
+use dbmaster::data::forecast::{Band, TrendKind, forecast, forecast_table, overlays};
+use dbmaster::data::seasonality::{decompose, decomposition_table};
+use dbmaster::db::pushdown::chart::ChartKey;
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::{control_row, control_text_edit};
 
 #[path = "chart_target.rs"]
 mod target;
@@ -40,7 +40,7 @@ const PARETO_LABELS: usize = 30;
 /// A table the chart view asks to be opened in a new tab.
 pub struct ChartTab {
     pub label: String,
-    pub table: octa::data::DataTable,
+    pub table: dbmaster::data::DataTable,
     /// Shown as the tab's hint.
     pub hint: String,
     /// Also open a chart tab with this label beside it: a line chart of
@@ -182,7 +182,7 @@ pub fn render_chart_view(
             ui.colored_label(colors.warning, err);
         }
         if let Some(err) = &tab.chart_buffers.seasonality_error {
-            octa::ui::message::selectable_message(ui, colors.warning, err);
+            dbmaster::ui::message::selectable_message(ui, colors.warning, err);
         }
     }
 
@@ -456,7 +456,7 @@ pub fn render_chart_view(
                 // scale, like the forecast bands: a share is linear.
                 if cfg.kind == ChartKind::Pareto
                     && !cfg.y_log_scale
-                    && let Some(share) = octa::data::chart::pareto_share(&prep.data)
+                    && let Some(share) = dbmaster::data::chart::pareto_share(&prep.data)
                     && let ChartData::Bars { series, .. } = &prep.data
                 {
                     let top = series
@@ -665,7 +665,7 @@ fn draw_server_status(ui: &mut egui::Ui, tab: &mut TabState, show: Option<&Chart
     }
     if cs.local {
         control_row(ui, |ui| {
-            octa::ui::message::partial_note_label(
+            dbmaster::ui::message::partial_note_label(
                 ui,
                 &t("pushdown.chart_local").replace("{loaded}", &loaded),
             );
@@ -681,7 +681,7 @@ fn draw_server_status(ui: &mut egui::Ui, tab: &mut TabState, show: Option<&Chart
     }
     if let Some((_, e)) = cs.error.clone() {
         let colour = ui.visuals().error_fg_color;
-        octa::ui::message::selectable_message(ui, colour, &e);
+        dbmaster::ui::message::selectable_message(ui, colour, &e);
         control_row(ui, |ui| {
             if ui
                 .button(t("dbview.retry"))
@@ -709,7 +709,7 @@ fn draw_server_status(ui: &mut egui::Ui, tab: &mut TabState, show: Option<&Chart
         let reason = t("pushdown.chart_box_local")
             .replace("{loaded}", &loaded)
             .replace("{engine}", cs.src.engine().label());
-        ui.horizontal_wrapped(|ui| octa::ui::message::partial_note_label(ui, &reason));
+        ui.horizontal_wrapped(|ui| dbmaster::ui::message::partial_note_label(ui, &reason));
     }
 }
 
@@ -725,7 +725,7 @@ fn seed_defaults(tab: &mut TabState) {
     }
     if tab.chart_config.kind == ChartKind::Heatmap && tab.chart_config.row_col.is_none() {
         tab.chart_config.row_col = tab.table.columns.iter().enumerate().position(|(i, c)| {
-            Some(i) != tab.chart_config.x_col && octa::data::shapes::is_text_type(&c.data_type)
+            Some(i) != tab.chart_config.x_col && dbmaster::data::shapes::is_text_type(&c.data_type)
         });
     }
     if tab.chart_config.kind.needs_y()
@@ -1130,7 +1130,7 @@ fn draw_controls(ui: &mut egui::Ui, tab: &mut TabState, colors: &ThemeColors) {
 }
 
 fn export_options(
-    prep: &octa::data::chart::ChartPrep,
+    prep: &dbmaster::data::chart::ChartPrep,
     cfg: &ChartConfig,
     target_slot: Option<usize>,
 ) -> ExportOptions {
@@ -1153,7 +1153,7 @@ fn export_options(
 
 fn draw_export_buttons(
     ui: &mut egui::Ui,
-    prep: &octa::data::chart::ChartPrep,
+    prep: &dbmaster::data::chart::ChartPrep,
     cfg: &ChartConfig,
     target_slot: Option<usize>,
 ) {
@@ -1263,7 +1263,7 @@ fn y_picker(ui: &mut egui::Ui, y_cols: &mut Vec<usize>, column_names: &[String])
         });
 }
 
-fn series_style_for(cfg: &octa::data::chart::ChartConfig, slot: usize) -> SeriesStyle {
+fn series_style_for(cfg: &dbmaster::data::chart::ChartConfig, slot: usize) -> SeriesStyle {
     cfg.y_cols
         .get(slot)
         .and_then(|col_idx| cfg.series_styles.get(col_idx))
@@ -1272,7 +1272,7 @@ fn series_style_for(cfg: &octa::data::chart::ChartConfig, slot: usize) -> Series
 }
 
 fn series_color_override(
-    cfg: &octa::data::chart::ChartConfig,
+    cfg: &dbmaster::data::chart::ChartConfig,
     slot: usize,
 ) -> Option<egui::Color32> {
     series_style_for(cfg, slot)
@@ -1281,7 +1281,7 @@ fn series_color_override(
 }
 
 fn series_display_name(
-    cfg: &octa::data::chart::ChartConfig,
+    cfg: &dbmaster::data::chart::ChartConfig,
     slot: usize,
     fallback: &str,
 ) -> String {
@@ -1296,7 +1296,7 @@ fn series_display_name(
 fn draw_plot_items(
     plot_ui: &mut egui_plot::PlotUi<'_>,
     data: &ChartData,
-    cfg: &octa::data::chart::ChartConfig,
+    cfg: &dbmaster::data::chart::ChartConfig,
     target_slot: Option<usize>,
 ) {
     let log_y = cfg.y_log_scale;
@@ -1356,27 +1356,44 @@ fn draw_plot_items(
                 if ser.points.is_empty() {
                     continue;
                 }
-                let pts: Vec<[f64; 2]> = if log_y {
-                    log_transform_points(&ser.points)
-                } else {
-                    ser.points.clone()
-                };
-                if pts.is_empty() {
-                    continue;
-                }
                 let is_target = Some(si) == target_slot;
                 let label = if is_target {
                     ser.name.clone()
                 } else {
                     series_display_name(cfg, si, &ser.name)
                 };
-                let mut line = Line::new(label, PlotPoints::from(pts));
-                if is_target {
-                    line = line.color(target::color()).width(2.0);
-                } else if let Some(color) = series_color_override(cfg, si) {
-                    line = line.color(color);
+                // A line with missing values is drawn in runs. They share one
+                // explicit colour (the export palette unless the user chose
+                // one), or egui_plot would give each run its own.
+                let runs = dbmaster::data::chart::line_runs(&ser.points, &ser.gaps);
+                let color = if is_target {
+                    Some(target::color())
+                } else {
+                    series_color_override(cfg, si).or_else(|| {
+                        (runs.len() > 1).then(|| {
+                            let [r, g, b, a] = dbmaster::data::chart_export::palette_color(si);
+                            egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+                        })
+                    })
+                };
+                for run in runs {
+                    let pts: Vec<[f64; 2]> = if log_y {
+                        log_transform_points(run)
+                    } else {
+                        run.to_vec()
+                    };
+                    if pts.is_empty() {
+                        continue;
+                    }
+                    let mut line = Line::new(label.clone(), PlotPoints::from(pts));
+                    if let Some(color) = color {
+                        line = line.color(color);
+                    }
+                    if is_target {
+                        line = line.width(2.0);
+                    }
+                    plot_ui.line(line);
                 }
-                plot_ui.line(line);
             }
         }
         ChartData::Scatter { series, .. } => {
@@ -1447,7 +1464,7 @@ fn heat_text(v: f64) -> String {
 }
 
 /// Heatmap: one coloured cell per (Rows, X) pair, labels in two gutters.
-fn draw_heatmap(ui: &mut egui::Ui, prep: &octa::data::chart::ChartPrep) {
+fn draw_heatmap(ui: &mut egui::Ui, prep: &dbmaster::data::chart::ChartPrep) {
     let ChartData::Heatmap {
         x_categories: xs,
         y_categories: ys,

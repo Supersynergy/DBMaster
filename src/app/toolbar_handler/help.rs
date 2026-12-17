@@ -5,7 +5,7 @@
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 
@@ -31,12 +31,12 @@ impl OctaApp {
         if action.show_ai_report {
             self.show_ai_report_dialog = true;
         }
-        if action.check_for_updates {
+        if action.check_for_updates && option_env!("DBMASTER_RELEASE_BUILD").is_none() {
             self.show_update_dialog = true;
             self.check_for_updates(ctx);
         }
         if action.open_store_page {
-            octa::auth::oauth_browser::open_url_in_browser(octa::platform::STORE_PAGE_URI);
+            dbmaster::auth::oauth_browser::open_url_in_browser(dbmaster::platform::STORE_PAGE_URI);
         }
         if action.export_debug_report {
             self.export_debug_report_now();

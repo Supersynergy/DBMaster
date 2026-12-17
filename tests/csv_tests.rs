@@ -1,6 +1,6 @@
-use octa::data::CellValue;
-use octa::formats::FormatReader;
-use octa::formats::csv_reader::*;
+use dbmaster::data::CellValue;
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::csv_reader::*;
 use std::io::Write;
 use tempfile::NamedTempFile;
 
@@ -405,17 +405,75 @@ fn test_analyze_healthy_csv_is_none() {
 }
 
 #[test]
-fn test_analyze_flags_bad_encoding() {
+fn test_analyze_leaves_a_legacy_charset_alone() {
     use std::io::Write as _;
     let mut f = NamedTempFile::with_suffix(".csv").unwrap();
-    // Valid header + a Latin-1 0xE9 ("é") byte that isn't valid UTF-8.
+    // Valid header + a Latin-1 0xE9 ("é") byte: Windows-1252, not damage.
     f.write_all(b"name,city\nJose,M\xE9xico\n").unwrap();
+    assert!(analyze_delimited(f.path(), b',').is_none());
+    let table = read_delimited_opts(f.path(), b',', "CSV", &ReadOptions::default()).unwrap();
+    assert_eq!(
+        table.get(0, 1).map(|v| v.to_string()).as_deref(),
+        Some("México")
+    );
+    assert_eq!(table.source_charset, Some("windows-1252"));
+}
+
+/// Damaged UTF-8 is checked as UTF-8: Russian read as Windows-1251 turns the
+/// `И` byte 0x98 into a C1 control and raised a false "stray control
+/// characters". The repair read records it as UTF-8 too.
+#[test]
+fn test_analyze_reads_damaged_utf8_as_utf8() {
+    use std::io::Write as _;
+    let mut f = NamedTempFile::with_suffix(".csv").unwrap();
+    let mut bytes = "имя,город\nИван,Москва\nОльга,Санкт-Петербург\n"
+        .as_bytes()
+        .to_vec();
+    bytes.extend_from_slice(b"\xd0\x9f\xd1\x91\xd1\x82\xd1\x80,\xff\n");
+    f.write_all(&bytes).unwrap();
+    assert!(analyze_delimited(f.path(), b',').is_none());
+    let table = read_delimited_opts(f.path(), b',', "CSV", &ReadOptions::default()).unwrap();
+    let cell = |r, c| table.get(r, c).map(|v| v.to_string()).unwrap_or_default();
+    assert_eq!(cell(0, 0), "Иван");
+    assert_eq!(
+        (cell(2, 0).as_str(), cell(2, 1).as_str()),
+        ("Пётр", "\u{FFFD}")
+    );
+    assert_eq!(table.source_charset, Some("UTF-8"));
+}
+
+#[test]
+fn test_analyze_flags_a_damaged_legacy_file_and_repairs_it_in_its_charset() {
+    use std::io::Write as _;
+    let mut f = NamedTempFile::with_suffix(".csv").unwrap();
+    // Windows-1252 with a stray BEL and a row one field too wide.
+    f.write_all(b"name,city\nJ\xf6rg,K\xf6ln\nAnna,Bonn,extra\nBob\x07,M\xfcnchen\n")
+        .unwrap();
     let plan = analyze_delimited(f.path(), b',').expect("malformed");
-    assert!(plan.options.lossy_utf8);
-    // The repaired read succeeds where a strict read would fail.
+    assert!(
+        plan.issues.iter().any(|i| i.contains("control")),
+        "{:?}",
+        plan.issues
+    );
+    assert!(
+        plan.issues.iter().any(|i| i.contains("inconsistent")),
+        "{:?}",
+        plan.issues
+    );
+    assert!(
+        !plan.issues.iter().any(|i| i.contains("encoding")),
+        "{:?}",
+        plan.issues
+    );
     let table = read_delimited_opts(f.path(), b',', "CSV", &plan.options).unwrap();
-    assert_eq!(table.row_count(), 1);
-    assert_eq!(table.columns.len(), 2);
+    let cell = |r, c| table.get(r, c).map(|v| v.to_string()).unwrap_or_default();
+    assert_eq!(cell(0, 1), "Köln");
+    assert_eq!(cell(1, 2), "extra");
+    assert_eq!(
+        (cell(2, 0).as_str(), cell(2, 1).as_str()),
+        ("Bob", "München")
+    );
+    assert_eq!(table.source_charset, Some("windows-1252"));
 }
 
 #[test]
@@ -525,13 +583,13 @@ fn test_read_delimited_opts_default_matches_normal() {
 
 // --- table width follows the data ---
 
-fn read_csv(text: &str) -> octa::data::DataTable {
+fn read_csv(text: &str) -> dbmaster::data::DataTable {
     let mut f = tempfile::Builder::new().suffix(".csv").tempfile().unwrap();
     f.write_all(text.as_bytes()).unwrap();
     CsvReader.read_file(f.path()).unwrap()
 }
 
-fn col_names(t: &octa::data::DataTable) -> Vec<String> {
+fn col_names(t: &dbmaster::data::DataTable) -> Vec<String> {
     t.columns.iter().map(|c| c.name.clone()).collect()
 }
 
@@ -568,7 +626,7 @@ fn test_a_few_long_rows_do_not_widen_the_table() {
 
 #[test]
 fn test_title_block_csv_end_to_end() {
-    use octa::data::header_rows::{HeaderSuggestion, suggest, use_header_rows};
+    use dbmaster::data::header_rows::{HeaderSuggestion, suggest, use_header_rows};
     let mut t = read_csv(
         "Sales report Q3 2025\nCreated 03.10.2026\n\nRegion;Revenue;Share\nNorth;1.234,56;0,25\nSouth;987,10;0,5\n",
     );
@@ -618,6 +676,7 @@ fn padded_identifiers_survive_csv_tsv_repair_and_resumed_chunks() {
             &input,
             b',',
             ChunkSpec {
+                charset: None,
                 skip_rows,
                 max_rows: if skip_rows == 0 { 1 } else { 2 },
                 num_cols: 2,
@@ -638,7 +697,7 @@ fn padded_identifiers_survive_csv_tsv_repair_and_resumed_chunks() {
 
 #[test]
 fn cli_xlsx_csv_xlsx_and_parquet_preserve_zero_padded_text() {
-    use octa::formats::{excel_reader::ExcelReader, parquet_reader::ParquetReader};
+    use dbmaster::formats::{excel_reader::ExcelReader, parquet_reader::ParquetReader};
     use rust_xlsxwriter::Workbook;
     use std::{path::Path, process::Command};
 
@@ -663,7 +722,7 @@ fn cli_xlsx_csv_xlsx_and_parquet_preserve_zero_padded_text() {
     book.save(&source).unwrap();
 
     let convert = |from: &Path, to: &Path| {
-        let out = Command::new(env!("CARGO_BIN_EXE_octa"))
+        let out = Command::new(env!("CARGO_BIN_EXE_dbmaster"))
             .env("OCTA_CONFIG_DIR", dir.path().join("config"))
             .arg("--convert")
             .arg(from)
@@ -687,7 +746,7 @@ fn cli_xlsx_csv_xlsx_and_parquet_preserve_zero_padded_text() {
     assert_eq!(typed.columns[1].data_type, "Utf8");
     assert_eq!(xlsx.get(1, 1), Some(&CellValue::Float(7.0)));
     assert_eq!(typed.get(1, 1), Some(&CellValue::String("7".into())));
-    assert_eq!(xlsx.get(2, 2), Some(&CellValue::Float(7.0)));
+    assert_eq!(xlsx.get(2, 2), Some(&CellValue::Int(7)));
     assert_eq!(typed.get(2, 2), Some(&CellValue::Int(7)));
     for table in [xlsx, typed] {
         assert_eq!(table.get(0, 1), Some(&CellValue::String("0007".into())));
@@ -697,7 +756,7 @@ fn cli_xlsx_csv_xlsx_and_parquet_preserve_zero_padded_text() {
 
 #[test]
 fn csv_chunks_resume_where_the_last_one_stopped() {
-    use octa::formats::csv_reader::{ChunkResume, ChunkSink, ChunkSpec, load_csv_rows_chunk};
+    use dbmaster::formats::csv_reader::{ChunkResume, ChunkSink, ChunkSpec, load_csv_rows_chunk};
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
 
@@ -723,6 +782,7 @@ fn csv_chunks_resume_where_the_last_one_stopped() {
                 skip_rows,
                 max_rows: 3,
                 num_cols: 2,
+                charset: None,
             },
             ChunkSink {
                 buffer: buffer.clone(),
@@ -738,17 +798,185 @@ fn csv_chunks_resume_where_the_last_one_stopped() {
 
     // The first chunk has no position yet and skips by counting.
     assert_eq!(chunk(1, &resume), ["1", "2", "3"]);
-    assert_eq!(resume.lock().unwrap().as_ref().unwrap().0, 4);
+    assert_eq!(resume.lock().unwrap().at.as_ref().unwrap().0, 4);
     assert_eq!(chunk(4, &resume), ["4", "5", "6"]);
     assert_eq!(chunk(7, &resume), ["7", "8", "9"]);
 
     // The position is really used: keyed to another count, it still wins
     // over counting from the start.
-    let pos = resume.lock().unwrap().clone().unwrap().1;
+    let pos = resume.lock().unwrap().at.clone().unwrap().1;
     let after_six: ChunkResume = Default::default();
-    *after_six.lock().unwrap() = Some((4, pos));
+    after_six.lock().unwrap().at = Some((4, pos));
     assert!(
         chunk(4, &after_six).is_empty(),
         "seeked to the end, not row 4"
     );
+}
+
+#[test]
+fn repair_names_the_lines_with_an_uneven_column_count() {
+    use std::io::Write as _;
+    let mut f = NamedTempFile::with_suffix(".csv").unwrap();
+    // Lines 3 and 5 are off; the quoted line break keeps record 4 one row.
+    f.write_all(b"id,name,amount\n1,Ada,10\n2,Bob\n3,\"Cy\nD\",30\n4,Eve,40,x\n5,Fay,50\n")
+        .unwrap();
+    let plan = analyze_delimited(f.path(), b',').expect("ragged");
+    let issue = plan
+        .issues
+        .iter()
+        .find(|i| i.contains("inconsistent column counts"))
+        .expect("ragged issue");
+    assert_eq!(
+        issue,
+        "Rows have inconsistent column counts (expected 3 fields): line 3, 6"
+    );
+    assert!(plan.options.preserve_ragged);
+    // Analysing never touches the file.
+    assert_eq!(
+        std::fs::read(f.path()).unwrap(),
+        b"id,name,amount\n1,Ada,10\n2,Bob\n3,\"Cy\nD\",30\n4,Eve,40,x\n5,Fay,50\n"
+    );
+
+    let many: String = std::iter::once("a,b\n".to_string())
+        .chain((0..8).map(|i| format!("{i}\n")))
+        .collect();
+    let mut g = NamedTempFile::with_suffix(".csv").unwrap();
+    g.write_all(many.as_bytes()).unwrap();
+    let plan = analyze_delimited(g.path(), b',').expect("ragged");
+    assert!(
+        plan.issues
+            .iter()
+            .any(|i| i.ends_with("line 2, 3, 4, 5, 6 and 3 more")),
+        "{:?}",
+        plan.issues
+    );
+}
+
+#[test]
+fn a_whole_number_with_a_leading_zero_is_a_code_and_stays_text() {
+    assert_eq!(infer_cell_value("01067"), CellValue::String("01067".into()));
+    assert_eq!(infer_cell_value("0007"), CellValue::String("0007".into()));
+    assert_eq!(infer_cell_value("00"), CellValue::String("00".into()));
+    // Not codes: a lone zero, a decimal below one, a number without padding.
+    assert_eq!(infer_cell_value("0"), CellValue::Int(0));
+    assert_eq!(infer_cell_value("0.5"), CellValue::Float(0.5));
+    assert_eq!(infer_cell_value("10115"), CellValue::Int(10115));
+}
+
+
+#[test]
+fn postcodes_with_a_leading_zero_survive_a_save_as_parquet() {
+    let mut f = NamedTempFile::with_suffix(".csv").unwrap();
+    write!(f, "zip,city\n01067,Dresden\n10115,Berlin\n").unwrap();
+    let table = CsvReader.read_file(f.path()).unwrap();
+    assert_eq!(table.columns[0].data_type, "Utf8");
+
+    let out = NamedTempFile::with_suffix(".parquet").unwrap();
+    let parquet = dbmaster::formats::parquet_reader::ParquetReader;
+    parquet.write_file(out.path(), &table).unwrap();
+    let back = parquet.read_file(out.path()).unwrap();
+    assert_eq!(back.columns[0].data_type, "Utf8");
+    assert_eq!(back.get(0, 0), Some(&CellValue::String("01067".into())));
+    assert_eq!(back.get(1, 0), Some(&CellValue::String("10115".into())));
+}
+
+fn encode_marked_utf16(text: &str, little_endian: bool) -> Vec<u8> {
+    let mut out = if little_endian { vec![0xff, 0xfe] } else { vec![0xfe, 0xff] };
+    for unit in text.encode_utf16() {
+        out.extend_from_slice(&if little_endian { unit.to_le_bytes() } else { unit.to_be_bytes() });
+    }
+    out
+}
+
+#[test]
+fn utf16_csv_grid_uses_declared_delimiter_and_replays_bounded_pages() {
+    use std::sync::{Arc, Mutex, atomic::AtomicBool};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("export.csv");
+    let text = "sep=;\r\nid;name;note\r\n0007;Größe;\"東京\r\n😀\"\r\n0008;Martha;next\r\n0009;Nora;end\r\n";
+    for little_endian in [true, false] {
+        let data = encode_marked_utf16(text, little_endian);
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(detect_delimiter(&path), Some(b';'));
+        assert!(analyze_delimited(&path, b';').is_none());
+        let complete = CsvReader.read_file(&path).unwrap();
+        assert_eq!(complete.get(0, 0), Some(&CellValue::String("0007".into())));
+        assert_eq!(complete.get(0, 2), Some(&CellValue::String("東京\r\n😀".into())));
+        assert_eq!(read_delimited_opts(&path, b',', "CSV", &ReadOptions::default()).unwrap().rows, complete.rows);
+        let first = {
+            let _guard = dbmaster::formats::InitialLoadRowsGuard::new(1);
+            CsvReader.read_file(&path).unwrap()
+        };
+        assert_eq!(first.rows, complete.rows[..1]);
+        assert!(first.total_rows.is_some());
+        let position = csv::Position::new();
+        let resume: ChunkResume = Arc::new(Mutex::new(dbmaster::formats::csv_reader::ChunkResumeState { at: Some((1, position)), ..Default::default() }));
+        for skip_rows in 1..3 {
+            let buffer = Arc::new(Mutex::new(Vec::new()));
+            load_csv_rows_chunk(&path, b';',
+                ChunkSpec { skip_rows, max_rows: 1, num_cols: 3, charset: None },
+                ChunkSink { buffer: buffer.clone(), done: Arc::new(AtomicBool::new(false)),
+                    exhausted: Arc::new(AtomicBool::new(false)), resume: resume.clone() }).unwrap();
+            assert_eq!(buffer.lock().unwrap().as_slice(), &complete.rows[skip_rows..skip_rows + 1]);
+            assert!(resume.lock().unwrap().at.is_none(), "Decoded offsets must not be used as seek offsets");
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+    }
+}
+
+#[test]
+fn utf16_write_preserves_the_existing_marker_and_reopens_split_unicode() {
+    use dbmaster::formats::write_options::CsvOptions;
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("original.TAB");
+    let new = dir.path().join("copy.TAB");
+    // Make the UTF-8 output long enough to cross the writer buffer and include
+    // both three- and four-byte scalars near a boundary.
+    let note = format!("{}東京😀", "x".repeat(8190));
+    let text = format!("id\tnote\r\n0007\t{note}\r\n");
+    for little_endian in [true, false] {
+        let original = encode_marked_utf16(&text, little_endian);
+        std::fs::write(&old, &original).unwrap();
+        let table = TsvReader.read_file(&old).unwrap();
+        let opts = CsvOptions { bom: true, crlf: true, ..Default::default() };
+        write_delimited_with(&old, &table, &opts, b'\t').unwrap();
+        let written = std::fs::read(&old).unwrap();
+        assert_eq!(&written[..2], &original[..2]);
+        assert_eq!(written, original);
+        assert_eq!(TsvReader.read_file(&old).unwrap().get(0, 1), Some(&CellValue::String(note.clone())));
+        write_delimited_with(&new, &table, &opts, b'\t').unwrap();
+        assert!(std::fs::read(&new).unwrap().starts_with(b"\xef\xbb\xbf"));
+    }
+}
+
+#[test]
+fn utf16_malformed_input_is_not_silently_repaired_or_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("bad.csv");
+    let mut data = encode_marked_utf16("id,name\n0007,test\n", true);
+    data.extend_from_slice(&[0x00, 0xd8]); // dangling high surrogate
+    std::fs::write(&source, &data).unwrap();
+    assert!(CsvReader.read_file(&source).is_err());
+    assert!(read_delimited_opts(&source, b',', "CSV",
+        &ReadOptions::default()).is_err());
+    assert_eq!(std::fs::read(&source).unwrap(), data);
+}
+
+#[test]
+fn utf16_normal_sql_import_keeps_text_keys_and_unicode() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("export.csv");
+    for little_endian in [true, false] {
+        let data = encode_marked_utf16("id;company_name\n0007;Märtha\n", little_endian);
+        std::fs::write(&path, &data).unwrap();
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_dbmaster"))
+            .env("OCTA_CONFIG_DIR", dir.path())
+            .env("OCTA_NO_KEYRING", "1")
+            .arg("--sql").arg(&path)
+            .args(["-q", "SELECT id, company_name FROM data", "-f", "tsv"])
+            .output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert_eq!(String::from_utf8(result.stdout).unwrap(), "id\tcompany_name\n0007\tMärtha\n");
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+    }
 }

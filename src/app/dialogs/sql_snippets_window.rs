@@ -5,7 +5,7 @@
 //! the chat Prompts window in `src/app/chat_panel.rs`.
 
 use eframe::egui;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, draw_window_controls, remember_dialog_rect, size_dialog_window,
 };
 
@@ -23,7 +23,7 @@ pub(crate) fn render_sql_snippets_window(app: &mut OctaApp, ctx: &egui::Context)
     let can_save = !app.tabs[app.active_tab].sql.query.trim().is_empty();
 
     let dialog_id = egui::Id::new("octa_sql_snippets_window_v1");
-    let window = egui::Window::new(octa::i18n::t("sql.snippets"))
+    let window = egui::Window::new(dbmaster::i18n::t("sql.snippets"))
         .id(dialog_id)
         .title_bar(false)
         .collapsible(false);
@@ -37,9 +37,9 @@ pub(crate) fn render_sql_snippets_window(app: &mut OctaApp, ctx: &egui::Context)
     let minimized = size == DialogSize::Minimized;
 
     let inner = window.show(ctx, |ui| {
-        octa::ui::control_row::control_line(ui, |ui| {
+        dbmaster::ui::control_row::control_line(ui, |ui| {
             ui.label(
-                egui::RichText::new(octa::i18n::t("sql.snippets"))
+                egui::RichText::new(dbmaster::i18n::t("sql.snippets"))
                     .strong()
                     .size(15.0),
             );
@@ -57,9 +57,9 @@ pub(crate) fn render_sql_snippets_window(app: &mut OctaApp, ctx: &egui::Context)
         if ui
             .add_enabled(
                 can_save,
-                egui::Button::new(octa::i18n::t("sql.snippet_save")),
+                egui::Button::new(dbmaster::i18n::t("sql.snippet_save")),
             )
-            .on_hover_text(octa::i18n::t("sql.snippets_hint"))
+            .on_hover_text(dbmaster::i18n::t("sql.snippets_hint"))
             .clicked()
         {
             save_snippet = true;
@@ -68,7 +68,7 @@ pub(crate) fn render_sql_snippets_window(app: &mut OctaApp, ctx: &egui::Context)
 
         if app.sql_snippets.is_empty() {
             ui.label(
-                egui::RichText::new(octa::i18n::t("sql.snippet_none"))
+                egui::RichText::new(dbmaster::i18n::t("sql.snippet_none"))
                     .weak()
                     .size(12.0),
             );
@@ -78,16 +78,16 @@ pub(crate) fn render_sql_snippets_window(app: &mut OctaApp, ctx: &egui::Context)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for snip in &app.sql_snippets {
-                    octa::ui::control_row::control_line(ui, |ui| {
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
                                 .button("x")
-                                .on_hover_text(octa::i18n::t("sql.snippet_delete"))
+                                .on_hover_text(dbmaster::i18n::t("sql.snippet_delete"))
                                 .clicked()
                             {
                                 delete_snippet = Some(snip.name.clone());
                             }
-                            if ui.button(octa::i18n::t("sql.snippet_insert")).clicked() {
+                            if ui.button(dbmaster::i18n::t("sql.snippet_insert")).clicked() {
                                 insert_snippet = Some(snip.query.clone());
                             }
                             ui.with_layout(

@@ -1,28 +1,25 @@
-## DBviewy 0.22.1-dbviewy.1
+## What's new in this build
 
-DBviewy is based on Octa 0.22.1. This preview includes the source and a
-download for Apple Silicon Macs. The Mac app is ad hoc signed, not
-notarised. There are no Windows, Linux or Intel Mac binaries in this
-release. The Octa downloads are a separate product. On a Mac, the update dialog
-links to DBviewy's own downloads.
+DBMaster 0.23.0 adds more database connections and opens tables from Word documents. When editing an Excel file, DBMaster can save individual cells without rewriting the other worksheets.
 
-### What changed
+The project and app now use the DBMaster name. Run `dbmaster`, `dbmaster-csv` or `dbmaster-xlsx` in a terminal. Existing settings remain available.
 
-- The zoom controls scale the table without enlarging the menu bar,
-  ribbon or tabs. DBviewy remembers the zoom level. Use the controls
-  at the bottom right or reset the table to 100% with Command-0.
-- A line chart can show a horizontal target without a helper column.
-  Monthly labels in exported line and scatter charts line up with
-  the points. The chart can be exported as SVG, PNG or PDF.
-- Split a column with a preview before changing data. Open a value
-  frequency report in a separate table instead of altering the source.
-- Spreadsheet formulas cover error calculations such as SUMXMY2,
-  SUMSQ and SQRT. For supported cell edits, the XLSX writer preserves
-  other workbook parts. Use Save As for edits outside that safe path.
+## Already available
 
-### Check the download
+Lead lookup now finds a single email address inside a cell containing several addresses. Use commas or semicolons to separate unquoted addresses. It matches whole addresses, not substrings, and repeated entries in one cell count only once. Single and batch searches show the source and let you check the original cell. The stored cell can contain up to 2,048 UTF-8 bytes. An address list does not offer a contact shortcut.
 
-Download the arm64 ZIP and its SHA256SUMS file into the same folder.
-Run `shasum -a 256 -c SHA256SUMS` before opening the archive. Open a copy
-of your workbook when trying a new build. If macOS blocks the app,
-see the [macOS install instructions](https://github.com/Supersynergy/DBviewy/blob/master/pkg/README-macos.md).
+Filter lead results by evidence kind without running a new search. For example, show only companies from one selected table. Hidden evidence still counts when a result is ambiguous. A single-search review table uses the visible results. In batch search, the evidence filter leaves the input status and export unchanged.
+
+Open marked UTF-16 CSV, TSV and TAB files directly in the table editor. Regular SQL file import reads them too. An ID such as `0007` keeps its leading zeros. Saving to an existing UTF-16 file preserves its byte order; a new CSV or TSV uses UTF-8. If loading another page fails, DBMaster shows the error and keeps the table marked incomplete.
+
+Lead lookup now reads CSV, TSV and TAB files saved as marked UTF-16. Both byte orders work. You can also search the same files compressed with gzip or Zstandard. When you reopen a match, the original text keeps its accents and line breaks. DBMaster rejects malformed UTF-16 instead of substituting characters.
+
+Lead lookup now reads gzip- and Zstandard-compressed CSV, TSV and TAB files without unpacking them to disk. Choose **Add files** to search them alongside your other sources. You can still open the original record; DBMaster reads the compressed stream again to reach it. The decompressed-size limit in **Settings → Performance** applies.
+
+Short lead names now tolerate swapped neighbours. For example, *SKA* suggests *SAK*, but not *SKY* or *SK*. This applies to single searches, batch searches and name filters with three-letter A–Z names. Exact email and ID matches still appear first.
+
+Person searches now match *Schmidt, Anna* with *Anna Schmidt*. A typo is fine. This works in both single and batch searches. Exact emails and IDs still come first. Name suggestions explain the match and show the original spelling from the source.
+
+Open Lead lookup from the start screen. After a search, select a local
+file in **Result source** and choose **Show in file manager**. This
+locates the file without opening a new tab. It also works in batch results.

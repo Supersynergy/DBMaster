@@ -1,4 +1,4 @@
-//! `octa --enrich FILE --enrich-on COL [flags]`
+//! `dbmaster --enrich FILE --enrich-on COL [flags]`
 //!
 //! Batch-fetch a URL column (or search a text column) into a new column -
 //! the CLI surface of the GUI's "Enrich from web" and the `enrich_rows`
@@ -34,7 +34,7 @@ pub struct Options {
 
 /// Same column reference style as the chat tool: a number is an index,
 /// anything else a name.
-fn resolve_column(table: &octa::data::DataTable, spec: &str) -> anyhow::Result<usize> {
+fn resolve_column(table: &dbmaster::data::DataTable, spec: &str) -> anyhow::Result<usize> {
     if let Ok(i) = spec.parse::<usize>() {
         if i < table.col_count() {
             return Ok(i);
@@ -166,7 +166,7 @@ pub fn run(path: PathBuf, o: Options, format: OutputFormat) -> anyhow::Result<()
             enrich_rows::push_column_op(&mut ops, &table, &format!("{target}_at"), &paired.ats);
     }
     for op in &ops {
-        op.apply_to(&mut table, octa::data::TextOrder::Letters);
+        op.apply_to(&mut table, dbmaster::data::TextOrder::Letters);
     }
 
     write_table(&table, format)?;

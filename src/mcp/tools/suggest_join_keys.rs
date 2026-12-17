@@ -58,20 +58,20 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         anyhow::bail!("suggest_join_keys needs at least two tables (paths and/or open_tabs)");
     }
 
-    let refs: Vec<&octa::data::DataTable> = tables.iter().collect();
+    let refs: Vec<&dbmaster::data::DataTable> = tables.iter().collect();
     let sample = p
         .sample
-        .unwrap_or(octa::data::join_keys::DEFAULT_SAMPLE_ROWS);
+        .unwrap_or(dbmaster::data::join_keys::DEFAULT_SAMPLE_ROWS);
     let limit = p.limit.unwrap_or(20);
 
     // Through the relationship map rather than the raw ranking, so every
     // candidate also carries its orphan count. `min_score: 0.0` keeps the
     // ranking's own noise floor as the only filter, exactly as before.
-    let named: Vec<(String, &octa::data::DataTable)> =
+    let named: Vec<(String, &dbmaster::data::DataTable)> =
         labels.iter().cloned().zip(refs.iter().copied()).collect();
-    let map = octa::data::rel_map::build_map(
+    let map = dbmaster::data::rel_map::build_map(
         &named,
-        &octa::data::rel_map::RelMapOptions {
+        &dbmaster::data::rel_map::RelMapOptions {
             sample,
             min_score: 0.0,
         },

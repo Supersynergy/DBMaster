@@ -1,15 +1,15 @@
 //! Multi-search (F6): cross-tab + directory grep.
 //!
-//! Covers the pure cell-walker in `octa::data::multi_search`. The
+//! Covers the pure cell-walker in `dbmaster::data::multi_search`. The
 //! directory worker on the binary side reuses the same algorithm — the
 //! integration boundary is the format registry, which is exercised by
 //! the format-specific test suites.
 
 use std::path::PathBuf;
 
-use octa::data::multi_search::{MultiSearchScope, search_table, snippet};
-use octa::data::search::RowMatcher;
-use octa::data::{CellValue, ColumnInfo, DataTable, SearchMode};
+use dbmaster::data::multi_search::{MultiSearchScope, search_table, snippet};
+use dbmaster::data::search::RowMatcher;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable, SearchMode};
 
 fn table_with(rows: &[&[&str]], cols: &[&str]) -> DataTable {
     let mut t = DataTable::empty();
@@ -34,7 +34,7 @@ fn table_with(rows: &[&[&str]], cols: &[&str]) -> DataTable {
 #[test]
 fn multi_search_scope_labels_are_distinct() {
     assert_eq!(MultiSearchScope::AllOpenTabs.label(), "All Open Tabs");
-    assert_eq!(MultiSearchScope::Directory.label(), "Directory");
+    assert_eq!(MultiSearchScope::Places.label(), "Chosen places...");
     assert_eq!(MultiSearchScope::default(), MultiSearchScope::AllOpenTabs);
 }
 

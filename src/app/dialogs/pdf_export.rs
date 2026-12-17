@@ -2,14 +2,14 @@
 //! the Summary tab, the Quality report, any result tab - as a paginated PDF,
 //! and a Markdown file shown as text as the rendered document. Driven by
 //! `OctaApp.pdf_export_dialog`; the rendering lives in
-//! `octa::data::pdf_export` and `octa::data::pdf_markdown`.
+//! `dbmaster::data::pdf_export` and `dbmaster::data::pdf_markdown`.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::pdf_export::{PageSize, PdfOptions, PdfTable, page_count, table_to_pdf};
-use octa::data::pdf_markdown::{markdown_page_count, markdown_to_pdf};
-use octa::ui::settings::{
+use dbmaster::data::pdf_export::{PageSize, PdfOptions, PdfTable, page_count, table_to_pdf};
+use dbmaster::data::pdf_markdown::{markdown_page_count, markdown_to_pdf};
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -75,6 +75,13 @@ impl OctaApp {
         if tab.mark_filter_active {
             parts.push("marked rows only".to_string());
         }
+        let mut colours: Vec<_> = tab.colour_filters.iter().collect();
+        colours.sort_unstable_by_key(|(col, _)| **col);
+        for (&col, colour) in colours {
+            if let Some(column) = tab.table.columns.get(col) {
+                parts.push(format!("{} colour: {}", column.name, colour.label()));
+            }
+        }
         parts.join(", ")
     }
 
@@ -85,7 +92,7 @@ impl OctaApp {
     fn pdf_markdown_doc(&self) -> Option<String> {
         let tab = &self.tabs[self.active_tab];
         (tab.table.format_name.as_deref() == Some("Markdown")
-            && tab.view_mode != octa::data::ViewMode::Table)
+            && tab.view_mode != dbmaster::data::ViewMode::Table)
             .then(|| tab.raw_content.clone())
             .flatten()
     }
@@ -173,7 +180,7 @@ pub(crate) fn render_pdf_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "pdf_export_header",
-            RichText::new(octa::i18n::t("pdf.title")),
+            RichText::new(dbmaster::i18n::t("pdf.title")),
             &mut size,
         ) {
             close = true;
@@ -185,7 +192,7 @@ pub(crate) fn render_pdf_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t(if doc.is_some() {
+                RichText::new(dbmaster::i18n::t(if doc.is_some() {
                     "pdf.hint_markdown"
                 } else {
                     "pdf.hint"
@@ -195,8 +202,8 @@ pub(crate) fn render_pdf_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             );
             ui.add_space(8.0);
 
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("pdf.page_size"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("pdf.page_size"));
                 egui::ComboBox::from_id_salt("pdf_page_size")
                     .selected_text(state.page.label())
                     .show_ui(ui, |ui| {
@@ -205,44 +212,44 @@ pub(crate) fn render_pdf_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         }
                     })
                     .response
-                    .on_hover_text(octa::i18n::t("pdf.page_size_hint"));
+                    .on_hover_text(dbmaster::i18n::t("pdf.page_size_hint"));
             });
 
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("pdf.orientation"));
-                ui.selectable_value(&mut state.landscape, false, octa::i18n::t("pdf.portrait"))
-                    .on_hover_text(octa::i18n::t("pdf.orientation_hint"));
-                ui.selectable_value(&mut state.landscape, true, octa::i18n::t("pdf.landscape"))
-                    .on_hover_text(octa::i18n::t("pdf.orientation_hint"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("pdf.orientation"));
+                ui.selectable_value(&mut state.landscape, false, dbmaster::i18n::t("pdf.portrait"))
+                    .on_hover_text(dbmaster::i18n::t("pdf.orientation_hint"));
+                ui.selectable_value(&mut state.landscape, true, dbmaster::i18n::t("pdf.landscape"))
+                    .on_hover_text(dbmaster::i18n::t("pdf.orientation_hint"));
             });
 
             // A document has no filter or row counts to describe.
             if doc.is_none() {
                 ui.checkbox(
                     &mut state.include_filter,
-                    octa::i18n::t("pdf.include_filter"),
+                    dbmaster::i18n::t("pdf.include_filter"),
                 )
-                .on_hover_text(octa::i18n::t("pdf.include_filter_hint"));
+                .on_hover_text(dbmaster::i18n::t("pdf.include_filter_hint"));
             }
 
             ui.add_space(6.0);
             ui.label(
-                RichText::new(octa::i18n::t("pdf.pages").replace("{n}", &pages.to_string()))
+                RichText::new(dbmaster::i18n::t("pdf.pages").replace("{n}", &pages.to_string()))
                     .size(11.0)
                     .color(ui.visuals().weak_text_color()),
             );
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
-                    .button(octa::i18n::t("pdf.export"))
-                    .on_hover_text(octa::i18n::t("pdf.export_hint"))
+                    .button(dbmaster::i18n::t("pdf.export"))
+                    .on_hover_text(dbmaster::i18n::t("pdf.export_hint"))
                     .clicked()
                 {
                     export = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -270,7 +277,7 @@ pub(crate) fn render_pdf_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "table".to_string());
         let picked = rfd::FileDialog::new()
-            .set_title(octa::i18n::t("pdf.title"))
+            .set_title(dbmaster::i18n::t("pdf.title"))
             .add_filter("PDF", &["pdf"])
             .set_file_name(format!("{stem}.pdf"))
             .save_file();
@@ -296,9 +303,9 @@ pub(crate) fn render_pdf_export_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     if doc.is_none() {
                         app.warn_partial_export(app.active_tab, slice.rows.len());
                     }
-                    octa::i18n::t("pdf.written").replace("{path}", &path.display().to_string())
+                    dbmaster::i18n::t("pdf.written").replace("{path}", &path.display().to_string())
                 }
-                Err(e) => octa::i18n::t("pdf.failed").replace("{error}", &e),
+                Err(e) => dbmaster::i18n::t("pdf.failed").replace("{error}", &e),
             };
             app.status_message = Some((message, std::time::Instant::now()));
         }

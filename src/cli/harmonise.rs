@@ -12,11 +12,11 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use octa::data::harmonise::{
+use dbmaster::data::harmonise::{
     FileStatus, HarmoniseOptions, plan_harmonise, report_table, run_harmonise,
 };
-use octa::data::schema_drift::{DriftOptions, analyse, collect_schemas};
-use octa::formats::FormatRegistry;
+use dbmaster::data::schema_drift::{DriftOptions, analyse, collect_schemas};
+use dbmaster::formats::FormatRegistry;
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -39,7 +39,7 @@ pub struct Args {
 pub fn run(
     args: Args,
     format: OutputFormat,
-    write_opts: &octa::formats::write_options::WriteOptions,
+    write_opts: &dbmaster::formats::write_options::WriteOptions,
 ) -> anyhow::Result<ExitCode> {
     let Args {
         dir,
@@ -159,9 +159,9 @@ fn run_combine(
     recursive: bool,
     ignore_case: bool,
     format: OutputFormat,
-    write_opts: &octa::formats::write_options::WriteOptions,
+    write_opts: &dbmaster::formats::write_options::WriteOptions,
 ) -> anyhow::Result<ExitCode> {
-    use octa::data::normalise_folder::{CombineOptions, DEFAULT_SOURCE_COLUMN, combine_folder};
+    use dbmaster::data::normalise_folder::{CombineOptions, DEFAULT_SOURCE_COLUMN, combine_folder};
 
     if out.is_dir() {
         anyhow::bail!(

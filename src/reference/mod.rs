@@ -368,7 +368,7 @@ pub fn prepare(
     Ok((dir, warnings))
 }
 
-/// One lookup, as the dialog, `octa --reference` and the MCP tool ask for it.
+/// One lookup, as the dialog, `dbmaster --reference` and the MCP tool ask for it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     Currency(crate::data::reference::currency::CurrencySpec),

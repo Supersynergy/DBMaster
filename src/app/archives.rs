@@ -7,7 +7,7 @@ use std::io::Write;
 
 use eframe::egui;
 
-use octa::formats::archive_reader::extract_entry_bytes;
+use dbmaster::formats::archive_reader::extract_entry_bytes;
 
 use super::state::OctaApp;
 use crate::view_modes::raw_text::render_parse_error_banner;
@@ -62,7 +62,7 @@ impl OctaApp {
                 .table
                 .format_name
                 .clone()
-                .unwrap_or_else(|| octa::i18n::t("msg.archive"));
+                .unwrap_or_else(|| dbmaster::i18n::t("msg.archive"));
             (selected_row, entry_path, is_dir, archive_path, label)
         };
 
@@ -70,7 +70,7 @@ impl OctaApp {
             selected_row.is_some() && entry_path.is_some() && !is_dir && archive_path.is_some();
 
         let mut requested = false;
-        octa::ui::control_row::control_line(ui, |ui| {
+        dbmaster::ui::control_row::control_line(ui, |ui| {
             ui.label(
                 egui::RichText::new(format_label)
                     .size(11.0)
@@ -79,16 +79,16 @@ impl OctaApp {
             ui.add_space(8.0);
             let btn = ui.add_enabled(
                 can_open,
-                egui::Button::new(octa::i18n::t("msg.archive_open_entry")),
+                egui::Button::new(dbmaster::i18n::t("msg.archive_open_entry")),
             );
             if btn.clicked() {
                 requested = true;
             }
             if !can_open {
                 let hint = if selected_row.is_none() {
-                    octa::i18n::t("msg.archive_select_row")
+                    dbmaster::i18n::t("msg.archive_select_row")
                 } else if is_dir {
-                    octa::i18n::t("msg.archive_folder")
+                    dbmaster::i18n::t("msg.archive_folder")
                 } else {
                     String::new()
                 };
@@ -120,7 +120,7 @@ impl OctaApp {
             Err(e) => {
                 if let Some(tab) = self.tabs.get_mut(archive_tab_idx) {
                     tab.parse_error_banner = Some(
-                        octa::i18n::t("msg.open_failed")
+                        dbmaster::i18n::t("msg.open_failed")
                             .replace("{file}", entry_path)
                             .replace("{error}", &format!("{e:#}")),
                     );
@@ -153,7 +153,7 @@ impl OctaApp {
             Err(e) => {
                 if let Some(tab) = self.tabs.get_mut(archive_tab_idx) {
                     tab.parse_error_banner = Some(
-                        octa::i18n::t("msg.temp_create_failed").replace("{error}", &e.to_string()),
+                        dbmaster::i18n::t("msg.temp_create_failed").replace("{error}", &e.to_string()),
                     );
                 }
                 return;
@@ -163,7 +163,7 @@ impl OctaApp {
         if let Err(e) = tmp.as_file().write_all(&bytes) {
             if let Some(tab) = self.tabs.get_mut(archive_tab_idx) {
                 tab.parse_error_banner =
-                    Some(octa::i18n::t("msg.temp_write_failed").replace("{error}", &e.to_string()));
+                    Some(dbmaster::i18n::t("msg.temp_write_failed").replace("{error}", &e.to_string()));
             }
             return;
         }
@@ -192,7 +192,7 @@ impl OctaApp {
                     .unwrap_or_else(|| archive_path.to_string()),
                 entry_path
             );
-            let label = octa::i18n::t("msg.archive_from")
+            let label = dbmaster::i18n::t("msg.archive_from")
                 .replace(
                     "{format}",
                     &tab.table.format_name.clone().unwrap_or_default(),
@@ -205,7 +205,7 @@ impl OctaApp {
         if let Some(tab) = self.tabs.get_mut(archive_tab_idx) {
             tab.parse_error_banner = None;
         }
-        self.say_success(octa::i18n::t("msg.archive_opened").replace("{entry}", entry_path));
+        self.say_success(dbmaster::i18n::t("msg.archive_opened").replace("{entry}", entry_path));
     }
 }
 

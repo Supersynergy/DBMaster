@@ -4,7 +4,7 @@ Compare two or more folders file by file: which files are the same
 everywhere, which differ, and which are missing from a folder. Read-only,
 so it stays available under `--mcp-read-only`.
 
-CLI mirror: [`octa --compare-folders`](../../cli/compare-folders.md).
+CLI mirror: [`dbmaster --compare-folders`](../../cli/compare-folders.md).
 
 ## When to use
 
@@ -23,7 +23,7 @@ CLI mirror: [`octa --compare-folders`](../../cli/compare-folders.md).
 | `limit`     | integer          | no        | the server's row limit | Response row cap; `0` = unlimited.                                   |
 | `unlimited` | boolean          | no        | `false`                | List every file instead of stopping at the file limit from Settings. |
 
-A cloud URL is `s3://`, `az://`, `gs://`, `sftp://` or `davs://`, and the
+A cloud URL is `s3://`, `az://`, `gs://`, `sftp://`, `davs://` or `hf://datasets/`, and the
 folders may mix local and cloud.
 
 ## How files are compared
@@ -95,7 +95,7 @@ the path added when two would otherwise clash.
 
 ## Sandbox and credentials
 
-Under `octa --mcp`, a cloud URL uses the ambient credentials, like every
+Under `dbmaster --mcp`, a cloud URL uses the ambient credentials, like every
 other MCP tool: the AWS environment or SSO, `az login` plus
 `AZURE_STORAGE_ACCOUNT`, Google application-default credentials, and your
 SSH agent for SFTP. WebDAV needs a saved connection, so it is reachable
@@ -106,7 +106,7 @@ sandbox admits open files, never folders.
 
 ## See also
 
-- [`octa --compare-folders`](../../cli/compare-folders.md), the CLI
+- [`dbmaster --compare-folders`](../../cli/compare-folders.md), the CLI
   mirror, which exits 1 on any difference for CI gating.
 - [`diff_tables`](diff_tables.md): two tables, row by row.
 - [`schema_drift`](schema_drift.md): which files in one folder disagree

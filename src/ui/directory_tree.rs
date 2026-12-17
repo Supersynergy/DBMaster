@@ -58,6 +58,8 @@ impl DirectoryTreeState {
 pub struct TreeAction {
     /// File path the user clicked on and wants opened.
     pub open_file: Option<PathBuf>,
+    /// Open this directory itself in the operating system's file manager.
+    pub open_in_file_manager: Option<PathBuf>,
     /// User asked to close the sidebar.
     pub close: bool,
     /// User chose "Union selected files..." from a selected file's context
@@ -73,6 +75,9 @@ pub struct TreeAction {
     pub compare_folder: Option<PathBuf>,
     /// Folder whose files should be compared for schema drift.
     pub scan_schemas: Option<PathBuf>,
+    /// **Add as library...** on a folder or file: the Settings library form
+    /// opens with this path in it.
+    pub add_library: Option<PathBuf>,
     /// Directories drawn this frame whose git repository the app has not
     /// resolved yet. The app resolves them after the frame; a directory only
     /// appears here until it has been resolved once.
@@ -299,6 +304,15 @@ pub fn drive_marquee(
     })
 }
 
+fn open_in_file_manager_button(ui: &mut egui::Ui) -> egui::Response {
+    ui.add(
+        egui::Button::new(crate::i18n::t("start.open_folder_external"))
+            .frame_when_inactive(false)
+            .wrap(),
+    )
+    .on_hover_text(crate::i18n::t("start.open_folder_external_hint"))
+}
+
 /// Render the directory tree. Callers wrap this in a `SidePanel`.
 ///
 /// When `allowed_exts` is `Some(set)`, only directories and files whose
@@ -311,7 +325,7 @@ pub fn render_directory_tree(
     marks: Option<&dyn MarksLookup>,
 ) -> TreeAction {
     let mut action = TreeAction::default();
-    ui.horizontal(|ui| {
+    crate::ui::control_row::control_line(ui, |ui| {
         ui.label(egui::RichText::new(crate::i18n::t("gui.directory")).strong());
         if ui
             .small_button("×")
@@ -339,6 +353,11 @@ pub fn render_directory_tree(
         }
         hover
     });
+
+    if open_in_file_manager_button(ui).clicked() {
+        action.open_in_file_manager = Some(state.root.clone());
+    }
+    ui.separator();
 
     // Selection bar: only present while the user has files Ctrl/Shift-selected.
     // The Union action also lives in the row context menu, but a context menu
@@ -641,6 +660,7 @@ fn draw_dir(
         let mut open_dataset = false;
         let mut compare_folder = false;
         let mut scan_schemas = false;
+        let mut add_library = false;
         resp.context_menu(|ui| {
             if ui
                 .button(crate::i18n::t("context_menu.copy_name"))
@@ -649,8 +669,20 @@ fn draw_dir(
                 ui.ctx().copy_text(copy_name.clone());
                 ui.close();
             }
+            if ui
+                .button(crate::i18n::t("library.add_as"))
+                .on_hover_text(crate::i18n::t("library.add_as_hint"))
+                .clicked()
+            {
+                add_library = true;
+                ui.close();
+            }
             if is_dir {
                 ui.separator();
+                if open_in_file_manager_button(ui).clicked() {
+                    action.open_in_file_manager = Some(entry.clone());
+                    ui.close();
+                }
                 if ui
                     .button(crate::i18n::t("dataset.open_as_dataset"))
                     .on_hover_text(crate::i18n::t("dataset.open_as_dataset_hint"))
@@ -737,6 +769,9 @@ fn draw_dir(
         }
         if scan_schemas {
             action.scan_schemas = Some(entry.clone());
+        }
+        if add_library {
+            action.add_library = Some(entry.clone());
         }
         if open_dataset {
             action.open_dataset = Some(entry.clone());

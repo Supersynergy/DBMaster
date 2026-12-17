@@ -78,9 +78,9 @@ several internal files that each carry the quarantine flag, so the
 non-recursive form from the previous section isn't enough here).
 Double-click after running this and the app opens normally.
 
-If you'd rather verify the download first, compare the binary
-against the SHA-256 listed on the release page before clearing
-the quarantine.
+If you'd rather verify the download first, see
+[Check a download](getting-started/installation.md#check-a-download)
+before clearing the quarantine.
 
 ### Linux: build fails on system libraries
 
@@ -174,7 +174,7 @@ The binary isn't on your `PATH` after install. Three options:
   (user-local, but make sure `~/.local/bin` is in your `PATH`).
 - Add the binary's directory to `PATH` via your shell's rc file
   (`.bashrc`, `.zshrc`).
-- Invoke Octa with its full path: `/path/to/octa file.parquet`.
+- Invoke Octa with its full path: `/path/to/dbmaster file.parquet`.
 
 On Windows, the `install.bat` script adds Octa to your user `PATH`.
 
@@ -196,8 +196,8 @@ Either of those, or simply opening a new shell, makes `octa` resolve.
 
 ### The installed version is older than the one you downloaded
 
-`get-octa.sh` always fetches the newest release, and the installer always
-writes it to the prefix it prints. If `octa --version` still reports an
+`get-dbmaster.sh` always fetches the newest release, and the installer always
+writes it to the prefix it prints. If `dbmaster --version` still reports an
 older number afterwards, a **second copy earlier in your `PATH`** is what
 you are running: the new binary is on disk, your shell just never reaches
 it. This is common after switching between a system-wide install
@@ -245,7 +245,7 @@ To silence the noise, force software rendering up front so Mesa never
 attempts the Zink/DRI path:
 
 ```bash
-LIBGL_ALWAYS_SOFTWARE=1 octa file.parquet
+LIBGL_ALWAYS_SOFTWARE=1 dbmaster file.parquet
 ```
 
 To make it permanent, add it to your shell's rc file:
@@ -261,7 +261,7 @@ passthrough: a recent Windows 11, up-to-date GPU drivers, and the
 
 ### WSL: Open, Save as and Export do nothing
 
-The window is fine, `octa file.parquet` from the terminal works, but
+The window is fine, `dbmaster file.parquet` from the terminal works, but
 clicking **Open** produces no dialog and no error.
 
 Octa asks the desktop for a file dialog through the **XDG desktop portal**,
@@ -281,7 +281,7 @@ Log out of the WSL session (`wsl --shutdown` from Windows) and start Octa
 again. Until then, pass files on the command line:
 
 ```bash
-octa data.parquet
+dbmaster data.parquet
 ```
 
 The same applies to any minimal container or a bare window manager with no
@@ -307,7 +307,7 @@ doesn't recognise the extension. Things to try:
   config files you open often.
 - As a last resort, force text: rename the file with a `.txt` extension,
   or open it via the [Raw view](usage/view-modes/raw-text.md)
-  ([`octa --schema FILE`](cli/schema.md) won't work but the GUI
+  ([`dbmaster --schema FILE`](cli/schema.md) won't work but the GUI
   can open anything via the text-reader fallback).
 
 ### Raw view fallback with an orange banner
@@ -342,7 +342,7 @@ If the window stops responding:
 - **Before the spinner appears**, the file most likely hit a reader that
   must load the whole file before showing anything (Excel, JSON, SPSS,
   Stata, or a table picked from a database file). Wait it out, or take a
-  quick look with `octa --schema huge.xlsx`.
+  quick look with `dbmaster --schema huge.xlsx`.
 - **After the table appears**, see the next entry.
 
 ### Octa freezes or closes after a large file opened
@@ -384,8 +384,7 @@ anything.
 
 Things that add to the time:
 
-- [**Detect dates on load**](reference/settings.md#opening-files): about
-  three seconds per date column at five million rows. Off by default;
+- [**Detect dates on load**](reference/settings.md#opening-files): three to four seconds per date column at five million rows. Off by default;
   **Columns > Detect dates** does the same later, on demand.
 - A raised row cap: every row loaded costs reading time and memory.
   A file far bigger than memory is better opened in
@@ -397,12 +396,12 @@ no GUI render path, so the cost is just the read plus a small
 projection:
 
 ```bash
-octa --schema huge.parquet           # streams up to the initial-load cap, projects schema
-octa --head huge.csv -n 10           # streams up to the cap, then truncates to N
+dbmaster --schema huge.parquet           # streams up to the initial-load cap, projects schema
+dbmaster --head huge.csv -n 10           # streams up to the cap, then truncates to N
 ```
 
 For non-streaming formats (Excel, JSON, SPSS, Stata) the whole file
-still loads to populate the table, so [`octa --schema`](cli/schema.md)
+still loads to populate the table, so [`dbmaster --schema`](cli/schema.md)
 and [`--head`](cli/head.md) on those formats aren't materially
 faster than the GUI's load step.
 
@@ -634,7 +633,7 @@ Error: ollama: HTTP 500: no user query found in messages
 
 Ollama sizes its context window from the machine's VRAM, which is 4k
 tokens on a modest box, and Octa's first request already carries about
-6.5k tokens of tool definitions. When the conversation does not fit,
+7.5k tokens of tool definitions. When the conversation does not fit,
 Ollama drops the **oldest** messages, and in a round that has run a tool
 (`system`, your question, the tool call, the tool's output) the oldest one
 is your question. Models with a built-in prompt renderer, such as Qwen 3.8,
@@ -782,7 +781,7 @@ including the HTTP status a server replied with.
 - For **bugs** (Octa behaving differently than this page describes),
   open an issue at
   [github.com/thorstenfoltz/octa/issues](https://github.com/thorstenfoltz/octa/issues).
-  Include your Octa version (`octa --version`), OS, and exact
+  Include your Octa version (`dbmaster --version`), OS, and exact
   reproduction steps.
 - For **feature requests** or general questions, the
   [Discussions tab](https://github.com/thorstenfoltz/octa/discussions)

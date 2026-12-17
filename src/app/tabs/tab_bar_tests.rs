@@ -12,8 +12,8 @@ fn the_drop_lands_where_the_pointer_passes_a_tab_centre() {
 fn bar_app() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs.clear();
     for name in ["a", "b", "c"] {
@@ -100,7 +100,7 @@ fn a_click_without_movement_moves_nothing() {
 fn a_folded_group_draws_its_chip_and_hides_its_tabs() {
     let ctx = egui::Context::default();
     let mut app = bar_app();
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[0, 1]);
     frame(&ctx, &mut app, vec![]);
     let open = frame(&ctx, &mut app, vec![]);
     assert!(open.iter().any(|s| s == "G"), "{open:?}");
@@ -122,7 +122,7 @@ fn a_tab_dropped_between_two_members_joins_their_group() {
     // [a | b c] with b, c grouped: drag a past b's centre, before c's.
     let ctx = egui::Context::default();
     let mut app = bar_app();
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[1, 2]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[1, 2]);
     frame(&ctx, &mut app, vec![]);
     let centres = tab_centres(&ctx, &mut app);
     let mid = (centres[1] + centres[2]) / 2.0;
@@ -135,7 +135,7 @@ fn a_tab_dropped_between_two_members_joins_their_group() {
 fn a_member_dropped_outside_leaves_its_group() {
     let ctx = egui::Context::default();
     let mut app = bar_app();
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[0, 1]);
     frame(&ctx, &mut app, vec![]);
     let centres = tab_centres(&ctx, &mut app);
     drag(&ctx, &mut app, centres[0], centres[2] + 30.0);
@@ -148,7 +148,7 @@ fn a_member_dropped_outside_leaves_its_group() {
 fn dragging_the_chip_moves_the_whole_group() {
     let ctx = egui::Context::default();
     let mut app = bar_app();
-    app.create_group("G".into(), octa::data::MarkColor::Blue, &[0, 1]);
+    app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[0, 1]);
     frame(&ctx, &mut app, vec![]);
     let chip = chip_centre(&ctx, &mut app);
     let centres = tab_centres(&ctx, &mut app);
@@ -217,7 +217,7 @@ fn dragging_a_tab_onto_another_starts_a_group() {
 fn dragging_a_tab_onto_a_member_joins_right_after_it() {
     let ctx = egui::Context::default();
     let mut app = bar_app();
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[1, 2]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[1, 2]);
     frame(&ctx, &mut app, vec![]);
     let centres = tab_centres(&ctx, &mut app);
     drag(&ctx, &mut app, centres[0], centres[1]);
@@ -230,7 +230,7 @@ fn dragging_a_tab_onto_a_member_joins_right_after_it() {
 fn dragging_a_tab_onto_a_chip_joins_at_the_end() {
     let ctx = egui::Context::default();
     let mut app = bar_app();
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[1, 2]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[1, 2]);
     frame(&ctx, &mut app, vec![]);
     let (a, chip) = (tab_centres(&ctx, &mut app)[0], chip_centre(&ctx, &mut app));
     drag(&ctx, &mut app, a, chip);
@@ -254,7 +254,7 @@ fn the_edge_of_a_tab_still_only_reorders() {
 fn the_chip_menu_untiles_a_tiled_group() {
     let ctx = egui::Context::default();
     let mut app = bar_app();
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[0, 1]);
     app.tile_tabs(&[0, 1], TileLayout::Grid);
     frame(&ctx, &mut app, vec![]);
 
@@ -272,7 +272,7 @@ fn the_chip_menu_untiles_a_tiled_group() {
 fn the_whole_chip_folds_not_only_its_name() {
     let ctx = egui::Context::default();
     let mut app = bar_app();
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[0, 1]);
     frame(&ctx, &mut app, vec![]);
     // Just past the name: where the arrow is painted.
     let name = text_centre(&ctx, &mut app, "G");

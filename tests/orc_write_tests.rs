@@ -1,8 +1,8 @@
 //! ORC writing: the type map has to stay inside what `orc-rust`'s encoder can
 //! actually encode.
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::FormatRegistry;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::FormatRegistry;
 
 fn table_with(data_type: &str, cell: CellValue) -> DataTable {
     let mut t = DataTable::empty();
@@ -23,7 +23,7 @@ fn table_with(data_type: &str, cell: CellValue) -> DataTable {
 /// `orc-rust`'s `create_encoder` covers signed ints, floats, bool, Utf8 and
 /// Binary and `unimplemented!()`s everything else, so naming a type it does
 /// not know **panics the process**. Writing a table with an inferred date
-/// column used to abort `octa --convert` with a Rust backtrace; every one of
+/// column used to abort `dbmaster --convert` with a Rust backtrace; every one of
 /// these must come back as an ordinary write instead.
 #[test]
 fn types_orc_cannot_encode_are_written_as_text_not_a_panic() {

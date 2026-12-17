@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::RichText;
 
-use octa::cloud::{FetchOutcome, UrlTrust, fetch_http_to_temp, is_http_url};
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::cloud::{FetchOutcome, UrlTrust, fetch_http_to_temp, is_http_url};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -52,7 +52,7 @@ impl OctaApp {
         state.running = true;
         let slot = state.slot.clone();
         let ctx = ctx.clone();
-        let task = self.long_tasks.start(octa::i18n::t("url.title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("url.title"));
         std::thread::spawn(move || {
             let _task = task;
             // The address came from the person at the keyboard, so it is not
@@ -77,7 +77,7 @@ impl OctaApp {
         }
         let outcome = match state.slot.lock() {
             Ok(mut s) => s.take(),
-            Err(_) => Some(Err(octa::i18n::t("gui.worker_stopped"))),
+            Err(_) => Some(Err(dbmaster::i18n::t("gui.worker_stopped"))),
         };
         let Some(outcome) = outcome else {
             return;
@@ -154,7 +154,7 @@ pub(crate) fn render_open_url_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("open_url_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let has_text = app
                         .open_url_dialog
                         .as_ref()
@@ -190,7 +190,7 @@ pub(crate) fn render_open_url_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             }
             if let Some(err) = state.error.clone() {
                 ui.add_space(6.0);
-                octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, &err);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, &err);
             }
         });
     });
@@ -259,12 +259,12 @@ fn render_redirect_confirm(app: &mut OctaApp, ctx: &egui::Context) {
             // Both addresses selectable: the whole point is to read them, and
             // a long one may need copying out to compare.
             ui.label(RichText::new(t("url.redirect_asked")).strong());
-            octa::ui::message::selectable_message(ui, ui.visuals().text_color(), &asked);
+            dbmaster::ui::message::selectable_message(ui, ui.visuals().text_color(), &asked);
             ui.add_space(4.0);
             ui.label(RichText::new(t("url.redirect_landed")).strong());
-            octa::ui::message::selectable_message(ui, ui.visuals().warn_fg_color, &landed);
+            dbmaster::ui::message::selectable_message(ui, ui.visuals().warn_fg_color, &landed);
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .button(t("url.redirect_open"))
                     .on_hover_text(t("url.redirect_open_hint"))

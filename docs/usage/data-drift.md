@@ -81,7 +81,7 @@ from the window reports movement without judging it.
 ## Command line
 
 ```bash
-octa --drift-report yesterday.parquet today.parquet
+dbmaster --drift-report yesterday.parquet today.parquet
 ```
 
 The report goes to stdout in whichever `-f` format you asked for; the
@@ -91,7 +91,7 @@ to stderr, so a pipe stays parseable.
 Add `--fail-on` to make it a gate:
 
 ```bash
-octa --drift-report yesterday.parquet today.parquet \
+dbmaster --drift-report yesterday.parquet today.parquet \
      --fail-on null_rate:0.05,rows:0.1
 ```
 

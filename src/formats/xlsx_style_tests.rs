@@ -14,6 +14,7 @@ fn rule_cs(op: CondOp, value: &str, case_sensitive: bool) -> CondRule {
         value: value.to_string(),
         color: MarkColor::Red,
         case_sensitive,
+        ..CondRule::new()
     }
 }
 
@@ -221,4 +222,41 @@ fn multibyte_names_are_counted_in_characters_not_bytes() {
     let name = "\u{8868}".repeat(40);
     let got = sanitize_sheet_name(&name, &mut taken);
     assert_eq!(got.chars().count(), 31);
+}
+
+#[test]
+fn cross_column_row_colour_uses_the_static_writer() {
+    let r = CondRule {
+        whole_row: true,
+        ..rule(CondOp::Eq, "Overdue")
+    };
+    assert_eq!(map_rule(&r), XlsxRule::Bake);
+}
+
+/// Excel treats names that differ only in case as one sheet, so the second
+/// one is numbered rather than handed to the writer as a clash.
+#[test]
+fn sheet_names_collide_ignoring_case() {
+    let mut taken = Vec::new();
+    assert_eq!(sanitize_sheet_name("Sales", &mut taken), "Sales");
+    assert_eq!(sanitize_sheet_name("SALES", &mut taken), "SALES_2");
+}
+
+/// A cut at a space must not leave one at the end: the writer would trim it
+/// and so rename the sheet behind the caller's back.
+#[test]
+fn a_cut_name_does_not_end_in_a_space() {
+    let mut taken = Vec::new();
+    let raw = format!("{} tail", "a".repeat(30));
+    let got = sanitize_sheet_name(&raw, &mut taken);
+    assert_eq!(got, "a".repeat(30));
+}
+
+#[test]
+fn the_numbering_can_be_chosen() {
+    let mut taken = vec!["Berlin".to_string()];
+    assert_eq!(
+        sanitize_sheet_name_with("berlin", &mut taken, |n| format!(" ({n})")),
+        "berlin (2)"
+    );
 }

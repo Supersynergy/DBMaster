@@ -3,7 +3,7 @@
 //!
 //! ## Where the data comes from
 //!
-//! `apply_loaded_table` calls `octa::formats::epub_reader::read_with_extras`
+//! `apply_loaded_table` calls `dbmaster::formats::epub_reader::read_with_extras`
 //! when it sees `format_name == "EPUB"` and stashes the rendered chapter
 //! Markdown + image bytes on the tab. This view consumes those - it does
 //! not re-parse the EPUB on every paint.
@@ -29,7 +29,7 @@ use crate::app::state::TabState;
 pub fn render_epub_view(ctx: &egui::Context, ui: &mut egui::Ui, tab: &mut TabState) {
     if tab.epub_chapters_md.is_empty() {
         ui.centered_and_justified(|ui| {
-            ui.label(egui::RichText::new(octa::i18n::t("views.epub_no_chapters")).weak());
+            ui.label(egui::RichText::new(dbmaster::i18n::t("views.epub_no_chapters")).weak());
         });
         return;
     }
@@ -67,7 +67,7 @@ pub fn render_epub_view(ctx: &egui::Context, ui: &mut egui::Ui, tab: &mut TabSta
 
 fn draw_chapter_toolbar(ui: &mut egui::Ui, tab: &mut TabState) {
     let total = tab.epub_chapters_md.len();
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         // Book title (best-effort) goes first so the user knows what
         // they're reading even after they navigate away from chapter 1.
         if let Some(ref title) = tab.epub_title {
@@ -79,7 +79,7 @@ fn draw_chapter_toolbar(ui: &mut egui::Ui, tab: &mut TabState) {
         if ui
             .add_enabled(
                 prev_enabled,
-                egui::Button::new(format!("< {}", octa::i18n::t("views.epub_previous"))),
+                egui::Button::new(format!("< {}", dbmaster::i18n::t("views.epub_previous"))),
             )
             .clicked()
         {
@@ -93,7 +93,7 @@ fn draw_chapter_toolbar(ui: &mut egui::Ui, tab: &mut TabState) {
             .get(tab.epub_active_chapter)
             .cloned()
             .unwrap_or_else(|| {
-                octa::i18n::t("views.epub_chapter")
+                dbmaster::i18n::t("views.epub_chapter")
                     .replace("{n}", &(tab.epub_active_chapter + 1).to_string())
             });
         egui::ComboBox::from_id_salt("epub_chapter_combo")
@@ -118,7 +118,7 @@ fn draw_chapter_toolbar(ui: &mut egui::Ui, tab: &mut TabState) {
         if ui
             .add_enabled(
                 next_enabled,
-                egui::Button::new(format!("{} >", octa::i18n::t("views.epub_next"))),
+                egui::Button::new(format!("{} >", dbmaster::i18n::t("views.epub_next"))),
             )
             .clicked()
         {
@@ -157,7 +157,7 @@ fn render_chapter_images(
     ui.separator();
     ui.label(
         egui::RichText::new(
-            octa::i18n::t("views.epub_images").replace("{n}", &resolved.len().to_string()),
+            dbmaster::i18n::t("views.epub_images").replace("{n}", &resolved.len().to_string()),
         )
         .strong()
         .size(12.0),

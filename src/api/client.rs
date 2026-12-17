@@ -272,7 +272,7 @@ pub fn fetch_table(
         let page = records::records_at(&body, &conn.records_pointer).ok_or_else(|| {
             anyhow::anyhow!(
                 "no value at \"{}\" in the response from {url}. \
-                 Leave the records path empty to let Octa find the rows itself.",
+                 Leave the records path empty to let DBMaster find the rows itself.",
                 conn.records_pointer
             )
         })?;

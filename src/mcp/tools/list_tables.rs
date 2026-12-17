@@ -7,7 +7,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 
 use crate::mcp::OctaMcpServer;
 

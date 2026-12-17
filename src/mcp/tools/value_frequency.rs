@@ -7,7 +7,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::value_frequency::{
+use dbmaster::data::value_frequency::{
     BinningMode, ValueFrequency, WordMode, compute_value_frequency, compute_word_frequency,
 };
 
@@ -84,7 +84,7 @@ fn counts(ctx: &ToolContext, p: &Params, binning: BinningMode) -> anyhow::Result
             .unwrap_or_else(|| snap.table.row_count());
         let mut c = ctx.db_tab_connect(src)?;
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        return octa::db::pushdown::value_frequency::run(
+        return dbmaster::db::pushdown::value_frequency::run(
             &mut *c,
             src,
             col,
@@ -95,7 +95,7 @@ fn counts(ctx: &ToolContext, p: &Params, binning: BinningMode) -> anyhow::Result
     }
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let dt = ctx.resolve(&source)?;
     let col_idx = dt
         .columns

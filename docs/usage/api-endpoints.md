@@ -10,7 +10,7 @@ Go to **Settings → API endpoints** and fill in the form:
 
 | Field                      | What it is                                                                                     |
 |----------------------------|------------------------------------------------------------------------------------------------|
-| **Name**                   | What you call it. This is the name `octa --api NAME` and the assistant use.                    |
+| **Name**                   | What you call it. This is the name `dbmaster --api NAME` and the assistant use.                    |
 | **Base URL**               | Scheme, host and any common prefix, e.g. `https://api.example.com/v1`.                         |
 | **Default path**           | The path this endpoint reads, e.g. `/orders`.                                                  |
 | **Authentication**         | None, bearer token, a key in a header, a key in a query parameter, or a username and password. |
@@ -19,10 +19,25 @@ Go to **Settings → API endpoints** and fill in the form:
 | **Pagination**             | How to get past page one. See below.                                                           |
 | **Page size**, **Timeout** | Optional tuning.                                                                               |
 
+**Ask before the Assistant uses this endpoint** is on by default: the
+[assistant](chatbot.md#connections-ask-first) asks you before it calls the
+endpoint, once per chat. Off, it calls the endpoint without asking.
+
 Press **Test**. It fetches the first page and reports how many rows came back
 and what columns they make, without saving anything. It also lists every array
 of objects it found in the response, so you can pick the records path instead
 of typing it.
+
+**Change the order** of saved endpoints with the `::` handle in front of
+each one: drag it up or down, or click the arrows to move it one place.
+Every list that offers endpoints shows them in this order once you press
+**Apply** or **Save**.
+
+Each endpoint needs its own name: Save is greyed while another endpoint has
+the same name, ignoring capitals. The command line and the assistant find an
+endpoint by its name or id, so a name that two endpoints share (only possible
+in a settings file from before this rule) is refused with both listed, rather
+than resolved by their order.
 
 ## Pagination
 
@@ -50,8 +65,8 @@ from disk.
 ## Command line and MCP
 
 ```bash
-octa --api Orders
-octa --api Orders --api-path /customers -f csv > customers.csv
+dbmaster --api Orders
+dbmaster --api Orders --api-path /customers -f csv > customers.csv
 ```
 
 See [`--api`](../cli/api.md). The assistant reaches the same endpoints through

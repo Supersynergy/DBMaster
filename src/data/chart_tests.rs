@@ -271,10 +271,12 @@ fn bars(values: &[(&str, f64)]) -> ChartData {
                     .enumerate()
                     .map(|(i, (_, v))| [i as f64, *v])
                     .collect(),
+                gaps: Vec::new(),
             },
             ChartSeries {
                 name: "second".into(),
                 points: vec![[0.0, 1.0]],
+                gaps: Vec::new(),
             },
         ],
     }
@@ -301,4 +303,57 @@ fn a_share_of_a_total_needs_bars_of_zero_or_more() {
     assert_eq!(pareto_share(&bars(&[("a", 5.0), ("b", -1.0)])), None);
     assert_eq!(pareto_share(&bars(&[("a", 0.0)])), None);
     assert_eq!(pareto_share(&ChartData::Boxes(Vec::new())), None);
+}
+
+#[test]
+fn a_missing_value_breaks_the_line_and_a_zero_stays_a_point() {
+    let mut table = DataTable::empty();
+    table.columns = ["month", "sales", "returns"]
+        .iter()
+        .map(|&name| crate::data::ColumnInfo {
+            name: name.into(),
+            data_type: if name == "month" { "Int64" } else { "Float64" }.into(),
+        })
+        .collect();
+    let f = CellValue::Float;
+    // Out of order on purpose: the line sorts by X, the gap must follow.
+    table.rows = vec![
+        vec![CellValue::Int(3), CellValue::Null, f(1.0)],
+        vec![CellValue::Int(1), f(10.0), f(0.0)],
+        vec![CellValue::Int(2), f(0.0), f(2.0)],
+        vec![CellValue::Int(5), f(30.0), CellValue::String("n/a".into())],
+        vec![CellValue::Int(4), f(20.0), f(3.0)],
+    ];
+    let cfg = ChartConfig {
+        kind: ChartKind::Line,
+        x_col: Some(0),
+        y_cols: vec![1, 2],
+        ..ChartConfig::default()
+    };
+    let rows: Vec<usize> = (0..5).collect();
+    let prep = build_chart(&table, &rows, &cfg, ChartLimits::default()).unwrap();
+    let ChartData::Lines { series, .. } = &prep.data else {
+        panic!("{:?}", prep.data)
+    };
+    // Month 3 has no sales: the line stops after month 2 and resumes at 4.
+    assert_eq!(
+        series[0].points,
+        [[1.0, 10.0], [2.0, 0.0], [4.0, 20.0], [5.0, 30.0]]
+    );
+    assert_eq!(series[0].gaps, [2]);
+    assert_eq!(line_runs(&series[0].points, &series[0].gaps).len(), 2);
+    // A real zero is a point; text after the last point leaves no gap to draw.
+    assert_eq!(series[1].points[0], [1.0, 0.0]);
+    assert!(series[1].gaps.is_empty());
+
+    // Scatter has nothing to connect.
+    let scatter = ChartConfig {
+        kind: ChartKind::Scatter,
+        ..cfg
+    };
+    let prep = build_chart(&table, &rows, &scatter, ChartLimits::default()).unwrap();
+    let ChartData::Scatter { series, .. } = &prep.data else {
+        panic!()
+    };
+    assert!(series.iter().all(|s| s.gaps.is_empty()));
 }

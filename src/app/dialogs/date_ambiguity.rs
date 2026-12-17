@@ -7,11 +7,11 @@ use std::collections::VecDeque;
 
 use eframe::egui;
 use egui::RichText;
-use octa::data::date_infer::{DateLayout, DateTimeLayout};
+use dbmaster::data::date_infer::{DateLayout, DateTimeLayout};
 
 use super::super::file_io::passes::Promotion;
 use super::super::state::{DateAmbiguity, OctaApp};
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -47,7 +47,8 @@ fn takes_same_answer(queue: &VecDeque<DateAmbiguity>, choice: Choice) -> Vec<usi
 fn apply_to(app: &mut OctaApp, q: &DateAmbiguity, choice: Choice) {
     let promotion = match choice {
         Choice::Date(layout) => Promotion::Date(layout),
-        Choice::DateTime(layout) => Promotion::DateTime(layout),
+        // The layouts two readings fit carry no zone.
+        Choice::DateTime(layout) => Promotion::DateTime(layout, None),
         Choice::Skip => return,
     };
     app.start_column_cast(
@@ -62,7 +63,7 @@ pub(crate) fn render_date_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Contex
         return;
     };
 
-    let title = octa::i18n::t("dialog.date_title");
+    let title = dbmaster::i18n::t("dialog.date_title");
     let col_name = state.col_name.clone();
     let samples = state.samples.clone();
     let date_candidates = state.date_candidates.clone();
@@ -111,7 +112,7 @@ pub(crate) fn render_date_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Contex
                 ui.label(
                     RichText::new(format!(
                         "{}: '{}'",
-                        octa::i18n::t("dialog.date_column"),
+                        dbmaster::i18n::t("dialog.date_column"),
                         col_name
                     ))
                     .strong(),
@@ -121,16 +122,16 @@ pub(crate) fn render_date_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Contex
                 if queued > 1 {
                     ui.label(
                         RichText::new(
-                            octa::i18n::t("dialog.date_queue").replace("{n}", &queued.to_string()),
+                            dbmaster::i18n::t("dialog.date_queue").replace("{n}", &queued.to_string()),
                         )
                         .weak(),
                     );
                 }
             });
             ui.add_space(4.0);
-            ui.label(octa::i18n::t("dialog.date_body"));
+            ui.label(dbmaster::i18n::t("dialog.date_body"));
             ui.add_space(8.0);
-            ui.label(RichText::new(octa::i18n::t("dialog.date_samples")).strong());
+            ui.label(RichText::new(dbmaster::i18n::t("dialog.date_samples")).strong());
             for s in &samples {
                 ui.label(RichText::new(format!("  {s}")).monospace());
             }
@@ -140,7 +141,7 @@ pub(crate) fn render_date_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Contex
 
             for layout in &date_candidates {
                 if ui
-                    .button(octa::data::date_infer::label_in_language(layout.label()))
+                    .button(dbmaster::data::date_infer::label_in_language(layout.label()))
                     .clicked()
                 {
                     choice = Some(Choice::Date(*layout));
@@ -148,7 +149,7 @@ pub(crate) fn render_date_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Contex
             }
             for layout in &datetime_candidates {
                 if ui
-                    .button(octa::data::date_infer::label_in_language(layout.label()))
+                    .button(dbmaster::data::date_infer::label_in_language(layout.label()))
                     .clicked()
                 {
                     choice = Some(Choice::DateTime(*layout));
@@ -156,7 +157,7 @@ pub(crate) fn render_date_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Contex
             }
             ui.add_space(8.0);
             if ui
-                .button(octa::i18n::t("dialog.date_leave_as_text"))
+                .button(dbmaster::i18n::t("dialog.date_leave_as_text"))
                 .clicked()
             {
                 choice = Some(Choice::Skip);
@@ -164,8 +165,8 @@ pub(crate) fn render_date_ambiguity_dialog(app: &mut OctaApp, ctx: &egui::Contex
             if queued > 1 {
                 ui.add_space(6.0);
                 ui.separator();
-                ui.checkbox(&mut apply_all, octa::i18n::t("dialog.date_apply_all"))
-                    .on_hover_text(octa::i18n::t("dialog.date_apply_all_hint"));
+                ui.checkbox(&mut apply_all, dbmaster::i18n::t("dialog.date_apply_all"))
+                    .on_hover_text(dbmaster::i18n::t("dialog.date_apply_all_hint"));
             }
         });
     });

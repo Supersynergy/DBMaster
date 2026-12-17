@@ -6,7 +6,7 @@ use eframe::egui;
 use egui::RichText;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -24,14 +24,14 @@ pub(crate) fn render_readonly_notice_dialog(app: &mut OctaApp, ctx: &egui::Conte
     let mut close = false;
 
     let title = if is_active {
-        octa::i18n::t("dialog.readonly_on_title")
+        dbmaster::i18n::t("dialog.readonly_on_title")
     } else {
-        octa::i18n::t("dialog.readonly_off_title")
+        dbmaster::i18n::t("dialog.readonly_off_title")
     };
     let body = if is_active {
-        octa::i18n::t("dialog.readonly_on_body")
+        dbmaster::i18n::t("dialog.readonly_on_body")
     } else {
-        octa::i18n::t("dialog.readonly_off_body")
+        dbmaster::i18n::t("dialog.readonly_off_body")
     };
 
     let dialog_id = egui::Id::new("octa_readonly_notice_dialog");
@@ -71,17 +71,17 @@ pub(crate) fn render_readonly_notice_dialog(app: &mut OctaApp, ctx: &egui::Conte
             ui.add_space(8.0);
             ui.checkbox(
                 &mut suppress_future,
-                octa::i18n::t("dialog.dont_show_again"),
+                dbmaster::i18n::t("dialog.dont_show_again"),
             );
             ui.add_space(4.0);
             ui.label(
-                RichText::new(octa::i18n::t("dialog.readonly_hint"))
+                RichText::new(dbmaster::i18n::t("dialog.readonly_hint"))
                     .weak()
                     .size(11.0),
             );
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                if ui.button(octa::i18n::t("common.ok")).clicked() {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                if ui.button(dbmaster::i18n::t("common.ok")).clicked() {
                     close = true;
                 }
             });

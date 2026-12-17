@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use eframe::egui;
-use octa::data::{CellValue, ColumnInfo, ViewMode};
-use octa::i18n::t;
-use octa::ui::control_row::control_line;
-use octa::ui::menu_entry::disabled_tip;
+use dbmaster::data::{CellValue, ColumnInfo, ViewMode};
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::control_line;
+use dbmaster::ui::menu_entry::disabled_tip;
 
 use super::sql_panel::DataStamp;
 use super::state::{OctaApp, TabState};
@@ -82,7 +82,7 @@ fn visible_targets(tab: &TabState) -> Result<Vec<Address>, Failure> {
         }
     } else if !st.selected_cells.is_empty() {
         for &(row, col) in &st.selected_cells {
-            if good_row(&row) && good_col(&col) && rows.binary_search(&row).is_ok() {
+            if good_row(&row) && good_col(&col) && tab.visible_row_position(row).is_some() {
                 if out.len() == MAX_CELLS {
                     return Err(Failure::TooLarge);
                 }
@@ -93,7 +93,7 @@ fn visible_targets(tab: &TabState) -> Result<Vec<Address>, Failure> {
     } else if let Some((row, col)) = st.selected_cell
         && good_row(&row)
         && good_col(&col)
-        && rows.binary_search(&row).is_ok()
+        && tab.visible_row_position(row).is_some()
     {
         out.push((row, col));
     }
@@ -125,7 +125,7 @@ fn same(a: &CellValue, b: &CellValue) -> bool {
 /// Input is a literal, not a formula. Validate first; the generic conversion
 /// helper assumes validation and may otherwise turn an invalid number into 0.
 fn value_for_type(input: &str, ty: &str) -> Option<CellValue> {
-    use octa::data::{can_convert_value, convert_value, decimal, num_parse, times};
+    use dbmaster::data::{can_convert_value, convert_value, decimal, num_parse, times};
     let s = input.trim();
     if let Some((precision, scale)) = decimal::decimal_parts(ty) {
         let plain = if s.contains(',') && !s.contains('.') {

@@ -6,7 +6,9 @@
 use super::{DataTable, UndoAction};
 
 /// Available highlight colors for marking cells, rows, and columns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum MarkColor {
     Red,
     Orange,
@@ -20,6 +22,7 @@ pub enum MarkColor {
     Indigo,
     Brown,
     Grey,
+    Custom { fill: [u8; 3], text: [u8; 3] },
 }
 
 impl MarkColor {
@@ -52,6 +55,7 @@ impl MarkColor {
             MarkColor::Indigo => "Indigo",
             MarkColor::Brown => "Brown",
             MarkColor::Grey => "Grey",
+            Self::Custom { .. } => "Custom",
         }
     }
 
@@ -72,6 +76,7 @@ impl MarkColor {
             MarkColor::Indigo => "color.indigo",
             MarkColor::Brown => "color.brown",
             MarkColor::Grey => "color.grey",
+            Self::Custom { .. } => "tabgroup.colour",
         }
     }
 
@@ -91,11 +96,46 @@ impl MarkColor {
             MarkColor::Indigo => (99, 102, 241),
             MarkColor::Brown => (146, 64, 14),
             MarkColor::Grey => (107, 114, 128),
+            Self::Custom { fill, .. } => fill.into(),
         }
+    }
+
+    /// The palette colour nearest in hue to a spreadsheet fill. `None` for
+    /// white and the near-neutral light tints workbooks use for row banding,
+    /// which would otherwise mark most of a sheet.
+    pub fn nearest_fill(r: u8, g: u8, b: u8) -> Option<MarkColor> {
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        if max - min < 12 {
+            return (max <= 224).then_some(MarkColor::Grey);
+        }
+        let hue = hue_of(r, g, b);
+        let lightness = (f32::from(max) + f32::from(min)) / 510.0;
+        let distance = |c: &MarkColor| {
+            let (cr, cg, cb) = c.rgb();
+            let d = (hue - hue_of(cr, cg, cb)).abs();
+            d.min(360.0 - d)
+        };
+        let nearest = *MarkColor::ALL
+            .iter()
+            .filter(|c| !matches!(c, MarkColor::Grey | MarkColor::Brown))
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+        let dark_warm = lightness < 0.4
+            && matches!(
+                nearest,
+                MarkColor::Red | MarkColor::Orange | MarkColor::Yellow
+            );
+        Some(if dark_warm { MarkColor::Brown } else { nearest })
     }
 
     /// Translated display name for the active UI language.
     pub fn label_t(&self) -> String {
+        if let Self::Custom {
+            fill: [r, g, b],
+            text: [x, y, z],
+        } = self
+        {
+            return format!("#{r:02X}{g:02X}{b:02X} / #{x:02X}{y:02X}{z:02X}");
+        }
         crate::i18n::t(self.label_key())
     }
 
@@ -107,6 +147,24 @@ impl MarkColor {
     pub fn needs_dark_text(self) -> bool {
         matches!(self, MarkColor::Yellow | MarkColor::Lime)
     }
+}
+
+/// Hue in degrees, 0..360.
+fn hue_of(r: u8, g: u8, b: u8) -> f32 {
+    let (r, g, b) = (f32::from(r), f32::from(g), f32::from(b));
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let c = max - min;
+    if c == 0.0 {
+        return 0.0;
+    }
+    let h = if max == r {
+        (g - b) / c
+    } else if max == g {
+        (b - r) / c + 2.0
+    } else {
+        (r - g) / c + 4.0
+    };
+    (h * 60.0).rem_euclid(360.0)
 }
 
 /// Key identifying what is marked (cell, row, or column).
@@ -128,6 +186,50 @@ impl DataTable {
         });
         self.redo_stack.clear();
         self.marks.insert(key, color);
+    }
+
+    /// Mark several keys at once, as one undo step: a block coloured with
+    /// one click goes away with one Ctrl+Z, not one per cell.
+    pub fn set_marks(&mut self, keys: impl IntoIterator<Item = MarkKey>, color: MarkColor) {
+        let actions: Vec<UndoAction> = keys
+            .into_iter()
+            .map(|key| {
+                let old_color = self.marks.insert(key.clone(), color);
+                UndoAction::SetMark {
+                    key,
+                    old_color,
+                    new_color: Some(color),
+                }
+            })
+            .collect();
+        self.push_mark_actions(actions);
+    }
+
+    /// Remove the marks of several keys as one undo step. Keys without a
+    /// mark are skipped.
+    pub fn clear_marks(&mut self, keys: impl IntoIterator<Item = MarkKey>) {
+        let actions: Vec<UndoAction> = keys
+            .into_iter()
+            .filter_map(|key| {
+                let old_color = self.marks.remove(&key)?;
+                Some(UndoAction::SetMark {
+                    key,
+                    old_color: Some(old_color),
+                    new_color: None,
+                })
+            })
+            .collect();
+        self.push_mark_actions(actions);
+    }
+
+    fn push_mark_actions(&mut self, mut actions: Vec<UndoAction>) {
+        let action = match actions.len() {
+            0 => return,
+            1 => actions.remove(0),
+            _ => UndoAction::Batch(actions),
+        };
+        self.undo_stack.push(action);
+        self.redo_stack.clear();
     }
 
     /// Remove a color mark.

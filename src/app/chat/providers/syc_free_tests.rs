@@ -50,8 +50,8 @@ fn syc_free_refuses_paid_models_and_paid_plugin_suffixes() {
 #[ignore = "uses one free OpenRouter request and requires an OpenRouter login"]
 fn syc_free_live_filter_on_a_synthetic_column() {
     use crate::app::chat::{ask_filter, providers};
-    use octa::data::{ColumnInfo, conditional_format::CondOp};
-    use octa::ui::settings::{AppSettings, ChatProviderKind, secrets};
+    use dbmaster::data::{ColumnInfo, conditional_format::CondOp};
+    use dbmaster::ui::settings::{AppSettings, ChatProviderKind, secrets};
     let kind = ChatProviderKind::SycFree;
     let mut cfg = config(kind.default_model());
     cfg.api_key = secrets::get_api_key(kind, &AppSettings::default()).expect("OpenRouter login");
@@ -60,13 +60,21 @@ fn syc_free_live_filter_on_a_synthetic_column() {
         name: "score".into(),
         data_type: "Int64".into(),
     }];
+    let provider = providers::make_provider(kind);
+    let cancel = AtomicBool::new(false);
     let result = ask_filter::ask(
-        providers::make_provider(kind).as_ref(),
-        &cfg,
-        &columns,
-        3,
+        &crate::app::chat::ask::Asker {
+            provider: provider.as_ref(),
+            cfg: &cfg,
+            cancel: &cancel,
+        },
+        &ask_filter::AskFilterFacts {
+            columns: columns.to_vec(),
+            row_count: 3,
+            samples: Vec::new(),
+            today: crate::app::chat::ask::today(),
+        },
         "Show rows where score is greater than 8.",
-        &AtomicBool::new(false),
         &mut (0, 0),
     )
     .expect("live filter");

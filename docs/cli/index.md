@@ -5,25 +5,25 @@ the GUI; with one of the **action flags** it performs that action
 against a file and exits.
 
 ```bash
-octa                            # launch GUI (empty window)
-octa file1.csv file2.json       # launch GUI, open both files in tabs
+dbmaster                            # launch GUI (empty window)
+dbmaster file1.csv file2.json       # launch GUI, open both files in tabs
 
-octa --schema data.parquet      # action: print schema
-octa --head data.csv -n 50      # action: first 50 rows
-octa --tail data.csv -n 50      # action: last 50 rows
-octa --sample data.csv -n 50 --seed 1   # reproducible random sample
-octa --convert in.csv out.parquet
-octa --sql data.parquet -q 'SELECT count(*) FROM data'
-octa --sql sales.parquet --sql-table customers=customers.csv \
+dbmaster --schema data.parquet      # action: print schema
+dbmaster --head data.csv -n 50      # action: first 50 rows
+dbmaster --tail data.csv -n 50      # action: last 50 rows
+dbmaster --sample data.csv -n 50 --seed 1   # reproducible random sample
+dbmaster --convert in.csv out.parquet
+dbmaster --sql data.parquet -q 'SELECT count(*) FROM data'
+dbmaster --sql sales.parquet --sql-table customers=customers.csv \
      -q 'SELECT c.name, SUM(s.amount) FROM data s JOIN customers c ON s.cid=c.cid GROUP BY c.name'
-octa --export-schema data.parquet -t snowflake
-octa --compare-schemas v1.parquet v2.parquet
-octa --diff v1.parquet v2.parquet
-octa --describe data.parquet
-octa --validate-schema data.parquet --expect-schema expected.json
-octa --unique-columns users.csv --max-combo 2
-octa --mcp                      # MCP server on stdio
-octa --completions zsh          # shell completion script on stdout
+dbmaster --export-schema data.parquet -t snowflake
+dbmaster --compare-schemas v1.parquet v2.parquet
+dbmaster --diff v1.parquet v2.parquet
+dbmaster --describe data.parquet
+dbmaster --validate-schema data.parquet --expect-schema expected.json
+dbmaster --unique-columns users.csv --max-combo 2
+dbmaster --mcp                      # MCP server on stdio
+dbmaster --completions zsh          # shell completion script on stdout
 ```
 
 The action flags are **mutually exclusive**, so pick one per
@@ -36,8 +36,8 @@ Anywhere a `FILE` argument is accepted, you can pass a cloud object URL
 instead. No extra flag is involved: the path is recognised and read.
 
 ```bash
-octa --schema s3://bucket/data.parquet
-octa --head 20 gs://bucket/events.csv
+dbmaster --schema s3://bucket/data.parquet
+dbmaster --head 20 gs://bucket/events.csv
 ```
 
 The object is downloaded to a temporary file and read as usual.
@@ -87,51 +87,63 @@ lists every flag in one place.
 | `--partition-by COL --out-dir DIR FILE`          | One file per distinct column value        | [→ `--partition-by`](partition.md)                                   |
 | `--batch-convert --to EXT --out-dir DIR FILE...` | Convert many files into one format        | [→ `--batch-convert`](batch-convert.md)                              |
 | `--to-workbook OUT.xlsx FILE...`                 | Write several files as one workbook       | [→ guide](../usage/saving.md#exporting-several-tabs-as-one-workbook) |
+| `--sepa FILE --sepa-out OUT.xml ...`             | Rows as a SEPA transfer file for banking  | [→ `--sepa`](sepa.md)                                                |
 
 ### SQL, databases and APIs
 
-| Flag                                                 | Description                                 | Reference                                                   |
-|------------------------------------------------------|---------------------------------------------|-------------------------------------------------------------|
-| `--sql FILE -q '<query>'`                            | Run a SQL query against a file              | [→ `--sql`](sql.md)                                         |
-| `--sync-sql FILE --sync-table T --sync-on COLS`      | Generate the SQL that would sync a table    | [→ databases](databases.md#generating-the-sync-sql)         |
-| `--db-tables --db CONN`                              | List a live connection's schemas and tables | [→ databases](databases.md#listing-tables)                  |
-| `--db-query SQL --db CONN`                           | Run SQL on a live database server           | [→ databases](databases.md#querying)                        |
-| `--db-write-table SCHEMA.TABLE --db CONN FILE`       | Write a file into a live database table     | [→ databases](databases.md#writing-a-file-into-a-table)     |
-| `--db-copy SCHEMA.TABLE --db CONN --db-copy-to CONN` | Copy a table server to server               | [→ databases](databases.md#copying-a-table-between-servers) |
-| `--db-export SCHEMA --db CONN --out-dir DIR`         | Export a schema's tables to files           | [→ databases](databases.md#exporting-tables-to-files)       |
-| `--api CONNECTION`                                   | Read a saved REST/JSON API endpoint         | [→ api endpoints](api.md)                                   |
+| Flag                                                 | Description                                  | Reference                                                   |
+|------------------------------------------------------|----------------------------------------------|-------------------------------------------------------------|
+| `--sql FILE -q '<query>'`                            | Run a SQL query against a file               | [→ `--sql`](sql.md)                                         |
+| `--sync-sql FILE --sync-table T --sync-on COLS`      | Generate the SQL that would sync a table     | [→ databases](databases.md#generating-the-sync-sql)         |
+| `--db-tables --db CONN`                              | List a live connection's schemas and tables  | [→ databases](databases.md#listing-tables)                  |
+| `--db-overview --in-db CONN[/SCHEMA]`                | Every table and column, from the catalogue   | [→ databases](databases.md#database-overview)               |
+| `--search TEXT --in-db/--in-cloud/--in-folder`       | Find text across databases, buckets, folders | [→ `--search`](search.md)                                   |
+| `--db-query SQL --db CONN`                           | Run SQL on a live database server            | [→ databases](databases.md#querying)                        |
+| `--db-write-table SCHEMA.TABLE --db CONN FILE`       | Write a file into a live database table      | [→ databases](databases.md#writing-a-file-into-a-table)     |
+| `--db-copy SCHEMA.TABLE --db CONN --db-copy-to CONN` | Copy a table server to server                | [→ databases](databases.md#copying-a-table-between-servers) |
+| `--db-export SCHEMA --db CONN --out-dir DIR`         | Export a schema's tables to files            | [→ databases](databases.md#exporting-tables-to-files)       |
+| `--api CONNECTION`                                   | Read a saved REST/JSON API endpoint          | [→ api endpoints](api.md)                                   |
 
 ### Cloud storage and connections
 
-| Flag                         | Description                                 | Reference                                      |
-|------------------------------|---------------------------------------------|------------------------------------------------|
-| `--cloud-ls URL`             | List a bucket or prefix                     | [→ cloud storage](cloud.md)                    |
-| `--cloud-get URL --out PATH` | Download one cloud object                   | [→ cloud storage](cloud.md)                    |
-| `--cloud-put PATH --to URL`  | Upload a local file                         | [→ cloud storage](cloud.md)                    |
-| `--cloud-copy URL --to URL`  | Copy an object or prefix, across clouds too | [→ cloud storage](cloud.md)                    |
-| `--cloud-move URL --to URL`  | Copy then delete the source                 | [→ cloud storage](cloud.md)                    |
-| `--cloud-delete URL`         | Delete an object or prefix                  | [→ cloud storage](cloud.md)                    |
-| `--list-connections`         | List saved cloud and database connections   | [→ connections](cloud.md#managing-connections) |
-| `--add-connection SPEC`      | Add or replace a saved connection           | [→ connections](cloud.md#managing-connections) |
-| `--remove-connection NAME`   | Delete a saved connection and its secret    | [→ connections](cloud.md#managing-connections) |
+| Flag                         | Description                                     | Reference                                      |
+|------------------------------|-------------------------------------------------|------------------------------------------------|
+| `--cloud-ls URL`             | List a bucket or prefix                         | [→ cloud storage](cloud.md)                    |
+| `--cloud-get URL --out PATH` | Download one cloud object                       | [→ cloud storage](cloud.md)                    |
+| `--cloud-put PATH --to URL`  | Upload a local file                             | [→ cloud storage](cloud.md)                    |
+| `--cloud-copy URL --to URL`  | Copy an object or prefix, across clouds too     | [→ cloud storage](cloud.md)                    |
+| `--cloud-move URL --to URL`  | Copy then delete the source                     | [→ cloud storage](cloud.md)                    |
+| `--cloud-delete URL`         | Delete an object or prefix                      | [→ cloud storage](cloud.md)                    |
+| `--list-connections`         | List saved cloud and database connections       | [→ connections](cloud.md#managing-connections) |
+| `--add-connection SPEC`      | Add or replace a saved connection               | [→ connections](cloud.md#managing-connections) |
+| `--remove-connection NAME`   | Delete a saved connection and its secret        | [→ connections](cloud.md#managing-connections) |
+| `--list-libraries`           | List saved libraries and how a query names them | [→ libraries](libraries.md)                    |
+| `--download-ocr-models`      | Get what reads scans and pictures               | [→ text recognition](ocr-models.md)            |
+| `--add-library SPEC`         | Add or replace a saved library                  | [→ libraries](libraries.md)                    |
+| `--remove-library NAME`      | Delete a saved library                          | [→ libraries](libraries.md)                    |
+| `--test-library NAME`        | Reach a library's source                        | [→ libraries](libraries.md)                    |
 
 ### Clean and protect
 
-| Flag                                | Description                                   | Reference                             |
-|-------------------------------------|-----------------------------------------------|---------------------------------------|
-| `--test-data FILE [...]`            | Shareable test data shaped like the input     | [→ `--test-data`](test-data.md)       |
-| `--shapes FILE --shapes-column COL` | What a column's values look like              | [→ `--shapes`](shapes.md)             |
-| `--anonymize SPEC FILE`             | Mask / scramble columns per a JSON spec       | [→ `--anonymize`](anonymize.md)       |
-| `--dedupe FILE`                     | Remove duplicate rows                         | [→ `--dedupe`](dedupe.md)             |
-| `--impute COL=STRATEGY FILE`        | Fill missing cells in a column                | [→ `--impute`](impute.md)             |
-| `--hash-columns COL,COL FILE`       | Add a hash column (MD5 / SHA)                 | [→ `--hash-columns`](hash-columns.md) |
-| `--calculate KIND FILE`             | Add a rank, running total or change           | [→ `--calculate`](calculate.md)       |
-| `--bands FILE --bands-column COL`   | Numbers into bands, or bands back to numbers  | [→ `--bands`](bands.md)               |
-| `--reference FILE --ref-mode MODE`  | Currency at the row's date, inflation, places | [→ `--reference`](reference.md)       |
-| `--classify QUESTION FILE`          | Label rows through TypeSafe AI's Jev          | [→ `--classify`](classify.md)         |
-| `--outliers FILE`                   | Flag numeric outlier cells                    | [→ `--outliers`](outliers.md)         |
-| `--detect-pii FILE`                 | Find likely personal-data columns             | [→ `--detect-pii`](pii.md)            |
-| `--check FILE --rules RULES.toml`   | Check values against a rules file             | [→ `--check`](check.md)               |
+| Flag                                       | Description                                   | Reference                               |
+|--------------------------------------------|-----------------------------------------------|-----------------------------------------|
+| `--test-data FILE [...]`                   | Shareable test data shaped like the input     | [→ `--test-data`](test-data.md)         |
+| `--shapes FILE --shapes-column COL`        | What a column's values look like              | [→ `--shapes`](shapes.md)               |
+| `--anonymize SPEC FILE`                    | Mask / scramble columns per a JSON spec       | [→ `--anonymize`](anonymize.md)         |
+| `--pseudonymize COL,COL FILE`              | Values into codes, with a key to undo it      | [→ `--pseudonymize`](pseudonymize.md)   |
+| `--restore-values COL,COL FILE`            | Real values back in place of those codes      | [→ `--restore-values`](pseudonymize.md) |
+| `--dedupe FILE`                            | Remove or merge duplicate rows                | [→ `--dedupe`](dedupe.md)               |
+| `--impute COL=STRATEGY FILE`               | Fill missing cells in a column                | [→ `--impute`](impute.md)               |
+| `--hash-columns COL,COL FILE`              | Add a hash column (MD5 / SHA)                 | [→ `--hash-columns`](hash-columns.md)   |
+| `--calculate KIND FILE`                    | Add a rank, running total or change           | [→ `--calculate`](calculate.md)         |
+| `--bands FILE --bands-column COL`          | Numbers into bands, or bands back to numbers  | [→ `--bands`](bands.md)                 |
+| `--convert-units FILE --to-unit U`         | Measurements into another unit                | [→ `--convert-units`](convert-units.md) |
+| `--reference FILE --ref-mode MODE`         | Currency at the row's date, inflation, places | [→ `--reference`](reference.md)         |
+| `--classify QUESTION FILE`                 | Label rows through TypeSafe AI's Jev          | [→ `--classify`](classify.md)           |
+| `--outliers FILE`                          | Flag numeric outlier cells                    | [→ `--outliers`](outliers.md)           |
+| `--detect-pii FILE`                        | Find likely personal-data columns             | [→ `--detect-pii`](pii.md)              |
+| `--pii-map --in-db/--in-cloud/--in-folder` | Personal data columns across many places      | [→ `--pii-map`](pii-map.md)             |
+| `--check FILE --rules RULES.toml`          | Check values against a rules file             | [→ `--check`](check.md)                 |
 
 ### Combine and split
 
@@ -210,6 +222,13 @@ These apply across actions (where they make sense):
 | `--diff-db-table TABLE`   | `--diff-db`                                                                                                                               | (required)  | Table on that connection, as `SCHEMA.TABLE` or `CATALOG.SCHEMA.TABLE`.                                                                                                  |
 | `--compression CODEC`     | `--convert`, `--batch-convert`                                                                                                            | (settings)  | Parquet codec: `uncompressed`, `snappy`, `zstd`, `gzip`, `lz4`. Ignored by other targets.                                                                               |
 | `--row-group-size N`      | `--convert`, `--batch-convert`                                                                                                            | (settings)  | Rows per Parquet row group.                                                                                                                                             |
+| `--time-zones WAY`        | `--convert`, `--batch-convert`                                                                                                            | (settings)  | What becomes of a time zone the target cannot hold: `lose`, `text` or `column`.                                                                                         |
+| `--encoding NAME`         | `--convert`, `--batch-convert`, `--harmonise`, `--db-export`                                                                              | (settings)  | Character set of CSV, TSV, text and fixed-width output, e.g. `windows-1252`, `utf-8-bom`. A character it cannot store stops the write.                                  |
+| `--replace-unstorable`    | `--encoding`                                                                                                                              | off         | Write the closest plain letter for what `--encoding` cannot store instead of stopping.                                                                                  |
+| `--fwf-widths LIST`       | `--convert`, `--batch-convert`, `--harmonise`, `--db-export`                                                                              | automatic   | Width of every column of a fixed-width target, e.g. `3,10,6`. Numbers right, text left. A value too long stops the write.                                               |
+| `--fwf-no-header`         | `--fwf-widths` or a `.fwf` target                                                                                                         | off         | Leave out the line of column names.                                                                                                                                     |
+| `--fwf-no-gap`            | `--fwf-widths` or a `.fwf` target                                                                                                         | off         | No space between columns, for a layout sheet that gives every position.                                                                                                 |
+| `--fwf-cut`               | `--fwf-widths`                                                                                                                            | off         | Cut values longer than their column instead of stopping.                                                                                                                |
 | `--deep`                  | `--describe`                                                                                                                              | off         | Also report the file's physical layout: row groups, compression, encodings, column statistics. Parquet only.                                                            |
 | `--max-combo N`           | `--unique-columns`                                                                                                                        | `1`         | Max combo size to test (clamped to `[1, 3]`).                                                                                                                           |
 | `--rows` _N_\|`all`       | every action that reads a file                                                                                                            | `2,000,000` | Override the streaming initial-load row cap for this invocation. Pass a number (commas / underscores OK) or `all` to load every row.                                    |
@@ -229,9 +248,9 @@ that prints a table:
 | `csv`             | RFC 4180 CSV                            | Fields with comma / quote / newline are properly quoted        |
 
 ```bash
-octa --schema data.parquet              # TSV
-octa --schema data.parquet -f json      # JSON
-octa --schema data.parquet -f csv       # CSV
+dbmaster --schema data.parquet              # TSV
+dbmaster --schema data.parquet -f json      # JSON
+dbmaster --schema data.parquet -f csv       # CSV
 ```
 
 The format flag applies to `--schema`, `--head`, and `--sql`.
@@ -242,12 +261,12 @@ has no effect for either.
 ## Help output
 
 ```bash
-octa --help       # full reference with worked examples
-octa -h           # same: Octa wires both flags to the long-form output
+dbmaster --help       # full reference with worked examples
+dbmaster -h           # same: Octa wires both flags to the long-form output
 ```
 
 The help text includes worked examples for every action, so
-`octa --help` is a good first stop if you forget a flag.
+`dbmaster --help` is a good first stop if you forget a flag.
 
 ## Files past the row cap
 
@@ -290,23 +309,23 @@ This means you can safely pipe Octa's output through `jq`, `awk`,
 
 Two consumption paths for the same content:
 
-- **In a terminal**: `man octa` after installing Octa via
-  `install.sh`, the AUR (`octa` / `octa-bin`), or the Linux release
+- **In a terminal**: `man dbmaster` after installing Octa via
+  `install.sh`, the AUR (`dbmaster` / `dbmaster-bin`), or the Linux release
   tarball. The release pipeline runs `asciidoctor` to render the
   page and `install.sh` drops it into
-  `$PREFIX/share/man/man1/octa.1`. See
+  `$PREFIX/share/man/man1/dbmaster.1`. See
   [Installation](../getting-started/installation.md) for details.
 - **On this site**: the [Man Page](man-page.md) page mirrors the
   same content as Markdown, with cross-links to the rest of the
   docs.
 
 The canonical source is
-[`docs/cli/octa.1.adoc`](https://github.com/thorstenfoltz/octa/blob/master/docs/cli/octa.1.adoc)
+[`docs/cli/dbmaster.1.adoc`](https://github.com/thorstenfoltz/octa/blob/master/docs/cli/dbmaster.1.adoc)
 (AsciiDoc). To render it manually:
 
 ```bash
-asciidoctor -b manpage docs/cli/octa.1.adoc -o octa.1
-man ./octa.1                            # preview without installing
+asciidoctor -b manpage docs/cli/dbmaster.1.adoc -o dbmaster.1
+man ./dbmaster.1                            # preview without installing
 ```
 
 ## Progress on long runs
@@ -330,20 +349,20 @@ in CI, and you get exactly the summary lines you always got, with no carriage
 returns in the log. Nothing about stdout changes either way, so a pipeline
 still receives clean data.
 
-## Using octa in a pipeline
+## Using dbmaster in a pipeline
 
 `-` means standard input where a file is expected, and standard output as the
 `--convert` target:
 
 ```bash
 # Read from a pipe; the format is worked out from the bytes, not a file name
-curl -s https://example.org/sales.csv | octa --schema -
+curl -s https://example.org/sales.csv | dbmaster --schema -
 
 # Query without writing a file at all
-cat sales.csv | octa --sql - -q "SELECT city, SUM(amount) FROM data GROUP BY city"
+cat sales.csv | dbmaster --sql - -q "SELECT city, SUM(amount) FROM data GROUP BY city"
 
 # Convert on the way through
-cat sales.csv | octa --convert - - --to json | jq '.[0]'
+cat sales.csv | dbmaster --convert - - --to json | jq '.[0]'
 ```
 
 `--to` is required when writing to `-`, because a pipe has no file name to
@@ -366,7 +385,7 @@ temporary filesystem will fail.
   [`--unique-columns`](unique-columns.md) pages cover each action in
   detail.
 - [Man page reference](man-page.md) is a single-page, terminal-style
-  reference matching `man octa`.
+  reference matching `man dbmaster`.
 - [MCP server guide](../mcp/index.md) for `--mcp`.
 - [Common tasks](../tips/workflows.md) for chained-CLI
   examples (CSV → Parquet pipelines, JSON-line filtering, etc.).

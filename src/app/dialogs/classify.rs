@@ -1,7 +1,7 @@
 //! "Classify with Jev" dialog: ask TypeSafe AI's decision model one question
 //! about every row and add the answer and its certainty as two columns. The
-//! work is `octa::data::transform::classify`, shared with `--classify` and the
-//! MCP tool `classify_rows`; the request goes through `octa::api::jev`.
+//! work is `dbmaster::data::transform::classify`, shared with `--classify` and the
+//! MCP tool `classify_rows`; the request goes through `dbmaster::api::jev`.
 //!
 //! The chosen cells leave the machine, so the dialog says how many values a
 //! run sends before it sends them, and the run happens on a worker with a
@@ -15,16 +15,16 @@ use eframe::egui;
 use egui::RichText;
 use serde_json::Value;
 
-use octa::api::jev::JevConfig;
-use octa::data::CellValue;
-use octa::data::transform::classify::{
+use dbmaster::api::jev::JevConfig;
+use dbmaster::data::CellValue;
+use dbmaster::data::transform::classify::{
     self as engine, Answer, Category, ClassifyMode, ClassifySpec, Progress, RunReport,
     SavedClassifier,
 };
-use octa::i18n::t;
-use octa::ui::control_row::{control_grid, control_line, control_row, control_text_edit};
-use octa::ui::message::{partial_note_label, selectable_message};
-use octa::ui::settings::{
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::{control_grid, control_line, control_row, control_text_edit};
+use dbmaster::ui::message::{partial_note_label, selectable_message};
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -152,7 +152,7 @@ impl OctaApp {
         };
         if tab.table.col_count() == 0
             || self.is_readonly()
-            || !octa::api::jev::enabled(&self.settings)
+            || !dbmaster::api::jev::enabled(&self.settings)
         {
             return;
         }
@@ -396,7 +396,7 @@ pub(crate) fn render_classify_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
                 control_row(ui, |ui| {
-                    if octa::ui::menu_entry::menu_entry(
+                    if dbmaster::ui::menu_entry::menu_entry(
                         ui,
                         &t("classify.run"),
                         &t("classify.run_hint"),
@@ -620,7 +620,7 @@ fn categories_editor(ui: &mut egui::Ui, categories: &mut Vec<Category>) {
     if let Some(i) = remove {
         categories.remove(i);
     }
-    if octa::ui::menu_entry::menu_entry(
+    if dbmaster::ui::menu_entry::menu_entry(
         ui,
         &t("classify.add_category"),
         &t("classify.categories_hint"),
@@ -654,7 +654,7 @@ fn levels_editor(ui: &mut egui::Ui, levels: &mut Vec<String>) {
     if let Some(i) = remove {
         levels.remove(i);
     }
-    if octa::ui::menu_entry::menu_entry(
+    if dbmaster::ui::menu_entry::menu_entry(
         ui,
         &t("classify.add_level"),
         &t("classify.levels_hint"),

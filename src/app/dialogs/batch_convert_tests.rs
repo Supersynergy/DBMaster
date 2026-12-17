@@ -3,15 +3,15 @@
 
 use std::path::PathBuf;
 
-use octa::data::batch_convert::{BatchItem, BatchReport, BatchStatus};
+use dbmaster::data::batch_convert::{BatchItem, BatchReport, BatchStatus};
 
 use crate::app::state::{BatchConvertState, OctaApp};
 
 fn finished_run(partial: &[bool]) -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let items: Vec<BatchItem> = partial
         .iter()
@@ -21,6 +21,7 @@ fn finished_run(partial: &[bool]) -> OctaApp {
             output: PathBuf::from(format!("/out/{i}.tsv")),
             status: BatchStatus::Done { rows: 3 },
             partial: *partial,
+            zones_lost: Vec::new(),
         })
         .collect();
     let state = BatchConvertState::new(vec![PathBuf::from("/in/0.csv")]);
@@ -40,7 +41,7 @@ fn a_run_with_short_copies_leaves_a_banner_on_its_report() {
     let app = finished_run(&[true, false, true]);
     assert_eq!(
         app.tabs[app.active_tab].parse_error_banner.as_deref(),
-        Some(octa::i18n::t("batch.partial").replace("{n}", "2").as_str()),
+        Some(dbmaster::i18n::t("batch.partial").replace("{n}", "2").as_str()),
     );
 }
 
@@ -48,4 +49,11 @@ fn a_run_with_short_copies_leaves_a_banner_on_its_report() {
 fn a_run_of_whole_copies_leaves_none() {
     let app = finished_run(&[false, false]);
     assert_eq!(app.tabs[app.active_tab].parse_error_banner, None);
+}
+
+#[test]
+fn the_targets_are_the_named_save_choices() {
+    let targets = super::writable_targets();
+    assert_eq!(targets.first().map(|c| c.reader), Some("Excel"));
+    assert!(targets.iter().all(|c| c.ext() != "xls"));
 }

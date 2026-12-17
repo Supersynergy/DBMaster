@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{CellValue, ColumnInfo};
+use dbmaster::data::{CellValue, ColumnInfo};
 
 fn table() -> DataTable {
     let mut t = DataTable::empty();
@@ -24,6 +24,7 @@ fn key(t: &DataTable, join: bool) -> KeyDiffKey {
         join,
         keys: vec![],
         options: CompareOptions::default(),
+        labels: dbmaster::data::compare::CompareLabels::default(),
         left: generation(t),
     }
 }
@@ -125,7 +126,7 @@ fn compare_copy_event_outputs_all_rows_only_when_requested() {
     let rows = CompareOutput::new(&left, &right, &change, false);
     let ctx = egui::Context::default();
     let colors = ui::theme::ThemeColors::for_mode(ThemeMode::Light);
-    let draw = |ui: &mut egui::Ui| draw_result_table(ui, &rows, &colors);
+    let draw = |ui: &mut egui::Ui| { draw_result_table(ui, &rows, &colors); };
     let point = egui::pos2(140.0, 100.0);
     let _ = render_frame(&ctx, Vec::new(), draw);
     let idle = render_frame(&ctx, vec![egui::Event::PointerMoved(point)], draw);

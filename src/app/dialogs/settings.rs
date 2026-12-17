@@ -11,7 +11,9 @@ use crate::app::chat::providers::{config_for_profile, make_provider};
 use crate::app::chat::types::{ChatEvent, Message};
 
 pub(crate) fn render_settings_dialog(app: &mut OctaApp, ctx: &egui::Context) {
+    app.feed_library_drills();
     let applied = app.settings_dialog.show(ctx, app.logo_texture.as_ref());
+    app.start_library_listings(ctx);
 
     // The chat profile form asks for a connection test by leaving a request
     // behind; the providers live here, not in the library-side dialog.
@@ -27,23 +29,23 @@ pub(crate) fn render_settings_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     if !purges.is_empty() {
         for purge in purges {
             match purge {
-                octa::ui::settings::SecretPurge::Chat(key_id) => {
-                    octa::ui::settings::secrets::delete_key_for(&key_id, &mut app.settings);
+                dbmaster::ui::settings::SecretPurge::Chat(key_id) => {
+                    dbmaster::ui::settings::secrets::delete_key_for(&key_id, &mut app.settings);
                 }
-                octa::ui::settings::SecretPurge::Cloud(conn_id) => {
-                    octa::ui::settings::cloud_secrets::delete_cloud_secret(
+                dbmaster::ui::settings::SecretPurge::Cloud(conn_id) => {
+                    dbmaster::ui::settings::cloud_secrets::delete_cloud_secret(
                         &conn_id,
                         &mut app.settings,
                     );
                 }
-                octa::ui::settings::SecretPurge::Db(conn_id) => {
-                    octa::ui::settings::db_secrets::delete_db_secret(&conn_id, &mut app.settings);
+                dbmaster::ui::settings::SecretPurge::Db(conn_id) => {
+                    dbmaster::ui::settings::db_secrets::delete_db_secret(&conn_id, &mut app.settings);
                     // A deleted connection leaves nothing behind, its jump-host
                     // credential included.
-                    octa::ui::settings::db_secrets::delete_ssh_secret(&conn_id, &mut app.settings);
+                    dbmaster::ui::settings::db_secrets::delete_ssh_secret(&conn_id, &mut app.settings);
                 }
-                octa::ui::settings::SecretPurge::Api(conn_id) => {
-                    octa::ui::settings::api_secrets::delete_api_secret(&conn_id, &mut app.settings);
+                dbmaster::ui::settings::SecretPurge::Api(conn_id) => {
+                    dbmaster::ui::settings::api_secrets::delete_api_secret(&conn_id, &mut app.settings);
                 }
             }
         }
@@ -65,24 +67,32 @@ pub(crate) fn render_settings_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     let font_changed = app.settings_dialog.font_changed;
     let theme_changed = app.settings_dialog.theme_changed;
     let thumbs_changed = new_settings.image_thumbnails != app.settings.image_thumbnails;
-    let zoom_changed = new_settings.zoom_percent() != app.zoom_percent;
     let window_size_changed = new_settings.window_size != app.settings.window_size;
     let maximized_changed = new_settings.start_maximized != app.settings.start_maximized;
 
     // Switching a download on fetches it at once (postcodes wait for the
     // first country used).
-    let switched_on: Vec<octa::reference::Dataset> = octa::reference::Dataset::ALL
+    let switched_on: Vec<dbmaster::reference::Dataset> = dbmaster::reference::Dataset::ALL
         .into_iter()
-        .filter(|d| *d != octa::reference::Dataset::Postcodes)
+        .filter(|d| *d != dbmaster::reference::Dataset::Postcodes)
         .filter(|d| {
             new_settings.reference.get(*d).enabled && !app.settings.reference.get(*d).enabled
         })
         .collect();
+    let libraries_before = std::mem::take(&mut app.settings.libraries);
     app.settings = new_settings;
+    app.forget_changed_libraries(&libraries_before);
     for d in switched_on {
         app.reference_jobs.start(d, Vec::new());
     }
-    app.settings.save();
+    let saved = app.settings.save_result().map(|_| ());
+    // Save keeps the window open on what was just written, and says whether
+    // it was; after Apply a failed write goes to the status bar.
+    if app.settings_dialog.open {
+        app.settings_dialog.rebase(&app.settings, saved);
+    } else if let Err(e) = saved {
+        app.status_message = Some((e, std::time::Instant::now()));
+    }
     // Reset to defaults is the one way Settings changes it.
     app.zoom_percent = app.settings.zoom_percent();
 
@@ -119,19 +129,20 @@ pub(crate) fn render_settings_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     } else {
         app.settings.initial_load_rows
     };
-    octa::formats::set_initial_load_rows(initial_cap);
-    octa::formats::compression::set_max_decompressed(app.settings.max_decompressed());
+    dbmaster::formats::set_initial_load_rows(initial_cap);
+    dbmaster::formats::compression::set_max_decompressed(app.settings.max_decompressed());
     app.settings.apply_time_settings();
     // Same shape for the date-layout vote in Change type: the numeric
     // value unless the Unlimited box overrides it.
-    octa::data::retype::set_layout_sample(if app.settings.retype_layout_sample_unlimited {
+    dbmaster::data::retype::set_layout_sample(if app.settings.retype_layout_sample_unlimited {
         usize::MAX
     } else {
         app.settings.retype_layout_sample
     });
 
-    // Thumbnails and typography affect measured rows, including in other tabs.
-    if thumbs_changed || font_changed || zoom_changed {
+    // A new thumbnail size changes which rows are taller: their measured
+    // heights are stale and must be taken again.
+    if thumbs_changed {
         for tab in &mut app.tabs {
             tab.table_state.invalidate_row_heights();
         }
@@ -139,10 +150,10 @@ pub(crate) fn render_settings_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
     // Apply the UI language immediately so menus / dialogs re-translate without
     // a restart.
-    octa::i18n::set_language(&app.settings.language);
+    dbmaster::i18n::set_language(&app.settings.language);
 
     // Apply the debug-log verbosity immediately (no restart).
-    octa::diagnostics::set_debug_level(app.settings.debug_mode);
+    dbmaster::diagnostics::set_debug_level(app.settings.debug_mode);
 
     // Apply window-size / maximize changes immediately so the user sees the
     // effect without relaunching. `with_inner_size()` at startup is ignored
@@ -173,7 +184,7 @@ pub(crate) fn render_settings_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         }
     }
     if font_changed || theme_changed {
-        app.apply_app_theme(ctx);
+        app.apply_zoom(ctx);
     }
     if icon_changed {
         // Re-roll for `Random`; identity for any concrete variant.
@@ -216,11 +227,11 @@ pub(crate) fn render_settings_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 /// (bad key, unknown model, a `temperature` the model refuses, a thinking value
 /// in the wrong dialect, an unreachable Ollama) surfaces here rather than on
 /// the user's first question.
-fn spawn_chat_test(req: octa::ui::settings::ChatTestRequest) {
+fn spawn_chat_test(req: dbmaster::ui::settings::ChatTestRequest) {
     std::thread::spawn(move || {
         let kind = req.profile.kind;
         let res = if kind.needs_api_key() && req.api_key.trim().is_empty() {
-            Err(octa::i18n::t("chat.no_key_hint"))
+            Err(dbmaster::i18n::t("chat.no_key_hint"))
         } else {
             // A small cap keeps the probe cheap; the providers lift it
             // themselves where their API demands more (Anthropic thinking).

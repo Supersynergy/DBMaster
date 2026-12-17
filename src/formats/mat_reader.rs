@@ -839,7 +839,7 @@ mod v73 {
                     .map(
                         |a| match refs.by_address.iter().find(|(addr, _)| addr == a) {
                             Some((_, target)) => dataset(target, refs, depth + 1),
-                            None => Ok(Var::Other("a reference Octa cannot follow".into())),
+                            None => Ok(Var::Other("a reference DBMaster cannot follow".into())),
                         },
                     )
                     .collect::<Result<Vec<_>>>()?;

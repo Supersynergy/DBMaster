@@ -1,7 +1,7 @@
 //! "Calculated column" dialog: rank, dense rank, row number, running total,
 //! percent of total, difference and percent change to the previous row, the
 //! previous or next row's value, visits from timestamps and ABC classes,
-//! optionally restarting per group. The work is `octa::data::calculated`,
+//! optionally restarting per group. The work is `dbmaster::data::calculated`,
 //! shared with `--calculate`, the MCP tool and the recipe step.
 //!
 //! A database tab whose analyses run on the database (the predicate Hash
@@ -15,13 +15,13 @@ use std::time::Instant;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::CellValue;
-use octa::data::calculated::{self as engine, CalcByName, CalcExtras, CalcKind, CalcSpec};
-use octa::data::recipe::{Calculated, RecipeStep};
-use octa::db::pushdown::calc::{ServerCalc, calc_sql};
-use octa::db::pushdown::derived::ServerColumn;
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::CellValue;
+use dbmaster::data::calculated::{self as engine, CalcByName, CalcExtras, CalcKind, CalcSpec};
+use dbmaster::data::recipe::{Calculated, RecipeStep};
+use dbmaster::db::pushdown::calc::{ServerCalc, calc_sql};
+use dbmaster::db::pushdown::derived::ServerColumn;
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -120,7 +120,7 @@ fn typed_extras(st: &CalcState) -> Option<CalcExtras> {
 fn number_row(ui: &mut egui::Ui, key: &str, buf: &mut String, default: &str) {
     let hint = t(&format!("{key}_hint"));
     ui.label(t(key)).on_hover_text(&hint);
-    octa::ui::control_row::control_text_edit(
+    dbmaster::ui::control_row::control_text_edit(
         ui,
         80.0,
         egui::TextEdit::singleline(buf).hint_text(default),
@@ -206,7 +206,7 @@ pub(crate) fn render_calculated_column_dialog(app: &mut OctaApp, ctx: &egui::Con
         egui::Panel::bottom("calculated_column_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     let b = ui.add_enabled(ready, egui::Button::new(t("calc.apply")));
                     if b.clicked() {
                         apply = true;
@@ -240,11 +240,11 @@ pub(crate) fn render_calculated_column_dialog(app: &mut OctaApp, ctx: &egui::Con
                         .color(ui.visuals().weak_text_color()),
                 );
                 if db_tab {
-                    octa::ui::message::partial_note_label(ui, &t("calc.server_intro"));
+                    dbmaster::ui::message::partial_note_label(ui, &t("calc.server_intro"));
                 }
                 ui.add_space(6.0);
 
-                octa::ui::control_row::control_grid(ui, "calculated_column_grid", |ui| {
+                dbmaster::ui::control_row::control_grid(ui, "calculated_column_grid", |ui| {
                     ui.label(t("calc.kind")).on_hover_text(t("calc.kind_hint"));
                     egui::ComboBox::from_id_salt("calculated_column_kind")
                         .selected_text(t(&st.spec.kind.label_key()))
@@ -287,7 +287,7 @@ pub(crate) fn render_calculated_column_dialog(app: &mut OctaApp, ctx: &egui::Con
                             .order
                             .and_then(|i| col_names.get(i).cloned())
                             .unwrap_or_else(|| t("calc.table_order"));
-                        octa::ui::control_row::control_line(ui, |ui| {
+                        dbmaster::ui::control_row::control_line(ui, |ui| {
                             egui::ComboBox::from_id_salt("calculated_column_order")
                                 .selected_text(text)
                                 .width(180.0)
@@ -356,7 +356,7 @@ pub(crate) fn render_calculated_column_dialog(app: &mut OctaApp, ctx: &egui::Con
                             Some(c) => table.get(r, c).map(|v| v.to_string()).unwrap_or_default(),
                             None => (r + 1).to_string(),
                         };
-                        octa::ui::control_row::control_grid(
+                        dbmaster::ui::control_row::control_grid(
                             ui,
                             "calculated_column_preview",
                             |ui| {
@@ -369,19 +369,19 @@ pub(crate) fn render_calculated_column_dialog(app: &mut OctaApp, ctx: &egui::Con
                         );
                     }
                     Some(Err(_)) | None if typed.is_none() => {
-                        octa::ui::message::selectable_message(
+                        dbmaster::ui::message::selectable_message(
                             ui,
                             ui.visuals().error_fg_color,
                             &t("calc.not_a_number"),
                         )
                     }
                     Some(Err(e)) => {
-                        octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e)
+                        dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e)
                     }
                     None => {}
                 }
                 if let Some(e) = &st.error {
-                    octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                    dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
                 }
             });
         });
@@ -409,7 +409,7 @@ pub(crate) fn render_calculated_column_dialog(app: &mut OctaApp, ctx: &egui::Con
         };
         if let Some(mut calc) = server {
             // Same rule as the local path: a taken name gets a number.
-            let name = octa::data::unique_name(&name, |n| {
+            let name = dbmaster::data::unique_name(&name, |n| {
                 tab.table.columns.iter().any(|c| c.name == n)
                     || tab.server_columns.iter().any(|d| d.name() == n)
             });

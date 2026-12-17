@@ -75,7 +75,7 @@ fn lit_list(schemas: &[String]) -> String {
 }
 
 /// `catalog.` prefix for the three-level engines, empty otherwise.
-fn catalog_prefix(engine: DbEngine, catalog: Option<&str>) -> String {
+pub(crate) fn catalog_prefix(engine: DbEngine, catalog: Option<&str>) -> String {
     match catalog {
         Some(c) if !c.is_empty() => format!("{}.", engine.quote_ident(c)),
         _ => String::new(),
@@ -136,12 +136,30 @@ pub fn foreign_key_sql(
     let list = lit_list(schemas);
 
     Ok(match engine {
-        // The portable SQL-92 form. `key_column_usage` twice: once for the
-        // child columns, once for the parent's, aligned on
-        // `position_in_unique_constraint` so a composite key pairs its columns
-        // in the right order rather than by luck.
-        DbEngine::Postgres | DbEngine::Redshift => vec![format!(
-            "SELECT kcu.table_schema AS child_schema, kcu.table_name AS child_table, \
+        // Postgres constraint names are only unique per table. Follow the
+        // relation OIDs and zip the catalog's actual FK column pairs instead of
+        // joining information_schema constraints by name across the schema.
+        DbEngine::Postgres => vec![format!(
+            "SELECT cn.nspname AS child_schema, ct.relname AS child_table, \
+             ca.attname AS child_column, pn.nspname AS parent_schema, \
+             pt.relname AS parent_table, pa.attname AS parent_column, \
+             f.conname AS constraint_name \
+             FROM pg_catalog.pg_constraint f \
+             JOIN pg_catalog.pg_class ct ON ct.oid = f.conrelid \
+             JOIN pg_catalog.pg_namespace cn ON cn.oid = ct.relnamespace \
+             JOIN pg_catalog.pg_class pt ON pt.oid = f.confrelid \
+             JOIN pg_catalog.pg_namespace pn ON pn.oid = pt.relnamespace \
+             CROSS JOIN LATERAL unnest(f.conkey, f.confkey) WITH ORDINALITY AS k(c, p, ord) \
+             JOIN pg_catalog.pg_attribute ca ON ca.attrelid = f.conrelid AND ca.attnum = k.c \
+             JOIN pg_catalog.pg_attribute pa ON pa.attrelid = f.confrelid AND pa.attnum = k.p \
+             WHERE f.contype = 'f' AND cn.nspname IN ({list}) \
+             ORDER BY cn.nspname, ct.relname, f.conname, k.ord"
+        )],
+        // Redshift's portable catalog links by name and ordinal. This is
+        // useful to the map, but the path navigator does not confirm it.
+        DbEngine::Redshift | DbEngine::CockroachDb | DbEngine::YugabyteDb => {
+            vec![format!(
+                "SELECT kcu.table_schema AS child_schema, kcu.table_name AS child_table, \
              kcu.column_name AS child_column, pku.table_schema AS parent_schema, \
              pku.table_name AS parent_table, pku.column_name AS parent_column, \
              rc.constraint_name AS constraint_name \
@@ -155,7 +173,8 @@ pub fn foreign_key_sql(
               AND pku.ordinal_position = kcu.position_in_unique_constraint \
              WHERE kcu.table_schema IN ({list}) \
              ORDER BY kcu.table_schema, kcu.table_name, rc.constraint_name, kcu.ordinal_position"
-        )],
+            )]
+        }
         // MySQL carries the referenced side on `key_column_usage` itself, so
         // no join at all. A non-NULL `referenced_table_name` is what makes a
         // row a foreign key there.
@@ -219,6 +238,16 @@ pub fn foreign_key_sql(
              FROM SYS.EXA_ALL_CONSTRAINT_COLUMNS \
              WHERE CONSTRAINT_TYPE = 'FOREIGN KEY' AND CONSTRAINT_SCHEMA IN ({list}) \
              ORDER BY CONSTRAINT_SCHEMA, CONSTRAINT_TABLE, CONSTRAINT_NAME, ORDINAL_POSITION"
+        )],
+        // HANA states both sides of every key column on one row.
+        DbEngine::Hana => vec![format!(
+            "SELECT SCHEMA_NAME AS CHILD_SCHEMA, TABLE_NAME AS CHILD_TABLE, \
+             COLUMN_NAME AS CHILD_COLUMN, REFERENCED_SCHEMA_NAME AS PARENT_SCHEMA, \
+             REFERENCED_TABLE_NAME AS PARENT_TABLE, REFERENCED_COLUMN_NAME AS PARENT_COLUMN, \
+             CONSTRAINT_NAME AS CONSTRAINT_NAME \
+             FROM SYS.REFERENTIAL_CONSTRAINTS \
+             WHERE SCHEMA_NAME IN ({list}) \
+             ORDER BY SCHEMA_NAME, TABLE_NAME, CONSTRAINT_NAME, POSITION"
         )],
         // Snowflake's information_schema has table_constraints but nothing
         // naming the referenced columns, so SHOW is the only route. It takes
@@ -295,7 +324,8 @@ pub fn foreign_key_sql(
              referenced_table AS parent_table, UNNEST(referenced_column_names) AS parent_column, \
              constraint_name AS constraint_name \
              FROM duckdb_constraints() \
-             WHERE constraint_type = 'FOREIGN KEY' AND schema_name IN ({list}) \
+             WHERE constraint_type = 'FOREIGN KEY' AND database_name = current_database() \
+               AND schema_name IN ({list}) \
              ORDER BY 1, 2, 7"
         )],
         // SQLite answers per table through a pragma, and per attached schema.
@@ -316,7 +346,16 @@ pub fn foreign_key_sql(
                 )
             })
             .collect(),
-        DbEngine::ClickHouse | DbEngine::Trino | DbEngine::Athena => {
+        DbEngine::ClickHouse
+        | DbEngine::Trino
+        | DbEngine::Athena
+        | DbEngine::MongoDb
+        | DbEngine::Elasticsearch
+        | DbEngine::OpenSearch
+        | DbEngine::DynamoDb
+        | DbEngine::CosmosDb
+        | DbEngine::Firestore
+        | DbEngine::Cassandra => {
             unreachable!("guarded by has_foreign_keys above")
         }
     })
@@ -349,13 +388,59 @@ pub fn schema_columns_sql(
     match engine {
         DbEngine::Oracle => vec![format!(
             "SELECT owner AS TABLE_SCHEMA, table_name AS TABLE_NAME, \
-             column_name AS COLUMN_NAME FROM all_tab_columns \
+             column_name AS COLUMN_NAME, data_type AS COLUMN_TYPE, nullable AS IS_NULLABLE \
+             FROM all_tab_columns \
              WHERE owner IN ({list}){} ORDER BY owner, table_name, column_id",
+            only("table_name")
+        )],
+        // Tables and views keep their columns in two views on HANA.
+        DbEngine::Hana => ["TABLE_COLUMNS", "VIEW_COLUMNS"]
+            .iter()
+            .map(|view| {
+                let name = if *view == "TABLE_COLUMNS" {
+                    "TABLE_NAME"
+                } else {
+                    "VIEW_NAME"
+                };
+                format!(
+                    "SELECT SCHEMA_NAME AS TABLE_SCHEMA, {name} AS TABLE_NAME, \
+                     COLUMN_NAME AS COLUMN_NAME, DATA_TYPE_NAME AS COLUMN_TYPE, \
+                     IS_NULLABLE AS IS_NULLABLE FROM SYS.{view} \
+                     WHERE SCHEMA_NAME IN ({list}){} ORDER BY SCHEMA_NAME, {name}, POSITION",
+                    only(name)
+                )
+            })
+            .collect(),
+        // CQL has no UPPER and no ORDER BY outside a partition, and keeps
+        // names as written, so the table is matched exactly.
+        DbEngine::Cassandra => vec![format!(
+            "SELECT keyspace_name AS table_schema, table_name, column_name, type AS column_type \
+             FROM system_schema.columns WHERE keyspace_name IN ({list}){}",
+            table
+                .map(|t| format!(" AND table_name = {}", lit(t)))
+                .unwrap_or_default()
+        )],
+        // No catalog to ask: a collection's (an index's, a table's) fields are
+        // whatever its documents hold.
+        DbEngine::MongoDb
+        | DbEngine::Elasticsearch
+        | DbEngine::OpenSearch
+        | DbEngine::DynamoDb
+        | DbEngine::CosmosDb
+        | DbEngine::Firestore => Vec::new(),
+        // CockroachDB lists the `rowid` it adds to a table without a primary
+        // key; no query returns it, so it is left out here too.
+        DbEngine::CockroachDb => vec![format!(
+            "SELECT table_schema, table_name, column_name, data_type AS column_type, \
+             is_nullable FROM information_schema.columns \
+             WHERE table_schema IN ({list}) AND is_hidden = 'NO'{} \
+             ORDER BY table_schema, table_name, ordinal_position",
             only("table_name")
         )],
         DbEngine::Exasol => vec![format!(
             "SELECT COLUMN_SCHEMA AS TABLE_SCHEMA, COLUMN_TABLE AS TABLE_NAME, \
-             COLUMN_NAME AS COLUMN_NAME FROM SYS.EXA_ALL_COLUMNS \
+             COLUMN_NAME AS COLUMN_NAME, COLUMN_TYPE AS COLUMN_TYPE, \
+             COLUMN_IS_NULLABLE AS IS_NULLABLE FROM SYS.EXA_ALL_COLUMNS \
              WHERE COLUMN_SCHEMA IN ({list}){} \
              ORDER BY COLUMN_SCHEMA, COLUMN_TABLE, COLUMN_ORDINAL_POSITION",
             only("COLUMN_TABLE")
@@ -370,8 +455,8 @@ pub fn schema_columns_sql(
                     _ => engine.quote_ident(s),
                 };
                 format!(
-                    "SELECT table_schema, table_name, column_name \
-                     FROM {p}.INFORMATION_SCHEMA.COLUMNS WHERE TRUE{} \
+                    "SELECT table_schema, table_name, column_name, data_type AS column_type, \
+                     is_nullable FROM {p}.INFORMATION_SCHEMA.COLUMNS WHERE TRUE{} \
                      ORDER BY table_name, ordinal_position",
                     only("table_name")
                 )
@@ -381,7 +466,9 @@ pub fn schema_columns_sql(
             .iter()
             .map(|s| {
                 format!(
-                    "SELECT {l} AS table_schema, m.name AS table_name, p.name AS column_name \
+                    "SELECT {l} AS table_schema, m.name AS table_name, p.name AS column_name, \
+                     p.type AS column_type, \
+                     CASE WHEN p.\"notnull\" = 0 THEN 'YES' ELSE 'NO' END AS is_nullable \
                      FROM {q}.sqlite_master m JOIN pragma_table_info(m.name, {l}) p \
                      WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite_%'{} \
                      ORDER BY m.name, p.cid",
@@ -394,8 +481,8 @@ pub fn schema_columns_sql(
         _ => {
             let p = catalog_prefix(engine, catalog);
             vec![format!(
-                "SELECT table_schema, table_name, column_name \
-                 FROM {p}information_schema.columns \
+                "SELECT table_schema, table_name, column_name, data_type AS column_type, \
+                 is_nullable FROM {p}information_schema.columns \
                  WHERE table_schema IN ({list}){} \
                  ORDER BY table_schema, table_name, ordinal_position",
                 only("table_name")
@@ -406,17 +493,17 @@ pub fn schema_columns_sql(
 
 /// Index of `name` in `table`, case-insensitively. Snowflake and Exasol
 /// upper-case unquoted identifiers, so an exact match would find nothing there.
-fn col_index(table: &DataTable, name: &str) -> Option<usize> {
+pub(crate) fn col_index(table: &DataTable, name: &str) -> Option<usize> {
     table
         .columns
         .iter()
         .position(|c| c.name.eq_ignore_ascii_case(name))
 }
 
-fn cell_text(table: &DataTable, row: usize, col: usize) -> String {
+pub(crate) fn cell_text(table: &DataTable, row: usize, col: usize) -> String {
     table
         .get(row, col)
-        .map(|c| c.to_string().trim().to_string())
+        .map(ToString::to_string)
         .unwrap_or_default()
 }
 
@@ -430,6 +517,43 @@ pub fn scan_columns(
     schemas: &[String],
     table: Option<&str>,
 ) -> anyhow::Result<Vec<ColumnRow>> {
+    Ok(scan_typed(c, catalog, schemas, table)?
+        .into_iter()
+        .map(|(row, _)| row)
+        .collect())
+}
+
+/// One column as the catalogue declares it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnFacts {
+    pub schema: String,
+    pub table: String,
+    pub column: String,
+    /// As the catalogue spells it (`varchar(20)`, `NUMBER`, `Nullable(Int64)`).
+    pub type_name: String,
+    /// `None` where the catalogue does not say (Cassandra).
+    pub nullable: Option<bool>,
+}
+
+/// The catalogue's "may hold NULL": `YES`/`NO` on most engines, `Y`/`N` on
+/// Oracle, `TRUE`/`FALSE` on HANA and Exasol, `1`/`0` on ClickHouse.
+pub(crate) fn nullable_from(text: &str) -> Option<bool> {
+    match text.trim().to_ascii_uppercase().as_str() {
+        "YES" | "Y" | "TRUE" | "1" => Some(true),
+        "NO" | "N" | "FALSE" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+/// Every column of every table in `schemas` (or of `table` alone, in any
+/// case) with its declared type and nullability: one catalogue query (one
+/// per schema on BigQuery and SQLite), no table data.
+pub fn scan_described(
+    c: &mut dyn DbConnector,
+    catalog: Option<&str>,
+    schemas: &[String],
+    table: Option<&str>,
+) -> anyhow::Result<Vec<ColumnFacts>> {
     let engine = c.engine();
     crate::db::reject_catalog(engine, catalog)?;
     let mut columns = Vec::new();
@@ -442,15 +566,33 @@ pub fn scan_columns(
         ) else {
             anyhow::bail!("column listing returned an unexpected shape");
         };
+        let ty = col_index(&res, "column_type");
+        let null = col_index(&res, "is_nullable");
         for row in 0..res.row_count() {
-            columns.push((
-                cell_text(&res, row, s),
-                cell_text(&res, row, t),
-                cell_text(&res, row, col),
-            ));
+            columns.push(ColumnFacts {
+                schema: cell_text(&res, row, s),
+                table: cell_text(&res, row, t),
+                column: cell_text(&res, row, col),
+                type_name: ty.map(|i| cell_text(&res, row, i)).unwrap_or_default(),
+                nullable: null.and_then(|i| nullable_from(&cell_text(&res, row, i))),
+            });
         }
     }
     Ok(columns)
+}
+
+/// [`scan_columns`] with the type the server declares for each column, as
+/// its catalog spells it (`varchar(20)`, `NUMBER`, `Nullable(Int64)`).
+pub fn scan_typed(
+    c: &mut dyn DbConnector,
+    catalog: Option<&str>,
+    schemas: &[String],
+    table: Option<&str>,
+) -> anyhow::Result<Vec<(ColumnRow, String)>> {
+    Ok(scan_described(c, catalog, schemas, table)?
+        .into_iter()
+        .map(|f| ((f.schema, f.table, f.column), f.type_name))
+        .collect())
 }
 
 /// `wanted` as the server spells it among `names`: exactly first, since a
@@ -500,6 +642,7 @@ pub fn scan(
     let mut fks = Vec::new();
     for sql in foreign_key_sql(engine, catalog, schemas)? {
         let res = c.query(&sql)?;
+        ensure_fk_listing_complete(&res, crate::formats::initial_load_rows())?;
         let mut idx = [0usize; 7];
         for (i, name) in names.iter().enumerate() {
             let Some(pos) = col_index(&res, name) else {
@@ -525,6 +668,17 @@ pub fn scan(
     }
 
     Ok((columns, fks))
+}
+
+fn ensure_fk_listing_complete(table: &DataTable, cap: usize) -> anyhow::Result<()> {
+    // Several connectors stop exactly at the initial-load cap without marking
+    // total_rows. A page may end halfway through a composite constraint, so a
+    // full page does not certify *any* of its keys as the full catalogue.
+    anyhow::ensure!(
+        !table.is_partial() && table.row_offset == 0 && table.row_count() < cap,
+        "Foreign-key catalogue may be incomplete; narrow the selected schemas or raise the initial-load row limit"
+    );
+    Ok(())
 }
 
 /// Assemble the picture from what [`scan`] read. Pure.

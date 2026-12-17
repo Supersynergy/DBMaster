@@ -10,7 +10,7 @@ impl OctaApp {
         // tab right-click context menu first; the status bar tells them.
         if self.tabs.get(idx).is_some_and(|t| t.pinned) {
             self.status_message =
-                Some((octa::i18n::t("msg.tab_pinned"), std::time::Instant::now()));
+                Some((dbmaster::i18n::t("msg.tab_pinned"), std::time::Instant::now()));
             return;
         }
         // Take a snapshot before removal so Ctrl+Shift+T can restore it.

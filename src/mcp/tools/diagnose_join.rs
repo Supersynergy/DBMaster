@@ -59,8 +59,8 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
 
     let sample = p
         .sample
-        .unwrap_or(octa::data::join_keys::DEFAULT_SAMPLE_ROWS);
-    let d = octa::data::join_diag::diagnose(&left, lc, &right, rc, sample);
+        .unwrap_or(dbmaster::data::join_keys::DEFAULT_SAMPLE_ROWS);
+    let d = dbmaster::data::join_diag::diagnose(&left, lc, &right, rc, sample);
 
     Ok(json!({
         "left_rows": d.left_rows,

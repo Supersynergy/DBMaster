@@ -15,7 +15,9 @@ pub mod cohort_table;
 pub mod compare_distributions;
 pub mod compare_folders;
 pub mod compare_schemas;
+pub mod consent;
 pub mod convert;
+pub mod convert_units;
 pub mod copy_db_table;
 pub mod copy_object;
 pub mod correlation;
@@ -24,6 +26,7 @@ pub mod count_rows;
 pub mod create_chart;
 pub mod create_report;
 pub mod data_drift;
+pub mod database_overview;
 pub mod db_relationships;
 pub mod dedupe;
 pub mod delete_object;
@@ -53,15 +56,19 @@ pub mod join;
 pub mod list_api_connections;
 pub mod list_db_connections;
 pub mod list_db_tables;
+pub mod list_libraries;
 pub mod list_objects;
 pub mod list_tables;
 pub mod merge_tables;
 pub mod move_object;
 pub mod outliers;
 pub mod partition;
+pub mod personal_data_map;
 pub mod pii;
 pub mod pivot;
+pub mod places;
 pub mod profile;
+pub mod pseudonymize;
 pub mod quality_report;
 pub mod query_api;
 pub mod query_db;
@@ -70,14 +77,18 @@ pub mod read_table;
 pub mod read_text;
 pub mod reference_data;
 pub mod resample;
+pub mod restore_values;
 pub mod rfm;
 pub mod rolling_window;
+pub mod run_gate;
 pub mod run_sql;
 pub mod sample;
 pub mod schema;
 pub mod schema_drift;
 pub mod search;
+pub mod search_sources;
 pub mod seasonality;
+pub mod sepa_transfer;
 pub mod spatial_join;
 pub mod suggest_join_keys;
 pub mod sync_sql;
@@ -100,7 +111,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use octa::data::{CellValue, ColumnInfo, DataTable, hex_decode};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable, hex_decode};
 
 /// A snapshot of an open GUI tab's table. Handed to the in-GUI chat agent so
 /// tools can read in-memory (possibly edited) data from a worker thread
@@ -149,7 +160,7 @@ pub struct SnapshotDb {
     /// What the server can be asked about. `None` keeps tools on the loaded rows:
     /// unsaved edits, Run analyses on the database off, an engine that does not
     /// take them (SQLite), or the connection is gone.
-    pub source: Option<octa::db::pushdown::ServerSource>,
+    pub source: Option<dbmaster::db::pushdown::ServerSource>,
     /// The tab has unsaved edits, so its rows are ones the server does not have.
     /// Tools then stay on those rows, or an edit would vanish from every answer.
     pub edited: bool,
@@ -204,7 +215,7 @@ impl ResolvedOp {
     /// never diverge from what applying the same ops directly would do. Each
     /// mutator pushes its own undo action; callers group them with
     /// [`DataTable::coalesce_undo_since`].
-    pub fn apply_to(&self, table: &mut DataTable, order: octa::data::TextOrder) {
+    pub fn apply_to(&self, table: &mut DataTable, order: dbmaster::data::TextOrder) {
         match self {
             ResolvedOp::AddColumn {
                 name,
@@ -342,20 +353,38 @@ pub struct ToolContext {
     /// Held whole (not just the connections) so credential resolution - which
     /// can shell out to the cloud CLI - runs lazily on the worker, not the UI
     /// thread.
-    pub cloud_settings: Option<octa::ui::settings::AppSettings>,
+    pub cloud_settings: Option<dbmaster::ui::settings::AppSettings>,
     /// Saved live-database connections (Settings -> Databases). Loaded once
     /// at server startup for MCP, from live settings for chat.
-    pub db_connections: Vec<octa::db::DbConnection>,
+    pub db_connections: Vec<dbmaster::db::DbConnection>,
     /// Saved REST/JSON API endpoints (Settings -> API endpoints). Tools may
     /// invoke one **by name**; they can never be handed a raw URL, so the set
     /// of hosts reachable from here is exactly the set a human saved.
-    pub api_connections: Vec<octa::api::ApiConnection>,
+    pub api_connections: Vec<dbmaster::api::ApiConnection>,
+    /// Saved libraries (Settings -> Libraries), named in `run_sql` queries.
+    /// Loaded once at server startup for MCP, from live settings for chat.
+    /// Nothing connects until a query names one.
+    pub libraries: Vec<dbmaster::sql::library::Library>,
     /// `--mcp-read-only`: refuse database mutations in `query_db` even when
     /// the connection itself allows writes. Chat leaves this `false`.
     pub read_only: bool,
+    /// Chat only: asks the user before a saved connection is used (see
+    /// `consent.rs`). `None` for the MCP server and the CLI.
+    pub consent: Option<consent::ConsentGate>,
+    /// Chat only: asks the user before a run over several places starts
+    /// (`run_gate.rs`). `None` for the MCP server, where `confirm` decides.
+    pub run_gate: Option<run_gate::RunGate>,
 }
 
 impl ToolContext {
+    /// The user's answer before `target` is used; `Ok` without a gate.
+    fn ask(&self, target: impl FnOnce() -> consent::ConsentTarget) -> anyhow::Result<()> {
+        match &self.consent {
+            Some(gate) => gate.check(target()),
+            None => Ok(()),
+        }
+    }
+
     /// Context for the MCP server: no open tabs, caps from `AppSettings`, no
     /// filesystem sandbox (the CLI / MCP client is trusted).
     pub fn for_mcp(
@@ -363,7 +392,7 @@ impl ToolContext {
         cell_byte_cap: usize,
         allow_schema_changes: bool,
         backup_before_modify: bool,
-        db_connections: Vec<octa::db::DbConnection>,
+        db_connections: Vec<dbmaster::db::DbConnection>,
         read_only: bool,
         large_file_min_bytes: usize,
     ) -> Self {
@@ -386,19 +415,79 @@ impl ToolContext {
             // Set by the caller that has them; `for_mcp`'s signature is
             // already long, and every existing call site would change.
             api_connections: Vec::new(),
+            libraries: Vec::new(),
             read_only,
+            consent: None,
+            run_gate: None,
         }
+    }
+
+    /// What `query`'s library work needs: the saved libraries with the
+    /// secrets of those `query` names, less any name in `exclude` (a one-off
+    /// table of this call). `None` when there are no libraries, so a call
+    /// that cannot name one reads no settings.
+    pub fn libraries_env(
+        &self,
+        query: &str,
+        exclude: &[&str],
+    ) -> anyhow::Result<Option<dbmaster::sql::library::LibraryEnv>> {
+        if self.libraries.is_empty() {
+            return Ok(None);
+        }
+        // Chat: the live settings. MCP: a fresh load, as `db_secret` does,
+        // for the connections and secrets; the libraries stay the context's.
+        let mut settings = self
+            .cloud_settings
+            .clone()
+            .unwrap_or_else(dbmaster::ui::settings::AppSettings::load);
+        settings.libraries = self.libraries.clone();
+        let env = dbmaster::sql::library::LibraryEnv::for_query(&settings, query, false, exclude);
+        // A library asks about the connection under it; a local folder or
+        // file asks nothing.
+        for r in env.refs(query) {
+            let Some(lib) = env.library(&r.library) else {
+                continue;
+            };
+            match &lib.source {
+                dbmaster::sql::library::LibrarySource::Db { connection, .. } => {
+                    if let Some(c) = env.db_conn(connection) {
+                        self.ask(|| consent::ConsentTarget::database(c))?;
+                    }
+                }
+                dbmaster::sql::library::LibrarySource::Cloud { connection, .. } => {
+                    if let Some(c) = env.cloud_conn(connection) {
+                        self.ask(|| consent::ConsentTarget::cloud(c))?;
+                    }
+                }
+                dbmaster::sql::library::LibrarySource::Local { .. } => {}
+            }
+        }
+        Ok(Some(env))
+    }
+
+    /// Look a saved API endpoint up by name or id, as `query_api` names it.
+    pub fn find_api_connection(&self, name: &str) -> anyhow::Result<dbmaster::api::ApiConnection> {
+        let c = dbmaster::api::find_connection(&self.api_connections, name)?;
+        self.ask(|| consent::ConsentTarget::api(&c))?;
+        Ok(c)
     }
 
     /// Look a saved database connection up by name (case-insensitive) or id.
     /// The error lists what exists so the model can self-correct.
-    pub fn find_db_connection(&self, name: &str) -> anyhow::Result<octa::db::DbConnection> {
-        if let Some(c) = self
-            .db_connections
-            .iter()
-            .find(|c| c.name.eq_ignore_ascii_case(name) || c.id == name)
-        {
-            return Ok(c.clone());
+    pub fn find_db_connection(&self, name: &str) -> anyhow::Result<dbmaster::db::DbConnection> {
+        use dbmaster::ui::settings::named::{Named, describe_ambiguous, find_named};
+        match find_named(&self.db_connections, name) {
+            Named::Found(c) => {
+                self.ask(|| consent::ConsentTarget::database(c))?;
+                return Ok(c.clone());
+            }
+            Named::Ambiguous(found) => {
+                anyhow::bail!(
+                    "{}",
+                    describe_ambiguous("database connection", name, &found)
+                )
+            }
+            Named::Missing => {}
         }
         let names: Vec<&str> = self
             .db_connections
@@ -420,43 +509,43 @@ impl ToolContext {
     /// Open a connector for a saved connection, resolving its stored secret
     /// (keyring, or the plaintext settings fallback).
     /// The stored secret for a connection (keyring / plaintext fallback).
-    pub fn db_secret(&self, conn: &octa::db::DbConnection) -> Option<String> {
-        use octa::ui::settings::db_secrets::get_db_secret;
+    pub fn db_secret(&self, conn: &dbmaster::db::DbConnection) -> Option<String> {
+        use dbmaster::ui::settings::db_secrets::get_db_secret;
         match &self.cloud_settings {
             Some(s) => get_db_secret(&conn.id, s),
             // MCP/CLI: no live settings on the context; a fresh load is a
             // small TOML read ahead of a network connect.
-            None => get_db_secret(&conn.id, &octa::ui::settings::AppSettings::load()),
+            None => get_db_secret(&conn.id, &dbmaster::ui::settings::AppSettings::load()),
         }
     }
 
     /// The stored SSH-tunnel credential for a connection, resolved exactly
     /// like [`Self::db_secret`]. Empty for a connection with no jump host.
-    pub fn db_ssh_secret(&self, conn: &octa::db::DbConnection) -> Option<String> {
-        use octa::ui::settings::db_secrets::get_ssh_secret;
+    pub fn db_ssh_secret(&self, conn: &dbmaster::db::DbConnection) -> Option<String> {
+        use dbmaster::ui::settings::db_secrets::get_ssh_secret;
         match &self.cloud_settings {
             Some(s) => get_ssh_secret(&conn.id, s),
-            None => get_ssh_secret(&conn.id, &octa::ui::settings::AppSettings::load()),
+            None => get_ssh_secret(&conn.id, &dbmaster::ui::settings::AppSettings::load()),
         }
     }
 
     pub fn db_connect(
         &self,
-        conn: &octa::db::DbConnection,
-    ) -> anyhow::Result<Box<dyn octa::db::DbConnector>> {
+        conn: &dbmaster::db::DbConnection,
+    ) -> anyhow::Result<Box<dyn dbmaster::db::DbConnector>> {
         let secret = self.db_secret(conn);
         let ssh_secret = self.db_ssh_secret(conn);
         // A read-only session is read-only on the server too, whatever the
         // connection's own switch says.
-        let conn = octa::db::DbConnection {
+        let conn = dbmaster::db::DbConnection {
             allow_writes: conn.allow_writes && !self.read_only,
             ..conn.clone()
         };
         // The same rule as `run_sql`'s seal.
         if self.read_only || self.restrict_filesystem {
-            octa::db::connect_sandboxed(&conn, secret.as_deref(), ssh_secret.as_deref())
+            dbmaster::db::connect_sandboxed(&conn, secret.as_deref(), ssh_secret.as_deref())
         } else {
-            octa::db::connect(&conn, secret.as_deref(), ssh_secret.as_deref())
+            dbmaster::db::connect_for_agent(&conn, secret.as_deref(), ssh_secret.as_deref())
         }
     }
 
@@ -488,10 +577,10 @@ impl ToolContext {
                 // profile reaching arbitrary URLs would be a way straight out
                 // of the sandbox - hence `AgentSupplied`, which confines the
                 // request to public hosts.
-                if octa::cloud::is_http_url(&path_str) {
-                    let fetched = octa::cloud::fetch_http_to_temp(
+                if dbmaster::cloud::is_http_url(&path_str) {
+                    let fetched = dbmaster::cloud::fetch_http_to_temp(
                         &path_str,
-                        octa::cloud::UrlTrust::AgentSupplied,
+                        dbmaster::cloud::UrlTrust::AgentSupplied,
                     )?;
                     // Every hop was already checked, so this is not a safety
                     // refusal: it is that nobody is here to be asked. Naming
@@ -505,7 +594,7 @@ impl ToolContext {
                     }
                     return read_with_registry(&fetched.path, table.as_deref());
                 }
-                if octa::cloud::parse_cloud_url(&path_str).is_some() {
+                if dbmaster::cloud::parse_cloud_url(&path_str).is_some() {
                     let temp = self.cloud_fetch_to_temp(&path_str)?;
                     return read_with_registry(&temp, table.as_deref());
                 }
@@ -577,7 +666,7 @@ impl ToolContext {
             });
             *self.loaded_rows_note.lock().unwrap() = Some(note);
         }
-        octa::formats::partial_reads::note(Path::new(&snap.display_name), &snap.table);
+        dbmaster::formats::partial_reads::note(Path::new(&snap.display_name), &snap.table);
         Ok(snap.table.clone())
     }
 
@@ -591,7 +680,7 @@ impl ToolContext {
     pub fn db_tab(
         &self,
         source: &Source,
-    ) -> Option<(&TableSnapshot, &octa::db::pushdown::ServerSource)> {
+    ) -> Option<(&TableSnapshot, &dbmaster::db::pushdown::ServerSource)> {
         let snap = match source {
             Source::Path { path, table: None } => {
                 self.snapshot_for_pathish(&path.to_string_lossy())
@@ -616,9 +705,9 @@ impl ToolContext {
     /// write access, whatever the connection allows.
     pub fn db_tab_connect(
         &self,
-        src: &octa::db::pushdown::ServerSource,
-    ) -> anyhow::Result<Box<dyn octa::db::DbConnector>> {
-        self.db_connect(&octa::db::DbConnection {
+        src: &dbmaster::db::pushdown::ServerSource,
+    ) -> anyhow::Result<Box<dyn dbmaster::db::DbConnector>> {
+        self.db_connect(&dbmaster::db::DbConnection {
             allow_writes: false,
             ..src.conn.clone()
         })
@@ -641,7 +730,14 @@ impl ToolContext {
     /// Every gate `resolve` applies still applies here, the sandbox included:
     /// an open tab wins over the path, URLs are not local files, and
     /// `ensure_readable` decides.
-    pub fn scan_for(&self, source: &Source) -> Option<octa::formats::large::LargeTable> {
+    pub fn scan_for(&self, source: &Source) -> Option<dbmaster::formats::large::LargeTable> {
+        dbmaster::formats::large::open(self.streams(source)?).ok()
+    }
+
+    /// The file [`Self::scan_for`] would scan, without opening it: what
+    /// `run_sql` asks before registering its own view, so a file in another
+    /// character set is transcoded once, not twice.
+    pub fn streams<'a>(&self, source: &'a Source) -> Option<&'a Path> {
         if self.large_file_min_bytes == 0 {
             return None;
         }
@@ -664,16 +760,13 @@ impl ToolContext {
         {
             return None;
         }
-        if octa::cloud::is_http_url(&as_str) || octa::cloud::parse_cloud_url(&as_str).is_some() {
+        if dbmaster::cloud::is_http_url(&as_str) || dbmaster::cloud::parse_cloud_url(&as_str).is_some() {
             return None;
         }
         self.ensure_readable(path).ok()?;
-        octa::formats::large::ScanKind::for_path(path)?;
+        dbmaster::formats::large::ScanKind::for_path(path)?;
         let len = std::fs::metadata(path).ok()?.len();
-        if (len as usize) < self.large_file_min_bytes {
-            return None;
-        }
-        octa::formats::large::open(path).ok()
+        ((len as usize) >= self.large_file_min_bytes).then_some(path.as_path())
     }
 
     /// Resolve a cloud URL to a provider + parsed location. Prefers a saved
@@ -686,13 +779,13 @@ impl ToolContext {
         &self,
         url: &str,
     ) -> anyhow::Result<(
-        Box<dyn octa::cloud::CloudProvider>,
-        octa::cloud::CloudLocation,
+        Box<dyn dbmaster::cloud::CloudProvider>,
+        dbmaster::cloud::CloudLocation,
     )> {
-        let loc = octa::cloud::parse_cloud_url(url)
+        let loc = dbmaster::cloud::parse_cloud_url(url)
             .ok_or_else(|| anyhow::anyhow!("not a cloud URL: {url}"))?;
         let (conn, creds) = self.resolve_cloud(&loc)?;
-        let provider = octa::cloud::build_provider(&conn, &creds)?;
+        let provider = dbmaster::cloud::build_provider(&conn, &creds)?;
         Ok((provider, loc))
     }
 
@@ -701,8 +794,8 @@ impl ToolContext {
     /// reads no saved connections, so it takes the Settings default.
     pub fn cloud_parallel(&self, urls: &[&str]) -> usize {
         match &self.cloud_settings {
-            Some(settings) => octa::cloud::parallel_for_urls(urls, settings),
-            None => octa::ui::settings::AppSettings::default().cloud_download_concurrency,
+            Some(settings) => dbmaster::cloud::parallel_for_urls(urls, settings),
+            None => dbmaster::ui::settings::AppSettings::default().cloud_download_concurrency,
         }
     }
 
@@ -715,10 +808,10 @@ impl ToolContext {
         &self,
         url: &str,
     ) -> anyhow::Result<(
-        Box<dyn octa::cloud::CloudProvider>,
-        octa::cloud::CloudLocation,
+        Box<dyn dbmaster::cloud::CloudProvider>,
+        dbmaster::cloud::CloudLocation,
     )> {
-        let loc = octa::cloud::parse_cloud_url(url)
+        let loc = dbmaster::cloud::parse_cloud_url(url)
             .ok_or_else(|| anyhow::anyhow!("not a cloud URL: {url}"))?;
         let (conn, creds) = self.resolve_cloud(&loc)?;
         if self.cloud_settings.is_some() && !conn.allow_writes {
@@ -728,34 +821,41 @@ connection\" for it in Settings > Cloud storage",
                 conn.name
             );
         }
-        let provider = octa::cloud::build_provider(&conn, &creds)?;
+        let provider = dbmaster::cloud::build_provider(&conn, &creds)?;
         Ok((provider, loc))
     }
 
     fn resolve_cloud(
         &self,
-        loc: &octa::cloud::CloudLocation,
-    ) -> anyhow::Result<(octa::cloud::CloudConnection, octa::cloud::ProviderCreds)> {
-        use octa::cloud::{CloudConnection, CloudKind, resolve_ambient_creds};
+        loc: &dbmaster::cloud::CloudLocation,
+    ) -> anyhow::Result<(dbmaster::cloud::CloudConnection, dbmaster::cloud::ProviderCreds)> {
+        use dbmaster::cloud::{CloudConnection, CloudKind, resolve_ambient_creds};
 
-        // A saved connection that covers this URL wins (carries the user's
-        // configured credentials / endpoint). `covers` matches an exact bucket,
+        // The most specific saved connection that covers this URL wins (carries
+        // the user's configured credentials / endpoint). `covers` matches an exact bucket,
         // a prefix-scoped connection (only keys under its prefix), or an
-        // account-level connection (any bucket of the same kind).
-        if let Some(settings) = &self.cloud_settings
-            && let Some(conn) = settings
-                .cloud_connections
-                .iter()
-                .find(|c| c.covers(loc))
-                .cloned()
-        {
-            let mut conn = conn;
+        // account-level connection (any bucket of the same kind). Two equally
+        // specific ones are refused, never picked by list order.
+        let found = match &self.cloud_settings {
+            Some(settings) => dbmaster::cloud::covering(&settings.cloud_connections, loc)
+                .map_err(|tied| {
+                    anyhow::anyhow!(dbmaster::cloud::covering_tie_message(
+                        &loc.url_for(&loc.key),
+                        &tied
+                    ))
+                })?
+                .map(|conn| (conn.clone(), settings)),
+            None => None,
+        };
+        if let Some((mut conn, settings)) = found {
             // An account-level connection has no fixed bucket; bind it to the
             // bucket named in the URL so the provider targets the right one.
             if conn.account_level {
                 conn.bucket = loc.bucket.clone();
             }
-            let creds = octa::ui::settings::cloud_secrets::resolve_creds(&conn, settings);
+            // Asked before its credentials are read.
+            self.ask(|| consent::ConsentTarget::cloud(&conn))?;
+            let creds = dbmaster::ui::settings::cloud_secrets::resolve_creds(&conn, settings);
             return Ok((conn, creds));
         }
 
@@ -783,6 +883,8 @@ connection (an az:// URL cannot carry the account name)"
                 CloudConnection::ephemeral_azure(account, &loc.bucket)
             }
             CloudKind::Sftp => CloudConnection::ephemeral_sftp(&loc.bucket, loc.user.clone()),
+            // Public datasets read anonymously, `HF_TOKEN` opens the rest.
+            CloudKind::HuggingFace => CloudConnection::ephemeral_huggingface(&loc.bucket),
             CloudKind::WebDav => anyhow::bail!(
                 "no saved WebDAV connection covers {}; add a saved connection in Settings > \
 Cloud storage",
@@ -922,7 +1024,7 @@ the inner table name.)",
         let confined_err = || {
             anyhow::anyhow!(
                 "Writes are confined to the export directory \"{}\". Give a bare file name and \
-Octa will write it there; the user can change the directory in Settings > Chat.",
+DBMaster will write it there; the user can change the directory in Settings > Chat.",
                 canon_dir.display()
             )
         };
@@ -963,7 +1065,7 @@ Octa will write it there; the user can change the directory in Settings > Chat."
     /// credentials for any bucket; the operator gates it off with
     /// `--mcp-read-only`.
     pub fn resolve_write_dest(&self, requested: &Path) -> anyhow::Result<WriteDest> {
-        if let Some(loc) = octa::cloud::parse_cloud_url(&requested.to_string_lossy()) {
+        if let Some(loc) = dbmaster::cloud::parse_cloud_url(&requested.to_string_lossy()) {
             let (conn, creds) = self.resolve_cloud(&loc)?;
             // Chat only: the matched saved connection's write permission must
             // allow it (MCP resolves ephemeral connections, which default to
@@ -975,7 +1077,7 @@ connection\" for it in Settings > Cloud storage",
                     conn.name
                 );
             }
-            let provider = octa::cloud::build_provider(&conn, &creds)?;
+            let provider = dbmaster::cloud::build_provider(&conn, &creds)?;
             let ext = Path::new(&loc.key)
                 .extension()
                 .and_then(|e| e.to_str())
@@ -985,7 +1087,7 @@ connection\" for it in Settings > Cloud storage",
                 .suffix(&format!(".{ext}"))
                 .tempfile()?;
             let path = tmp.path().to_path_buf();
-            let display = format!("{}://{}/{}", loc.kind.scheme(), loc.bucket, loc.key);
+            let display = loc.url_for(&loc.key);
             return Ok(WriteDest {
                 path,
                 cloud: Some(CloudUpload {
@@ -1011,7 +1113,7 @@ connection\" for it in Settings > Cloud storage",
         const DB_FORMATS: &[&str] = &["SQLite", "DuckDB", "GeoPackage"];
         let dest = self.resolve_write_dest(requested)?;
         let out_path = dest.path();
-        let registry = octa::formats::FormatRegistry::new();
+        let registry = dbmaster::formats::FormatRegistry::new();
         let out_reader = registry.reader_for_path(out_path).ok_or_else(|| {
             anyhow::anyhow!("no reader for output extension on {}", out_path.display())
         })?;
@@ -1028,7 +1130,7 @@ connection\" for it in Settings > Cloud storage",
             );
         }
         if self.backup_before_modify && !dest.is_cloud() && out_path.exists() {
-            octa::formats::backup_existing_file(out_path)?;
+            dbmaster::formats::backup_existing_file(out_path)?;
         }
         out_reader.write_file_schema_aware(
             out_path,
@@ -1128,7 +1230,7 @@ fn db_tab_note(db: &SnapshotDb, loaded: usize) -> String {
         );
     };
     format!(
-        "{start} Octa never downloads it. run_sql, count_rows, profile, value_frequency, sample, \
+        "{start} DBMaster never downloads it. run_sql, count_rows, profile, value_frequency, sample, \
          read_table, correlation, pivot, resample_timeseries, rolling_window and quality_report run \
          on the server over the whole table. In run_sql the table is called `data` and you write \
          {} SQL, not DuckDB SQL. Other tools only see the {loaded} loaded rows, and their result \
@@ -1145,7 +1247,7 @@ pub fn server_table_to_json(table: &DataTable, more: bool, cell_byte_cap: usize)
     if more {
         out["total_rows_available"] = Value::Null;
         out["note"] = Value::String(format!(
-            "The first {} rows. The server has more, which Octa did not fetch: count_rows gives \
+            "The first {} rows. The server has more, which DBMaster did not fetch: count_rows gives \
              the total of a table, and run_sql computes over all of them on the server.",
             table.row_count()
         ));
@@ -1157,7 +1259,7 @@ pub fn server_table_to_json(table: &DataTable, more: bool, cell_byte_cap: usize)
 /// model is shown `row_cap` rows, so `SELECT *` over a billion rows must not fetch
 /// millions to show it two hundred. The server still runs the whole statement.
 pub fn query_for_response(
-    c: &mut dyn octa::db::DbConnector,
+    c: &mut dyn dbmaster::db::DbConnector,
     sql: &str,
     row_cap: Option<usize>,
     cell_byte_cap: usize,
@@ -1166,14 +1268,14 @@ pub fn query_for_response(
     let engine = c.engine();
     let table = {
         // One more than is shown, which is how a cut-off result is told apart.
-        let _cut = row_cap.map(|n| octa::formats::ThreadRowCap::new(n + 1));
-        octa::db::with_identifier_fix(engine, sql, |s| c.query(s)).0?
+        let _cut = row_cap.map(|n| dbmaster::formats::ThreadRowCap::new(n + 1));
+        dbmaster::db::with_identifier_fix(engine, sql, |s| c.query(s)).0?
     };
     let mut out = table_to_json(&table, row_cap, cell_byte_cap);
     if let Some(n) = row_cap.filter(|n| table.row_count() > *n) {
         out["total_rows_available"] = Value::Null;
         out["note"] = Value::String(format!(
-            "Showing the first {n} rows of the result. It has more, which Octa did not fetch. For \
+            "Showing the first {n} rows of the result. It has more, which DBMaster did not fetch. For \
              numbers over all of them, aggregate in SQL instead of reading rows."
         ));
     }
@@ -1190,7 +1292,7 @@ pub struct WriteDest {
 }
 
 struct CloudUpload {
-    provider: Box<dyn octa::cloud::CloudProvider>,
+    provider: Box<dyn dbmaster::cloud::CloudProvider>,
     key: String,
     display: String,
     /// Kept alive so the temp file exists until `finish` reads it; dropped
@@ -1253,9 +1355,41 @@ pub fn source_from(open_tab: &Option<String>, path: &Path, table: &Option<String
 /// that breaks the rule further down. The same two fields `table_to_json` uses.
 pub fn say_if_partial<E>(run: impl FnOnce() -> Result<Value, E>) -> Result<Value, E> {
     // Worker threads are reused, and a tool may have failed before anyone took these.
-    octa::formats::partial_reads::take();
+    dbmaster::formats::partial_reads::take();
+    dbmaster::formats::partial_reads::take_left_out();
+    dbmaster::formats::partial_reads::take_pages();
+    dbmaster::formats::partial_reads::take_layout();
     let mut answer = run();
-    let reads = octa::formats::partial_reads::take();
+    let reads = dbmaster::formats::partial_reads::take();
+    let left_out = dbmaster::formats::partial_reads::take_left_out();
+    let pages = dbmaster::formats::partial_reads::take_pages();
+    let layout = dbmaster::formats::partial_reads::take_layout();
+    // A folder read as one table leaves out the files of another format
+    // than most of them; the GUI names them in a banner, the answer here.
+    if let (Ok(Value::Object(out)), false) = (&mut answer, left_out.is_empty()) {
+        let files: Vec<String> = left_out
+            .iter()
+            .flat_map(|l| l.files.iter().map(|f| l.dir.join(f).display().to_string()))
+            .collect();
+        out.entry("files_left_out_note").or_insert_with(|| {
+            Value::String(format!(
+                "Read as one table, the folder left out {} file(s) of another format than \
+                 most of its files; this answer does not cover them.",
+                files.len()
+            ))
+        });
+        out.entry("files_left_out")
+            .or_insert_with(|| Value::Array(files.into_iter().map(Value::String).collect()));
+    }
+    if let (Ok(Value::Object(out)), false) = (&mut answer, pages.is_empty()) {
+        out.entry("scanned_pages_note")
+            .or_insert_with(|| pages.join(" ").into());
+    }
+    // Excel hides rows, columns or sheets the answer holds all the same.
+    if let (Ok(Value::Object(out)), false) = (&mut answer, layout.is_empty()) {
+        out.entry("layout_note")
+            .or_insert_with(|| layout.join(" ").into());
+    }
     if let (Ok(Value::Object(out)), Some(first)) = (&mut answer, reads.first()) {
         let files = reads
             .iter()
@@ -1277,7 +1411,7 @@ pub fn say_if_partial<E>(run: impl FnOnce() -> Result<Value, E>) -> Result<Value
 }
 
 pub fn read_with_registry(path: &Path, table: Option<&str>) -> anyhow::Result<DataTable> {
-    octa::formats::read_table_auto(path, table, octa::formats::compression::max_decompressed())
+    dbmaster::formats::read_table_auto(path, table, dbmaster::formats::compression::max_decompressed())
 }
 
 /// Serialise a `DataTable` into MCP-friendly JSON, capping the number of
@@ -1430,8 +1564,8 @@ pub fn cell_from_json(value: &Value, data_type: &str) -> CellValue {
             }
         }
         Value::String(s) => {
-            if let Some(kind) = octa::data::times::TimeKind::of_type(data_type) {
-                octa::data::times::text_to_cell(kind, s)
+            if let Some(kind) = dbmaster::data::times::TimeKind::of_type(data_type) {
+                dbmaster::data::times::text_to_cell(kind, s)
                     .unwrap_or_else(|| CellValue::String(s.clone()))
             } else if data_type == "Date32" || data_type == "Date64" {
                 CellValue::Date(s.clone())
@@ -1466,7 +1600,7 @@ pub fn build_data_table(
     let columns: Vec<(String, String)> = columns
         .iter()
         .map(|(name, t)| {
-            let t = octa::data::times::type_from_name(t).map_or_else(|| t.clone(), String::from);
+            let t = dbmaster::data::times::type_from_name(t).map_or_else(|| t.clone(), String::from);
             (name.clone(), t)
         })
         .collect();
@@ -1500,6 +1634,42 @@ pub fn build_data_table(
     Ok(table)
 }
 
+/// Write options for a tool's `encoding` and `replace_unstorable` (a CSV,
+/// TSV, text or fixed-width output in that character set) and its
+/// fixed-width layout; the rest as built in.
+pub fn text_write_options(
+    encoding: Option<&str>,
+    replace_unstorable: bool,
+    fwf: dbmaster::formats::fwf_writer::FwfOptions,
+) -> dbmaster::formats::write_options::WriteOptions {
+    let mut opts = dbmaster::formats::write_options::WriteOptions {
+        fwf,
+        ..Default::default()
+    };
+    if let Some(name) = encoding {
+        let (encoding, bom) =
+            dbmaster::formats::charset::from_choice(&name.trim().to_ascii_lowercase());
+        opts.csv.encoding = encoding;
+        opts.csv.bom = bom;
+    }
+    opts.csv.replace_unstorable = replace_unstorable;
+    opts
+}
+
+/// A tool's `time_zones`: what becomes of a zone the output cannot hold.
+pub fn zone_options(way: Option<&str>) -> anyhow::Result<dbmaster::data::zone_save::ZoneOptions> {
+    use dbmaster::data::zone_save::{ZoneOptions, ZoneSave};
+    let save = match way {
+        Some(word) => ZoneSave::parse(word)
+            .ok_or_else(|| anyhow::anyhow!("`time_zones` is lose, text or column, not {word:?}"))?,
+        None => ZoneSave::Lose,
+    };
+    Ok(ZoneOptions {
+        save,
+        ..Default::default()
+    })
+}
+
 /// The `[{name, type}, ...]` array every tool uses to describe columns.
 pub fn columns_json(columns: &[ColumnInfo]) -> Value {
     Value::Array(
@@ -1528,6 +1698,10 @@ pub fn schema_to_json(table: &DataTable) -> Value {
 mod tests;
 
 #[cfg(test)]
+#[path = "mod_consent_tests.rs"]
+mod consent_door_tests;
+
+#[cfg(test)]
 #[path = "mod_db_tab_tests.rs"]
 mod db_tab_tests;
 
@@ -1545,7 +1719,7 @@ mod db_tab_live_tests;
 
 /// The MCP shape of a plan: stable step ids for programs, plain labels for
 /// people, the text tree and the server's own text.
-pub(crate) fn plan_json(plan: &octa::sql::explain::Plan) -> serde_json::Value {
+pub(crate) fn plan_json(plan: &dbmaster::sql::explain::Plan) -> serde_json::Value {
     let steps: Vec<serde_json::Value> = plan
         .steps
         .iter()
@@ -1564,7 +1738,7 @@ pub(crate) fn plan_json(plan: &octa::sql::explain::Plan) -> serde_json::Value {
     let mut out = serde_json::json!({
         "kind": "explain",
         "steps": steps,
-        "plain": octa::sql::explain::plain_text(plan),
+        "plain": dbmaster::sql::explain::plain_text(plan),
         "server_text": plan.server_text,
     });
     if let Some(bytes) = plan.bytes_scanned {
@@ -1581,17 +1755,23 @@ pub struct SortParam {
     /// Sort high to low. Default false.
     #[serde(default)]
     pub descending: bool,
+    /// The column's values in the order wanted (`["Low","Medium","High"]`),
+    /// matched ignoring case; values not listed come after them, in the usual
+    /// order. `descending` reverses the list. Default: the usual order.
+    #[serde(default)]
+    pub order: Vec<String>,
 }
 
 /// The recipe sort step for a tool's `sort` and `natural`, the same one a
 /// recipe replays, so an agent and a recipe cannot order rows differently.
-pub(crate) fn sort_step(sort: &[SortParam], natural: bool) -> Option<octa::data::recipe::Sort> {
-    (!sort.is_empty()).then(|| octa::data::recipe::Sort {
+pub(crate) fn sort_step(sort: &[SortParam], natural: bool) -> Option<dbmaster::data::recipe::Sort> {
+    (!sort.is_empty()).then(|| dbmaster::data::recipe::Sort {
         by: sort
             .iter()
-            .map(|k| octa::data::recipe::SortKey {
+            .map(|k| dbmaster::data::recipe::SortKey {
                 column: k.column.clone(),
                 descending: k.descending,
+                order: k.order.clone(),
             })
             .collect(),
         natural,

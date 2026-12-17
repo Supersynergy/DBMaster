@@ -1,15 +1,15 @@
 use super::*;
 use crate::app::state::TabState;
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::ui::tiles::TileLayout;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::ui::tiles::TileLayout;
 
 /// Two tabs of 400 rows, `alpha` and `beta`, tiled side by side, `alpha`
 /// active.
 fn tiled_app() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs.clear();
     for name in ["alpha", "beta"] {
@@ -191,7 +191,7 @@ fn a_tile_that_is_not_focused_cannot_take_the_keyboard_focus() {
     let ctx = egui::Context::default();
     let mut app = tiled_app();
     let beta = &mut app.tabs[1];
-    beta.view_mode = octa::data::ViewMode::Record;
+    beta.view_mode = dbmaster::data::ViewMode::Record;
     beta.table_state.selected_cell = Some((0, 0));
     beta.table_state.editing_cell = Some((0, 0, "r0c0".into()));
     beta.table_state.edit_needs_focus = true;
@@ -209,7 +209,7 @@ fn line_left_of_beta(ctx: &egui::Context, app: &mut OctaApp) -> egui::Pos2 {
         .into_iter()
         .find(|(s, _)| s == "beta")
         .expect("beta's strip");
-    egui::pos2(at.x - 6.0 - octa::ui::tiles::GAP / 2.0, 300.0)
+    egui::pos2(at.x - 6.0 - dbmaster::ui::tiles::GAP / 2.0, 300.0)
 }
 
 #[test]

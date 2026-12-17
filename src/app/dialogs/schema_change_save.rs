@@ -4,7 +4,7 @@
 use eframe::egui;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -39,7 +39,7 @@ pub(crate) fn render_schema_change_save_dialog(app: &mut OctaApp, ctx: &egui::Co
         if dialog_header(
             ui,
             "schema_change_save_header",
-            egui::RichText::new(octa::i18n::t("dialog.scs_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.scs_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -48,7 +48,7 @@ pub(crate) fn render_schema_change_save_dialog(app: &mut OctaApp, ctx: &egui::Co
             return;
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t("dialog.scs_intro"));
+            ui.label(dbmaster::i18n::t("dialog.scs_intro"));
             ui.add_space(4.0);
             for line in &prompt.changes {
                 ui.monospace(line);
@@ -56,24 +56,24 @@ pub(crate) fn render_schema_change_save_dialog(app: &mut OctaApp, ctx: &egui::Co
             ui.add_space(6.0);
             match &prompt.backup_note {
                 Some(p) => {
-                    ui.label(octa::i18n::t("dialog.scs_backup"));
+                    ui.label(dbmaster::i18n::t("dialog.scs_backup"));
                     ui.monospace(p);
                 }
                 None => {
-                    ui.label(octa::i18n::t("dialog.scs_no_backup"));
+                    ui.label(dbmaster::i18n::t("dialog.scs_no_backup"));
                 }
             }
             ui.add_space(4.0);
             ui.label(
-                egui::RichText::new(octa::i18n::t("dialog.scs_warn"))
+                egui::RichText::new(dbmaster::i18n::t("dialog.scs_warn"))
                     .color(ui.visuals().warn_fg_color),
             );
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                if ui.button(octa::i18n::t("dialog.scs_proceed")).clicked() {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                if ui.button(dbmaster::i18n::t("dialog.scs_proceed")).clicked() {
                     proceed = true;
                 }
-                if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                     cancel = true;
                 }
             });
@@ -109,7 +109,7 @@ pub(crate) fn render_schema_change_save_dialog(app: &mut OctaApp, ctx: &egui::Co
     } else if cancel {
         app.pending_schema_change_save = None;
         app.status_message = Some((
-            octa::i18n::t("dialog.scs_cancelled"),
+            dbmaster::i18n::t("dialog.scs_cancelled"),
             std::time::Instant::now(),
         ));
     }

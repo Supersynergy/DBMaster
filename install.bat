@@ -14,19 +14,19 @@ set "INSTALL_DIR=%ProgramFiles%\Octa"
 set "SCRIPT_DIR=%~dp0"
 
 :: Check for pre-built binary first, then build from source
-if exist "%SCRIPT_DIR%octa.exe" (
+if exist "%SCRIPT_DIR%dbmaster.exe" (
     echo Using pre-built binary.
-    set "BINARY=%SCRIPT_DIR%octa.exe"
-) else if exist "%SCRIPT_DIR%target\release\octa.exe" (
+    set "BINARY=%SCRIPT_DIR%dbmaster.exe"
+) else if exist "%SCRIPT_DIR%target\release\dbmaster.exe" (
     echo Using previously built binary.
-    set "BINARY=%SCRIPT_DIR%target\release\octa.exe"
+    set "BINARY=%SCRIPT_DIR%target\release\dbmaster.exe"
 ) else (
     where cargo >nul 2>&1
     if errorlevel 1 (
         echo No pre-built binary found next to this script and Rust/Cargo is not installed.
         echo.
         echo You have two options:
-        echo   1. Download a pre-built octa.exe from
+        echo   1. Download a pre-built dbmaster.exe from
         echo      https://github.com/thorstenfoltz/octa/releases
         echo      and either place it next to install.bat and rerun,
         echo      or just double-click the exe - no install needed.
@@ -39,14 +39,14 @@ if exist "%SCRIPT_DIR%octa.exe" (
         echo Build failed.
         exit /b 1
     )
-    set "BINARY=%SCRIPT_DIR%target\release\octa.exe"
+    set "BINARY=%SCRIPT_DIR%target\release\dbmaster.exe"
 )
 
 echo Installing to %INSTALL_DIR%...
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
-copy /y "%BINARY%" "%INSTALL_DIR%\octa.exe"
-copy /y "%SCRIPT_DIR%assets\octa.svg" "%INSTALL_DIR%\octa.svg"
-copy /y "%SCRIPT_DIR%assets\octa.png" "%INSTALL_DIR%\octa.png"
+copy /y "%BINARY%" "%INSTALL_DIR%\dbmaster.exe"
+copy /y "%SCRIPT_DIR%assets\dbmaster.svg" "%INSTALL_DIR%\dbmaster.svg"
+copy /y "%SCRIPT_DIR%assets\dbmaster.png" "%INSTALL_DIR%\dbmaster.png"
 if exist "%SCRIPT_DIR%THIRD_PARTY_LICENSES.md" copy /y "%SCRIPT_DIR%THIRD_PARTY_LICENSES.md" "%INSTALL_DIR%\THIRD_PARTY_LICENSES.md"
 if exist "%SCRIPT_DIR%LICENSE" copy /y "%SCRIPT_DIR%LICENSE" "%INSTALL_DIR%\LICENSE"
 if exist "%SCRIPT_DIR%NOTICE" copy /y "%SCRIPT_DIR%NOTICE" "%INSTALL_DIR%\NOTICE"
@@ -69,11 +69,11 @@ if not defined BUNDLE_OK (
 
 :: Convert PNG to ICO if not already present and magick is available
 if not exist "%INSTALL_DIR%\octa.ico" (
-    if exist "%INSTALL_DIR%\octa.png" (
+    if exist "%INSTALL_DIR%\dbmaster.png" (
         where magick >nul 2>&1
         if not errorlevel 1 (
             echo Converting icon...
-            magick "%INSTALL_DIR%\octa.png" -define icon:auto-resize=256,128,64,48,32,16 "%INSTALL_DIR%\octa.ico"
+            magick "%INSTALL_DIR%\dbmaster.png" -define icon:auto-resize=256,128,64,48,32,16 "%INSTALL_DIR%\octa.ico"
         )
     )
 )
@@ -84,12 +84,12 @@ echo Creating Start Menu shortcut...
 if exist "%INSTALL_DIR%\octa.ico" (
     set "ICON_PATH=%INSTALL_DIR%\octa.ico"
 ) else (
-    set "ICON_PATH=%INSTALL_DIR%\octa.exe"
+    set "ICON_PATH=%INSTALL_DIR%\dbmaster.exe"
 )
 powershell -NoProfile -Command ^
     "$ws = New-Object -ComObject WScript.Shell;" ^
     "$sc = $ws.CreateShortcut('%SHORTCUT_DIR%\Octa.lnk');" ^
-    "$sc.TargetPath = '%INSTALL_DIR%\octa.exe';" ^
+    "$sc.TargetPath = '%INSTALL_DIR%\dbmaster.exe';" ^
     "$sc.IconLocation = '%ICON_PATH%';" ^
     "$sc.WorkingDirectory = '%USERPROFILE%';" ^
     "$sc.Description = 'Multi-format data viewer and editor';" ^
@@ -97,7 +97,7 @@ powershell -NoProfile -Command ^
 
 echo.
 echo Octa installed successfully.
-echo   Binary:   %INSTALL_DIR%\octa.exe
+echo   Binary:   %INSTALL_DIR%\dbmaster.exe
 echo   Shortcut: %SHORTCUT_DIR%\Octa.lnk
 echo.
 echo Note: Octa is not code-signed. On first launch, Windows SmartScreen

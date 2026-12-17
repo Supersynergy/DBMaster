@@ -17,7 +17,7 @@ result is partial.
 ## Changing the defaults without a GUI
 
 The Settings dialog is only one way to write these values. On a headless
-server, in a container, or wherever you run `octa --mcp` with no desktop,
+server, in a container, or wherever you run `dbmaster --mcp` with no desktop,
 edit `settings.toml` directly. Octa creates it on first run; if there has
 never been a first run, create it yourself, since **any missing key falls
 back to its default**, so a three-line file is a valid one.
@@ -56,7 +56,7 @@ that leaving a key *out* is not the same as `0`: an absent key falls back
 to its default (1000 rows, 64 KiB), so the `0` has to be written.
 
 !!! warning "Read once at startup"
-    `octa --mcp` reads these values when the process starts. Restart the
+    `dbmaster --mcp` reads these values when the process starts. Restart the
     server after editing the file; a running server keeps the old values.
 
 ### In Docker
@@ -77,7 +77,7 @@ docker run -i --rm \
   -e XDG_CONFIG_HOME=/config \
   -v "$PWD/octa-config:/config/octa" \
   -v "$PWD:/data" \
-  octa --mcp
+  dbmaster --mcp
 ```
 
 `XDG_CONFIG_HOME` is the lever: point it anywhere and Octa reads
@@ -100,7 +100,7 @@ Pass both together for a genuinely complete result. See
 
 A single MCP response travels through:
 
-1. The `octa --mcp` process's stdout.
+1. The `dbmaster --mcp` process's stdout.
 2. The MCP client's stdin (Claude Desktop, Claude Code, etc.).
 3. The conversation context window in the model.
 
@@ -243,9 +243,20 @@ the rows it saw, while a rule breaks further down. `truncated` is a different th
 the response limit: the rows were read, only some are shown. Tools about the columns
 alone (`schema`, `export_schema`, `compare_schemas`) do not carry the note.
 
+**A folder read as one table names the files it left out.** A folder of
+Parquet, CSV or JSON Lines files is read as its most common format, and files
+of any other are left out, so the answer says which:
+
+```json
+{
+  "files_left_out": ["/data/parts/stray.jsonl"],
+  "files_left_out_note": "Read as one table, the folder left out 1 file(s) of another format than most of its files; this answer does not cover them."
+}
+```
+
 **A tool never writes part of a file over that file.** `edit_table`,
 `transform_columns`, `anonymize`, `convert`, `write_table` in `append` mode,
-`hash_columns`, `calculate_column` and `batch_convert` refuse and leave it as it was. Pass `unlimited: true` where the tool takes it.
+`hash_columns`, `pseudonymize`, `restore_values`, `calculate_column` and `batch_convert` refuse and leave it as it was. Pass `unlimited: true` where the tool takes it.
 
 ### Lifting the cap per call
 
@@ -295,7 +306,7 @@ The server logs the active values to **stderr** on startup so you
 can verify:
 
 ```
-octa --mcp ready (default row limit: 1000, cell cap: 65536 bytes; ...)
+dbmaster --mcp ready (default row limit: 1000, cell cap: 65536 bytes; ...)
 ```
 
 ## When to raise limits

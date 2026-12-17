@@ -6,8 +6,8 @@ use crate::app::cloud_browser::CloudOpenResult;
 fn app() -> OctaApp {
     OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     )
 }
 

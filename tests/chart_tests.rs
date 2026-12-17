@@ -1,14 +1,14 @@
 //! Integration tests for the chart data-prep pipeline (F1).
 //!
-//! These tests poke at `octa::data::chart::build_chart` directly — the
+//! These tests poke at `dbmaster::data::chart::build_chart` directly — the
 //! renderer side (egui_plot) is GUI-driven and tested manually. The point
 //! here is that sampling, aggregation, kind→column gating, and the bad-
 //! column error paths all behave predictably.
 
-use octa::data::CellValue;
-use octa::data::ColumnInfo;
-use octa::data::DataTable;
-use octa::data::chart::{
+use dbmaster::data::CellValue;
+use dbmaster::data::ColumnInfo;
+use dbmaster::data::DataTable;
+use dbmaster::data::chart::{
     Aggregation, ChartConfig, ChartData, ChartError, ChartKind, ChartLimits,
     DEFAULT_MAX_BAR_CATEGORIES, XAxisKind, build_chart, format_days_as_date,
     format_seconds_as_datetime, has_numeric_column,

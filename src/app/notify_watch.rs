@@ -45,7 +45,7 @@ impl OctaApp {
     /// What long task is running now, in a few words, or `None`. The status
     /// bar's busy hint first, then the jobs the status bar does not show.
     pub(crate) fn long_task_label(&self) -> Option<String> {
-        use octa::i18n::t;
+        use dbmaster::i18n::t;
         if let Some(hint) = self.status_busy_hint() {
             return Some(hint);
         }
@@ -142,7 +142,7 @@ impl OctaApp {
         };
         let elapsed = started.elapsed();
         let focused = ctx.input(|i| i.viewport().focused);
-        if !octa::notify::should_notify(
+        if !dbmaster::notify::should_notify(
             self.settings.notify_on_finish,
             self.settings.notify_after_secs,
             elapsed,
@@ -156,10 +156,10 @@ impl OctaApp {
         // switch that is on by default never gets ticked.
         static IDENTITY: std::sync::Once = std::sync::Once::new();
         IDENTITY
-            .call_once(|| octa::notify::register_windows_identity(self.resolved_icon.svg_source()));
-        let mut body = octa::i18n::t("notify.finished")
+            .call_once(|| dbmaster::notify::register_windows_identity(self.resolved_icon.svg_source()));
+        let mut body = dbmaster::i18n::t("notify.finished")
             .replace("{task}", &label)
-            .replace("{elapsed}", &octa::notify::format_elapsed(elapsed));
+            .replace("{elapsed}", &dbmaster::notify::format_elapsed(elapsed));
         // The status message a drain set when the task ended says whether it
         // worked. Only one newer than the task counts.
         if let Some((msg, _)) = self
@@ -170,7 +170,7 @@ impl OctaApp {
             body.push('\n');
             body.push_str(msg);
         }
-        octa::notify::send("Octa".to_string(), body);
+        dbmaster::notify::send("DBMaster".to_string(), body);
     }
 }
 

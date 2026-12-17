@@ -8,7 +8,7 @@
 use eframe::egui;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -49,7 +49,7 @@ pub(crate) fn render_file_changed_dialog(app: &mut OctaApp, ctx: &egui::Context)
         if dialog_header(
             ui,
             "file_changed_header",
-            egui::RichText::new(octa::i18n::t("dialog.file_changed_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.file_changed_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -58,17 +58,17 @@ pub(crate) fn render_file_changed_dialog(app: &mut OctaApp, ctx: &egui::Context)
             return;
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t("dialog.file_changed_body"));
+            ui.label(dbmaster::i18n::t("dialog.file_changed_body"));
             ui.add_space(4.0);
             // Selectable: the path is the first thing a user wants to paste
             // into a terminal to see what happened to the file.
             let colour = ui.visuals().weak_text_color();
-            octa::ui::message::selectable_message(ui, colour, &path);
+            dbmaster::ui::message::selectable_message(ui, colour, &path);
             ui.add_space(12.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
-                    .button(octa::i18n::t("dialog.file_changed_overwrite"))
-                    .on_hover_text(octa::i18n::t("dialog.file_changed_overwrite_hint"))
+                    .button(dbmaster::i18n::t("dialog.file_changed_overwrite"))
+                    .on_hover_text(dbmaster::i18n::t("dialog.file_changed_overwrite_hint"))
                     .clicked()
                 {
                     app.pending_overwrite_confirm = None;
@@ -83,8 +83,8 @@ pub(crate) fn render_file_changed_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     app.save_file();
                 }
                 if ui
-                    .button(octa::i18n::t("dialog.file_changed_reload"))
-                    .on_hover_text(octa::i18n::t("dialog.file_changed_reload_hint"))
+                    .button(dbmaster::i18n::t("dialog.file_changed_reload"))
+                    .on_hover_text(dbmaster::i18n::t("dialog.file_changed_reload_hint"))
                     .clicked()
                 {
                     app.pending_overwrite_confirm = None;
@@ -92,8 +92,8 @@ pub(crate) fn render_file_changed_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     app.reload_active_file();
                 }
                 if ui
-                    .button(octa::i18n::t("common.cancel"))
-                    .on_hover_text(octa::i18n::t("dialog.file_changed_cancel_hint"))
+                    .button(dbmaster::i18n::t("common.cancel"))
+                    .on_hover_text(dbmaster::i18n::t("dialog.file_changed_cancel_hint"))
                     .clicked()
                 {
                     app.pending_overwrite_confirm = None;

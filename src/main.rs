@@ -6,6 +6,7 @@ mod compare_output;
 #[cfg(target_os = "macos")]
 mod macos_documents;
 mod mcp;
+mod product;
 mod view_modes;
 
 use std::process::ExitCode;
@@ -14,7 +15,7 @@ use std::sync::Arc;
 use clap::Parser;
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 use ui::settings::AppSettings;
 
 use app::OctaApp;
@@ -33,6 +34,8 @@ fn main() -> ExitCode {
 
     match cli.detect_action() {
         Ok(Some(action)) => {
+            // Before anything reads the config folder.
+            let moved = dbmaster::config_paths::migrate();
             // For --union and --join the positional files are intentional (they
             // form the first sources); --impute, --hash-columns, --outliers, --partition-by,
             // --resample, --rolling, --batch-convert, --to-workbook,
@@ -98,11 +101,13 @@ fn main() -> ExitCode {
                     &cli.mcp_tools,
                     &cli.mcp_without,
                     max_decompressed,
+                    cli.mcp_log.as_deref(),
+                    &moved,
                 );
             }
             let settings = AppSettings::load();
             settings.apply_time_settings();
-            octa::formats::compression::set_max_decompressed(
+            dbmaster::formats::compression::set_max_decompressed(
                 max_decompressed.unwrap_or_else(|| settings.max_decompressed()),
             );
             // Resolve `--rows N|all` into an optional cap. Invalid input
@@ -142,6 +147,7 @@ fn main() -> ExitCode {
     // that clap owns --version / --help output.
     let _ = (VERSION, AUTHORS, REPOSITORY);
 
+    let moved = dbmaster::config_paths::migrate();
     let mut settings = AppSettings::load();
     // `OCTA_DEBUG=1 octa` turns diagnostics on without going through Settings.
     // That matters when the GUI is the thing being diagnosed: a user whose
@@ -151,41 +157,43 @@ fn main() -> ExitCode {
     }
     // The window title below is translated, so the language goes in before it
     // (`OctaApp::new` sets it again from the same settings).
-    octa::i18n::set_language(&settings.language);
+    dbmaster::i18n::set_language(&settings.language);
 
     let title = match initial_files.first() {
         Some(p) if initial_files.len() == 1 => format!(
-            "DBviewy - {}",
+            "DBMaster - {}",
             p.file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default()
         ),
         Some(_) => format!(
-            "DBviewy - {}",
-            octa::i18n::t("msg.window_files").replace("{n}", &initial_files.len().to_string())
+            "DBMaster - {}",
+            dbmaster::i18n::t("msg.window_files").replace("{n}", &initial_files.len().to_string())
         ),
-        None => "DBviewy".to_string(),
+        None => "DBMaster".to_string(),
     };
 
     // A start with files hands them to the Octa already running and exits; a
     // start without files, or any failure, opens its own window as before.
-    let config_dir = AppSettings::config_dir();
+    let config_dir = dbmaster::config_paths::root();
     if settings.open_in_running_instance
         && !initial_files.is_empty()
         && let Some(dir) = config_dir.as_deref()
-        && octa::single_instance::try_hand_over(dir, &initial_files)
+        && dbmaster::single_instance::try_hand_over(dir, &initial_files)
     {
         return ExitCode::SUCCESS;
     }
 
     // GUI diagnostics: file logging (size-capped) + a panic hook that records
     // crashes. The MCP path keeps its own stderr subscriber and is unaffected.
-    octa::diagnostics::init_logging(settings.debug_mode);
-    octa::diagnostics::crash::install_panic_hook();
+    dbmaster::diagnostics::init_logging(settings.debug_mode);
+    moved.log();
+    dbmaster::diagnostics::crash::install_panic_hook();
 
     let resolved_icon = settings.icon_variant.resolve();
     let icon_svg = resolved_icon.svg_source();
     let icon = render_icon(icon_svg);
+    let default_theme = settings.default_theme;
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(settings.window_size.dimensions())
@@ -215,13 +223,22 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     macos_documents::listen();
     match eframe::run_native(
-        "octa",
+        "DBMaster",
         options,
         Box::new(move |cc| {
             // The Settings dialog lists the assistant's tools and what each
             // costs per request; the definitions live in this binary, so hand
             // them over before any UI runs.
             app::chat::tool_groups::publish_to_settings();
+            ui::theme::apply_theme(
+                &cc.egui_ctx,
+                default_theme,
+                ui::theme::FontSettings {
+                    size: settings.font_size * settings.zoom_percent() as f32 / 100.0,
+                    body: settings.body_font,
+                    custom_path: Some(settings.custom_font_path.as_str()),
+                },
+            );
             // Suppress egui's id-clash warning (the red outline it paints
             // around widgets in debug builds). The virtual table briefly
             // reuses a widget id at a new rect during a search/filter reflow;
@@ -241,18 +258,18 @@ fn main() -> ExitCode {
             #[cfg(target_os = "macos")]
             macos_documents::attach(&cc.egui_ctx);
             let mut app = OctaApp::new(initial_files, settings, resolved_icon);
-            app.apply_app_theme(&cc.egui_ctx);
             // Mark this session running and detect an unclean prior exit or a
             // waiting crash file, to offer a debug report once. Here and not in
             // `OctaApp::new`, which the unit tests call: they wrote the real
             // sentinel and never cleared it, so the next start reported a crash.
-            app.pending_crash_offer = octa::diagnostics::crash::check_and_mark_running()
-                || octa::diagnostics::crash::has_last_crash();
+            app.pending_crash_offer = dbmaster::diagnostics::crash::check_and_mark_running()
+                || dbmaster::diagnostics::crash::has_last_crash();
             if app.settings.open_in_running_instance
                 && let Some(dir) = config_dir.as_deref()
             {
                 let ctx = cc.egui_ctx.clone();
-                app.instance = octa::single_instance::listen(dir, move || ctx.request_repaint());
+                app.instance =
+                    dbmaster::single_instance::listen(dir, move || ctx.request_repaint());
             }
             Ok(Box::new(app))
         }),
@@ -267,7 +284,7 @@ fn main() -> ExitCode {
 
 /// Spin up the MCP server. Reads the user's row/cell caps from `AppSettings`
 /// so a user who lowers them in the GUI sees the same defaults the next time
-/// they launch `octa --mcp`. Builds a single-thread tokio runtime so we don't
+/// they launch `dbmaster --mcp`. Builds a single-thread tokio runtime so we don't
 /// drag the multi-thread scheduler in for what is fundamentally a one-client
 /// stdio loop. Logs to stderr - JSON-RPC traffic owns stdout.
 fn run_mcp(
@@ -275,6 +292,9 @@ fn run_mcp(
     only: &[String],
     without: &[String],
     max_decompressed: Option<u64>,
+    log: Option<&std::path::Path>,
+
+    moved: &dbmaster::config_paths::MigrationReport,
 ) -> ExitCode {
     // Resolve the tool filter before anything else: a typo in a group name
     // must stop the server, not start one advertising a surface the user did
@@ -286,6 +306,13 @@ fn run_mcp(
             return ExitCode::FAILURE;
         }
     };
+    // A requested call log that cannot be written stops the server too.
+    if let Some(path) = log
+        && let Err(e) = mcp::call_log::open(path)
+    {
+        eprintln!("error: {e:#}");
+        return ExitCode::FAILURE;
+    }
     let settings = AppSettings::load();
     let row_limit = settings.mcp_default_row_limit;
     let cell_cap = settings.mcp_default_cell_bytes;
@@ -300,9 +327,9 @@ fn run_mcp(
     } else {
         settings.initial_load_rows
     };
-    octa::formats::set_initial_load_rows(initial_cap);
+    dbmaster::formats::set_initial_load_rows(initial_cap);
     // Fixed for the server's life: no tool parameter can raise it.
-    octa::formats::compression::set_max_decompressed(
+    dbmaster::formats::compression::set_max_decompressed(
         max_decompressed.unwrap_or_else(|| settings.max_decompressed()),
     );
     settings.apply_time_settings();
@@ -317,6 +344,7 @@ fn run_mcp(
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .try_init();
+    moved.log();
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -336,7 +364,10 @@ fn run_mcp(
         settings.large_file_min_bytes,
         &hidden,
     )) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            dbmaster::sql::library::cache::LibraryCache::global().shutdown();
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("error: MCP server exited with error: {e:#}");
             ExitCode::FAILURE

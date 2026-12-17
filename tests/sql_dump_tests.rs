@@ -1,8 +1,8 @@
 //! SQL dump reader: the three dump flavours people are actually sent, opened
 //! through the same registry-by-name path the **Open as** menu uses.
 
-use octa::data::CellValue;
-use octa::formats::{FormatReader, FormatRegistry};
+use dbmaster::data::CellValue;
+use dbmaster::formats::{FormatReader, FormatRegistry};
 
 /// A `mysqldump`, with everything that makes one hard: conditional comments,
 /// `AUTO_INCREMENT`, per-column `COLLATE` / `CHARACTER SET` / `COMMENT`, an
@@ -252,7 +252,7 @@ fn only_lost_data_is_reported() {
     let table = r.read_file(&path).unwrap();
     assert_eq!(table.row_count(), 1);
 
-    let report = octa::formats::sql_dump_reader::report_for(&path).expect("a report for this file");
+    let report = dbmaster::formats::sql_dump_reader::report_for(&path).expect("a report for this file");
     assert_eq!(
         report.skipped.len(),
         1,

@@ -1,12 +1,12 @@
 //! Revision-picker for "Compare with git version" and "Open git version in a
 //! new tab". Lists recent commits touching the active file (default HEAD); the
-//! chosen revision is read via `octa::git::show_at` into a temp file and either
+//! chosen revision is read via `dbmaster::git::show_at` into a temp file and either
 //! fed to the Compare view or opened as a new tab.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::OctaApp;
 
@@ -37,7 +37,7 @@ pub(crate) fn render_git_compare_dialog(app: &mut OctaApp, ctx: &egui::Context) 
         if dialog_header(
             ui,
             "git_compare_header",
-            RichText::new(octa::i18n::t("dialog.gitcmp_title")),
+            RichText::new(dbmaster::i18n::t("dialog.gitcmp_title")),
             &mut size,
         ) {
             close = true;
@@ -50,15 +50,15 @@ pub(crate) fn render_git_compare_dialog(app: &mut OctaApp, ctx: &egui::Context) 
         egui::Panel::bottom("git_compare_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("dialog.gitcmp_compare")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("dialog.gitcmp_compare")).clicked() {
                         do_compare = true;
                     }
-                    if ui.button(octa::i18n::t("dialog.gitcmp_open_tab")).clicked() {
+                    if ui.button(dbmaster::i18n::t("dialog.gitcmp_open_tab")).clicked() {
                         do_open_tab = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -67,19 +67,19 @@ pub(crate) fn render_git_compare_dialog(app: &mut OctaApp, ctx: &egui::Context) 
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("dialog.gitcmp_intro"))
+                RichText::new(dbmaster::i18n::t("dialog.gitcmp_intro"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("dialog.gitcmp_against"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("dialog.gitcmp_against"));
                 egui::ComboBox::from_id_salt("gitcmp_rev")
                     .selected_text(st.selected_label.clone())
                     .width(320.0)
                     .show_ui(ui, |ui| {
                         // HEAD default entry.
-                        let head_label = octa::i18n::t("dialog.gitcmp_head");
+                        let head_label = dbmaster::i18n::t("dialog.gitcmp_head");
                         if ui
                             .selectable_label(st.selected_rev == "HEAD", &head_label)
                             .clicked()
@@ -108,7 +108,7 @@ pub(crate) fn render_git_compare_dialog(app: &mut OctaApp, ctx: &egui::Context) 
     st.size = size;
 
     if do_compare || do_open_tab {
-        match octa::git::show_at(&st.repo_root, &st.selected_rev, &st.relpath) {
+        match dbmaster::git::show_at(&st.repo_root, &st.selected_rev, &st.relpath) {
             Ok(bytes) => {
                 if do_compare {
                     app.begin_compare_with_git_bytes(bytes, &st.ext, st.selected_label.clone());
@@ -118,7 +118,7 @@ pub(crate) fn render_git_compare_dialog(app: &mut OctaApp, ctx: &egui::Context) 
             }
             Err(e) => {
                 app.status_message = Some((
-                    octa::i18n::t("gui.git_error").replace("{error}", &format!("{e:#}")),
+                    dbmaster::i18n::t("gui.git_error").replace("{error}", &format!("{e:#}")),
                     std::time::Instant::now(),
                 ));
             }

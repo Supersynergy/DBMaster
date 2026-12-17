@@ -1,4 +1,4 @@
-//! `octa --tail <FILE> [-n N]` - print the last N rows of a file.
+//! `dbmaster --tail <FILE> [-n N]` - print the last N rows of a file.
 //!
 //! Mirrors `--head` but slices from the end. Note: streaming readers load with
 //! the standard `initial_load_rows` cap, so for very large files `--tail`
@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use octa::data::DataTable;
+use dbmaster::data::DataTable;
 
 use super::OutputFormat;
 use super::output::write_table;

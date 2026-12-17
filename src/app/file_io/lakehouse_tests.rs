@@ -1,8 +1,8 @@
 use crate::app::state::{OctaApp, SaveMode};
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::FormatReader;
-use octa::formats::lance_reader::LanceReader;
-use octa::ui;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::lance_reader::LanceReader;
+use dbmaster::ui;
 
 fn app() -> OctaApp {
     OctaApp::new(
@@ -53,10 +53,10 @@ fn a_dataset_opens_and_saves_on_workers_through_the_app() {
     let mut app = app();
     let ctx = eframe::egui::Context::default();
     app.load_file(path.clone());
-    assert!(app.pending_load.is_some(), "the read is on a worker");
+    assert!(!app.pending_loads.is_empty(), "the read is on a worker");
     wait_until(|| {
         app.drive_pending_load(&ctx);
-        app.pending_load.is_none()
+        app.pending_loads.is_empty()
     });
 
     let i = app.active_tab;

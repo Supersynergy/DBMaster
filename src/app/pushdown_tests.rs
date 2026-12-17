@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::state::DbOrigin;
-use octa::db::{DEFAULT_QUERY_TIMEOUT_SECS, DbAuth, DbEngine};
+use dbmaster::db::{DEFAULT_QUERY_TIMEOUT_SECS, DbAuth, DbEngine};
 
 fn conn() -> DbConnection {
     DbConnection {
@@ -18,6 +18,9 @@ fn conn() -> DbConnection {
         athena_workgroup: None,
         athena_output_location: None,
         datetimeoffset_as_timestamp: false,
+        billing_project: None,
+        srv: false,
+        auth_database: None,
         query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
         ssh: None,
         tls: Default::default(),
@@ -27,11 +30,11 @@ fn conn() -> DbConnection {
 
 fn db_tab(has_more: bool) -> TabState {
     let mut tab = TabState::new(Default::default());
-    tab.table.columns = vec![octa::data::ColumnInfo {
+    tab.table.columns = vec![dbmaster::data::ColumnInfo {
         name: "id".into(),
         data_type: "Int64".into(),
     }];
-    tab.table.rows = vec![vec![octa::data::CellValue::Int(1)]];
+    tab.table.rows = vec![vec![dbmaster::data::CellValue::Int(1)]];
     // A db tab keeps `total_rows` set as its "more may exist" flag.
     tab.table.total_rows = has_more.then_some(1);
     tab.db_origin = Some(DbOrigin {
@@ -57,7 +60,7 @@ fn a_partial_db_tab_goes_to_the_server() {
 fn file_and_result_tabs_never_go_to_the_server() {
     let mut file_tab = TabState::new(Default::default());
     file_tab.table.total_rows = Some(10_000_000);
-    file_tab.table.rows = vec![vec![octa::data::CellValue::Int(1)]];
+    file_tab.table.rows = vec![vec![dbmaster::data::CellValue::Int(1)]];
     assert!(file_tab.source_has_more());
     assert!(server_source_for(&file_tab, true, &[conn()]).is_none());
 }
@@ -139,7 +142,7 @@ fn several_tabs_go_to_the_server_only_together_on_one_connection() {
     // File tabs only, one stopped at the row cap (`usize::MAX` is a CSV's
     // "more, size unknown"): no database, so no note about one.
     let mut capped = TabState::new(Default::default());
-    capped.table.rows = vec![vec![octa::data::CellValue::Int(1)]];
+    capped.table.rows = vec![vec![dbmaster::data::CellValue::Int(1)]];
     capped.table.total_rows = Some(usize::MAX);
     assert!(capped.table.is_partial());
     assert!(!mixed_sources(&[&capped, &file], true, &[conn()]));
@@ -247,7 +250,7 @@ fn the_dialog_note_names_the_local_parts_and_the_engine() {
 
 #[test]
 fn the_cost_question_states_rows_pairs_and_money() {
-    use octa::db::pushdown::row_estimate::RowCount;
+    use dbmaster::db::pushdown::row_estimate::RowCount;
     assert_eq!(column_pairs(&[3, 4, 5]), 3 * 4 + 3 * 5 + 4 * 5);
     assert_eq!(column_pairs(&[7]), 0);
     let lines = cost_lines(
@@ -269,7 +272,7 @@ fn the_cost_question_states_rows_pairs_and_money() {
         ],
         47,
     );
-    let n = octa::ui::status_bar::format_number;
+    let n = dbmaster::ui::status_bar::format_number;
     assert!(lines[0].contains("orders") && lines[0].contains(&n(4_812_331)));
     assert_eq!(
         lines[0],
@@ -291,7 +294,7 @@ fn the_cost_question_states_rows_pairs_and_money() {
 fn the_fetch_question_states_both_counts() {
     let lines = fetch_prompt_lines(200, 4_812_331);
     assert!(lines[0].contains("200"));
-    assert!(lines[0].contains(&octa::ui::status_bar::format_number(4_812_331)));
+    assert!(lines[0].contains(&dbmaster::ui::status_bar::format_number(4_812_331)));
     assert_eq!(lines[1], t("pushdown.fetch_why"));
 }
 
@@ -324,7 +327,7 @@ fn the_note_names_the_rows_and_the_local_parts() {
     assert!(
         lines
             .server
-            .contains(&octa::ui::status_bar::format_number(4_812_331))
+            .contains(&dbmaster::ui::status_bar::format_number(4_812_331))
     );
     let local = lines.local.expect("local line");
     assert!(local.contains("median, q25") && local.contains("200") && local.contains("MySQL"));
@@ -381,8 +384,8 @@ fn a_cut_result_says_it_has_more() {
         note.lines()
             .more
             .unwrap()
-            .contains(&octa::ui::status_bar::format_number(
-                octa::formats::initial_load_rows().saturating_sub(1).max(1)
+            .contains(&dbmaster::ui::status_bar::format_number(
+                dbmaster::formats::initial_load_rows().saturating_sub(1).max(1)
             ))
     );
 }
@@ -390,13 +393,13 @@ fn a_cut_result_says_it_has_more() {
 #[test]
 fn a_sqlite_tab_is_analysed_on_its_loaded_rows_without_a_note() {
     let mut sqlite = conn();
-    sqlite.engine = octa::db::DbEngine::Sqlite;
+    sqlite.engine = dbmaster::db::DbEngine::Sqlite;
     let tab = db_tab(true);
     assert!(server_sources_for(&[&tab], true, std::slice::from_ref(&sqlite)).is_none());
     // The note says "not all on one connection", which is not why.
     assert!(!mixed_sources(&[&tab], true, std::slice::from_ref(&sqlite)));
     // DuckDB still goes to the server.
     let mut duck = conn();
-    duck.engine = octa::db::DbEngine::DuckDb;
+    duck.engine = dbmaster::db::DbEngine::DuckDb;
     assert!(server_sources_for(&[&tab], true, std::slice::from_ref(&duck)).is_some());
 }

@@ -1,7 +1,7 @@
 //! MCP tool: `calculate_column` - add a rank, row number, running total,
 //! percent of total or change-to-previous column and write the result. A
 //! write tool (dropped under `--mcp-read-only`). Same engine as the GUI
-//! dialog and `octa --calculate`.
+//! dialog and `dbmaster --calculate`.
 
 use std::path::PathBuf;
 
@@ -10,7 +10,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::calculated::{CalcByName, CalcExtras, CalcKind, add_calculated_column};
+use dbmaster::data::calculated::{CalcByName, CalcExtras, CalcKind, add_calculated_column};
 
 use crate::mcp::OctaMcpServer;
 
@@ -69,7 +69,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     ctx.ensure_readable(&p.path)?;
     let mut table = read_with_registry(&p.path, None)?;
     if table.db_meta.is_some() {

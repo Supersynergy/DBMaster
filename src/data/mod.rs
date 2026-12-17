@@ -13,9 +13,11 @@ pub mod column_list;
 pub mod compare;
 pub mod compare_schemas;
 pub mod conditional_format;
+pub(crate) mod contact_links;
 pub mod copy_formats;
 pub mod correlation;
 pub mod country_match;
+pub mod custom_order;
 pub mod date_infer;
 pub mod decimal;
 pub mod dedupe;
@@ -50,6 +52,7 @@ pub mod json_util;
 pub mod links;
 pub mod lookups;
 pub mod mark_filter;
+pub mod merge_duplicates;
 pub mod merge_versions;
 pub mod mermaid;
 pub mod missingness;
@@ -65,6 +68,7 @@ pub mod partition;
 pub mod pdf_export;
 pub mod pdf_markdown;
 pub mod pii;
+pub mod pii_map;
 pub mod pivot;
 pub mod predicate_filter;
 pub mod problem_nav;
@@ -84,7 +88,11 @@ pub mod schema_drift;
 pub mod schema_export;
 pub mod search;
 pub mod seasonality;
+pub mod sepa;
 pub mod shapes;
+pub mod sheet_origin;
+pub mod source_search;
+pub mod sources;
 pub mod spatial_join;
 pub mod summary;
 pub mod tab_memory;
@@ -99,29 +107,34 @@ pub mod transpose;
 pub mod trim;
 pub mod union;
 pub mod unique_columns;
+pub mod unit_convert;
 pub mod units;
 pub mod validate_schema;
 pub mod validation;
 pub mod value_frequency;
+pub mod zone_save;
 
 pub use formulas::{
     FormulaBadCell, FormulaOutcome, evaluate_formula, evaluate_formula_with_diagnostics,
 };
+pub use sheet_origin::SheetOrigin;
 pub use table_edits::{EditColRef, EditOp, apply_edit_ops, compute_column_values};
 
 use std::collections::HashMap;
 
 mod cell_value;
-mod row_key_encoding;
 mod marks;
+mod row_key_encoding;
 mod undo;
 mod view_enums;
 
 pub use cell_value::{
     BinaryDisplayMode, CellValue, TextOrder, can_convert_value, canonical_datetime,
     cmp_cell_values, cmp_cell_values_in, column_type_from_cells, convert_value, hex_decode,
-    is_numeric_data_type, is_right_aligned_type, timestamp_timezone, wildcard_to_regex,
+    is_numeric_data_type, is_right_aligned_type, is_variant_type, timestamp_timezone, type_label,
+    whole_numbers, wildcard_to_regex,
 };
+pub use custom_order::SortSpec;
 pub use marks::{MarkColor, MarkKey};
 pub use undo::UndoAction;
 pub use view_enums::{
@@ -185,6 +198,13 @@ pub struct DataTable {
     pub source_path: Option<String>,
     /// Format name that produced this table
     pub format_name: Option<String>,
+    /// The character set the source file was read in, when it was not UTF-8:
+    /// a WHATWG name such as `"windows-1252"` or `"UTF-16LE"`. A plain Save of
+    /// a text format writes it back in this character set. `Some("UTF-8")`
+    /// is a UTF-8 file with damaged bytes (detected, or forced UTF-8), read
+    /// through a UTF-8 copy with those bytes replaced by U+FFFD. `None` = valid UTF-8,
+    /// or a format that is not text.
+    pub source_charset: Option<&'static str>,
     /// Whether structural changes have been made (add/delete/move rows/cols)
     pub structural_changes: bool,
     /// Total row count in the source file (when loading was truncated)
@@ -210,6 +230,10 @@ pub struct DataTable {
     /// where the two rules live that keep a stale formula off the screen and
     /// out of a saved file.
     pub formulas: HashMap<(usize, usize), String>,
+    /// Where a table read from a worksheet sits on its sheet, for a save that
+    /// writes only the changed cells back (`sheet_origin.rs`). Set by the
+    /// Excel reader, `None` for every other source.
+    pub sheet_origin: Option<SheetOrigin>,
 }
 
 /// Whether two paths name one file, by any spelling. A file that does not exist yet
@@ -230,6 +254,7 @@ impl DataTable {
             edits: HashMap::new(),
             source_path: None,
             format_name: None,
+            source_charset: None,
             structural_changes: false,
             total_rows: None,
             row_offset: 0,
@@ -239,6 +264,7 @@ impl DataTable {
             redo_stack: Vec::new(),
             db_meta: None,
             formulas: std::collections::HashMap::new(),
+            sheet_origin: None,
         }
     }
 
@@ -291,6 +317,69 @@ impl DataTable {
                  the command line.",
                 source.display()
             );
+        }
+        Ok(())
+    }
+
+    /// Whether column `col` belongs to the database table behind these rows and
+    /// holds [`VARIANT`](is_variant_type) values, which cannot be written back.
+    /// Giving it another type unlocks it: it then saves as that type.
+    pub fn column_is_locked(&self, col: usize) -> bool {
+        self.columns.get(col).is_some_and(|c| {
+            is_variant_type(&c.data_type)
+                && self
+                    .db_meta
+                    .as_ref()
+                    .is_some_and(|m| m.original_columns.contains(&c.name))
+        })
+    }
+
+    /// Refuses when a save of these rows (edits applied) would have to write a
+    /// `VARIANT` value: a changed cell, a filled cell of a new row, or a column
+    /// the table does not have under that name. Asked before anything is written.
+    /// `on_server` names columns that are one whatever type they have here: a
+    /// retype in a connection's tab changes nothing on the other side.
+    pub fn refuse_variant_changes(&self, on_server: &[String]) -> anyhow::Result<()> {
+        let Some(meta) = &self.db_meta else {
+            return Ok(());
+        };
+        for (c, column) in self.columns.iter().enumerate() {
+            let on_server = on_server.contains(&column.name);
+            if !on_server && !is_variant_type(&column.data_type) {
+                continue;
+            }
+            let Some(base) = meta.original_columns.iter().position(|n| *n == column.name) else {
+                anyhow::bail!(
+                    "Column \"{}\" is a VARIANT, which DBMaster can only read, so it cannot be added \
+                     or renamed. Nothing was saved. Change its type to Text to save it as text.",
+                    column.name
+                );
+            };
+            let changed = (0..self.row_count())
+                .filter(|&r| {
+                    let now = self.get(r, c).unwrap_or(&CellValue::Null);
+                    let before = meta
+                        .row_tags
+                        .get(r)
+                        .copied()
+                        .flatten()
+                        .and_then(|tag| meta.original.get(&tag)?.get(base))
+                        .unwrap_or(&CellValue::Null);
+                    now != before
+                })
+                .count();
+            if changed > 0 {
+                anyhow::bail!(
+                    "Column \"{}\" is a VARIANT, which DBMaster can only read, and {changed} of its \
+                     cells were changed. Nothing was saved. Undo those changes{}.",
+                    column.name,
+                    if on_server {
+                        ""
+                    } else {
+                        ", or change the column's type to Text to save it as text"
+                    }
+                );
+            }
         }
         Ok(())
     }
@@ -380,6 +469,17 @@ impl DataTable {
         self.edits.clear();
     }
 
+    /// The per-row identity of rows read from a database or a worksheet: the
+    /// one list structural row edits keep in step with `rows`. A table has one
+    /// or the other, never both.
+    pub(crate) fn row_tags_mut(&mut self) -> Option<&mut Vec<Option<i64>>> {
+        match (&mut self.db_meta, &mut self.sheet_origin) {
+            (Some(m), _) => Some(&mut m.row_tags),
+            (None, Some(o)) => Some(&mut o.row_tags),
+            (None, None) => None,
+        }
+    }
+
     /// Insert a new empty row at the given index.
     /// If index >= row_count, appends at the end.
     pub fn insert_row(&mut self, index: usize) {
@@ -390,8 +490,8 @@ impl DataTable {
         self.redo_stack.clear();
         self.hidden_rows_after_insert(idx);
         self.rows.insert(idx, row);
-        if let Some(meta) = self.db_meta.as_mut() {
-            meta.row_tags.insert(idx, None);
+        if let Some(tags) = self.row_tags_mut() {
+            tags.insert(idx.min(tags.len()), None);
         }
         // Shift edits at or after the insertion point down by 1
         let mut new_edits = HashMap::new();
@@ -430,7 +530,9 @@ impl DataTable {
             let db_tag = self
                 .db_meta
                 .as_ref()
-                .and_then(|m| m.row_tags.get(index).copied())
+                .map(|m| &m.row_tags)
+                .or(self.sheet_origin.as_ref().map(|o| &o.row_tags))
+                .and_then(|tags| tags.get(index).copied())
                 .flatten();
             self.undo_stack.push(UndoAction::DeleteRow {
                 index,
@@ -439,10 +541,10 @@ impl DataTable {
             });
             self.redo_stack.clear();
             self.rows.remove(index);
-            if let Some(meta) = self.db_meta.as_mut()
-                && index < meta.row_tags.len()
+            if let Some(tags) = self.row_tags_mut()
+                && index < tags.len()
             {
-                meta.row_tags.remove(index);
+                tags.remove(index);
             }
             // Clean up edits referencing this row or higher
             let mut new_edits = HashMap::new();
@@ -477,6 +579,30 @@ impl DataTable {
         }
     }
 
+    /// Insert a text column already holding `values`. They go straight into the
+    /// rows, with one `ConvertColumn` undo entry carrying them, so redo restores
+    /// them and no cell counts as hand-edited. Two undo entries: the caller
+    /// folds them into its own step.
+    pub(crate) fn insert_text_column(
+        &mut self,
+        index: usize,
+        name: String,
+        values: Vec<CellValue>,
+    ) {
+        let idx = index.min(self.columns.len());
+        self.insert_column(idx, name, "Utf8".into());
+        for (row, value) in self.rows.iter_mut().zip(&values) {
+            row[idx] = value.clone();
+        }
+        self.undo_stack.push(UndoAction::ConvertColumn {
+            col_idx: idx,
+            old_type: "Utf8".into(),
+            new_type: "Utf8".into(),
+            old_values: vec![CellValue::Null; values.len()],
+            new_values: values,
+        });
+    }
+
     /// Insert a new column at the given index with a given name and data type.
     /// If index >= col_count, appends at the end.
     pub fn insert_column(&mut self, index: usize, name: String, data_type: String) {
@@ -489,6 +615,7 @@ impl DataTable {
         });
         self.redo_stack.clear();
         self.columns.insert(idx, ColumnInfo { name, data_type });
+        self.col_tag_insert(idx, None);
         for row in &mut self.rows {
             row.insert(idx, CellValue::Null);
         }
@@ -521,6 +648,7 @@ impl DataTable {
     pub fn delete_column(&mut self, col_idx: usize) {
         self.structural_changes = true;
         if col_idx < self.columns.len() {
+            let col_tag = self.col_tag_remove(col_idx);
             let col_info = &self.columns[col_idx];
             let col_data: Vec<CellValue> = (0..self.rows.len())
                 .map(|r| self.get(r, col_idx).cloned().unwrap_or(CellValue::Null))
@@ -530,6 +658,7 @@ impl DataTable {
                 name: col_info.name.clone(),
                 data_type: col_info.data_type.clone(),
                 data: col_data,
+                col_tag,
             });
             self.redo_stack.clear();
             self.columns.remove(col_idx);
@@ -644,6 +773,8 @@ impl DataTable {
             return;
         }
 
+        self.col_tags_permute(order);
+
         // Reorder column metadata
         let old_cols = self.columns.clone();
         for (new_pos, &old_pos) in order.iter().enumerate() {
@@ -716,11 +847,11 @@ impl DataTable {
             .map(|&old| std::mem::take(&mut old_rows[old]))
             .collect();
 
-        if let Some(meta) = self.db_meta.as_mut()
-            && meta.row_tags.len() == n
+        if let Some(tags) = self.row_tags_mut()
+            && tags.len() == n
         {
-            let old_tags = std::mem::take(&mut meta.row_tags);
-            meta.row_tags = order.iter().map(|&old| old_tags[old]).collect();
+            let old_tags = std::mem::take(tags);
+            *tags = order.iter().map(|&old| old_tags[old]).collect();
         }
 
         if !self.edits.is_empty() {
@@ -775,11 +906,14 @@ impl DataTable {
     /// stable sort keeps the relative order of rows that are equal on every key.
     /// `text_order` decides how text compares; see [`TextOrder`].
     pub fn sort_rows_by_columns(&mut self, keys: &[(usize, bool)], text_order: TextOrder) {
-        let valid: Vec<(usize, bool)> = keys
-            .iter()
-            .copied()
-            .filter(|&(c, _)| c < self.columns.len())
-            .collect();
+        let keys: Vec<SortSpec> = keys.iter().map(|&(c, asc)| SortSpec::new(c, asc)).collect();
+        self.sort_rows_by(&keys, text_order);
+    }
+
+    /// [`Self::sort_rows_by_columns`] where a key may carry its own order of
+    /// values (see [`custom_order`]).
+    pub fn sort_rows_by(&mut self, keys: &[SortSpec], text_order: TextOrder) {
+        let valid: Vec<&SortSpec> = keys.iter().filter(|k| k.col < self.columns.len()).collect();
         if valid.is_empty() || self.rows.is_empty() {
             return;
         }
@@ -787,29 +921,63 @@ impl DataTable {
         self.apply_edits();
         self.structural_changes = true;
 
-        // A decimal's cells can be text, and text order puts 10.00 before 9.00.
-        let is_decimal: Vec<bool> = valid
-            .iter()
-            .map(|&(c, _)| decimal::decimal_parts(&self.columns[c].data_type).is_some())
-            .collect();
         let mut order: Vec<usize> = (0..self.rows.len()).collect();
+        self.sort_order(&mut order, &valid, text_order, |r, c| self.rows[r].get(c));
+        self.record_row_order(&order, Some((valid[0].col, valid[0].ascending)));
+        self.apply_row_order(&order);
+    }
+
+    /// Sort a display projection without mutating table data or edits.
+    pub fn sort_row_indices(
+        &self,
+        rows: &mut [usize],
+        keys: &[(usize, bool)],
+        text_order: TextOrder,
+    ) {
+        let specs: Vec<_> = keys.iter().filter(|(c, _)| *c < self.columns.len()).map(|&(c, asc)| SortSpec::new(c, asc)).collect();
+        let valid: Vec<_> = specs.iter().collect();
+        self.sort_order(rows, &valid, text_order, |r, c| self.get(r, c));
+    }
+
+    fn sort_order<'a>(
+        &'a self,
+        order: &mut [usize],
+        valid: &[&SortSpec],
+        text_order: TextOrder,
+        get: impl Fn(usize, usize) -> Option<&'a CellValue>,
+    ) {
+        // A decimal's cells can be text, and text order puts 10.00 before 9.00.
+        let is_decimal: Vec<_> = valid
+            .iter()
+            .map(|k| decimal::decimal_parts(&self.columns[k.col].data_type).is_some())
+            .collect();
+        let ranks: Vec<Option<Vec<Option<usize>>>> = valid
+            .iter()
+            .map(|k| (!k.order.is_empty()).then(|| custom_order::ranks(self, k.col, &k.order)))
+            .collect();
+        if valid.is_empty() {
+            return;
+        }
         order.sort_by(|&a, &b| {
-            for (&(col_idx, ascending), &is_decimal) in valid.iter().zip(&is_decimal) {
-                let va = self.rows[a].get(col_idx).unwrap_or(&CellValue::Null);
-                let vb = self.rows[b].get(col_idx).unwrap_or(&CellValue::Null);
-                let cmp = is_decimal
-                    .then(|| decimal::cmp_decimal(va, vb))
-                    .flatten()
-                    .unwrap_or_else(|| cmp_cell_values_in(va, vb, text_order));
-                let cmp = if ascending { cmp } else { cmp.reverse() };
+            for ((k, &is_decimal), ranks) in valid.iter().zip(&is_decimal).zip(&ranks) {
+                let listed = ranks
+                    .as_ref()
+                    .and_then(|r| custom_order::cmp_ranks(r[a], r[b], k.ascending));
+                let cmp = listed.unwrap_or_else(|| {
+                    let va = get(a, k.col).unwrap_or(&CellValue::Null);
+                    let vb = get(b, k.col).unwrap_or(&CellValue::Null);
+                    let cmp = is_decimal
+                        .then(|| decimal::cmp_decimal(va, vb))
+                        .flatten()
+                        .unwrap_or_else(|| cmp_cell_values_in(va, vb, text_order));
+                    if k.ascending { cmp } else { cmp.reverse() }
+                });
                 if cmp != std::cmp::Ordering::Equal {
                     return cmp;
                 }
             }
             std::cmp::Ordering::Equal
         });
-        self.record_row_order(&order, Some(valid[0]));
-        self.apply_row_order(&order);
     }
 
     /// The applied primary key survives edits outside that column. Structural
@@ -941,6 +1109,7 @@ impl DataTable {
             rows,
             source_path: self.source_path.clone(),
             format_name: self.format_name.clone(),
+            source_charset: self.source_charset,
             structural_changes: true,
             ..Self::empty()
         }

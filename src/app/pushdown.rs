@@ -5,17 +5,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui;
-use octa::data::DataTable;
-use octa::data::correlation::{CorrMatrix, CorrMethod};
-use octa::data::quality::QualityReport;
-use octa::data::value_frequency::{BinningMode, ValueFrequency};
-use octa::db::DbConnection;
-use octa::db::pushdown::{LocalParts, ServerSource};
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::DataTable;
+use dbmaster::data::correlation::{CorrMatrix, CorrMethod};
+use dbmaster::data::quality::QualityReport;
+use dbmaster::data::value_frequency::{BinningMode, ValueFrequency};
+use dbmaster::db::DbConnection;
+use dbmaster::db::pushdown::{LocalParts, ServerSource};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
+use super::rows_behind::DrillSpec;
 use super::state::{DbOrigin, OctaApp, TabState};
 
 /// The one place that decides whether an analysis runs on the server.
@@ -163,19 +164,59 @@ pub(crate) fn spawn_local_task<T: Send + 'static>(
 pub(crate) fn spawn_local_fallible<T: Send + 'static>(
     work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> ServerTask<T> {
-    let load = super::state::DbLoadJob::new(String::new());
+    spawn_local_cancellable(String::new(), |_, _, _| work())
+}
+
+/// A local analysis on a private connection can register its interrupter
+/// once connected. Dropping the owner discards and interrupts just this job.
+pub(crate) fn spawn_local_cancellable<T: Send + 'static>(
+    hint: String,
+    work: impl FnOnce(&AtomicBool, &super::sql_panel::SharedCancel, Arc<AtomicBool>) -> anyhow::Result<T>
+        + Send
+        + 'static,
+) -> ServerTask<T> {
+    let load = super::state::DbLoadJob::new(hint);
     let finished = load.finished.clone();
+    let stop = load.cancelled.clone();
+    let cancel = load.cancel.clone();
     let slot: TaskSlot<T> = Arc::new(Mutex::new(None));
     let out = slot.clone();
     std::thread::spawn(move || {
         // Raised last, also on a panic: the poll reads that as "stopped".
-        let _done = crate::app::flag_guard::FlagOnDrop::new(finished, true);
-        let v = work().map_err(|e| format!("{e:#}"));
+        let _done = crate::app::flag_guard::FlagOnDrop::new(finished.clone(), true);
+        let v = work(&stop, &cancel, finished).map_err(|e| format!("{e:#}"));
+        if let Ok(mut handle) = cancel.lock() {
+            *handle = None;
+        }
         if let Ok(mut g) = out.lock() {
             *g = Some(v);
         }
     });
     ServerTask { load, slot }
+}
+
+/// Only for private DuckDB connections. An interrupt fired just before the
+/// statement starts can be a no-op; keep interrupting until the worker exits.
+/// The cancellation helper starts at most once and never touches another job.
+pub(crate) fn private_duckdb_cancel(
+    finished: Arc<AtomicBool>,
+    interrupt: impl Fn() + Send + Sync + 'static,
+) -> Box<dyn Fn() + Send> {
+    let interrupt = Arc::new(interrupt);
+    let started = AtomicBool::new(false);
+    Box::new(move || {
+        interrupt();
+        if !started.swap(true, Ordering::AcqRel) {
+            let finished = finished.clone();
+            let interrupt = interrupt.clone();
+            std::thread::spawn(move || {
+                while !finished.load(Ordering::Acquire) {
+                    interrupt();
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            });
+        }
+    })
 }
 
 impl OctaApp {
@@ -190,7 +231,7 @@ impl OctaApp {
         &self,
         conn: DbConnection,
         hint: String,
-        mut work: impl FnMut(&mut dyn octa::db::DbConnector, &AtomicBool) -> anyhow::Result<T>
+        mut work: impl FnMut(&mut dyn dbmaster::db::DbConnector, &AtomicBool) -> anyhow::Result<T>
         + Send
         + 'static,
     ) -> ServerTask<T> {
@@ -206,13 +247,13 @@ impl OctaApp {
             // First, so it is raised last, after the slot is filled, and also
             // on a panic: the poll reads "finished, slot empty" as a crash.
             let _done = crate::app::flag_guard::FlagOnDrop::new(finished, true);
-            let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
-            let ssh = octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+            let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+            let ssh = dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
             let res = cache
                 .with_conn(&conn, secret.as_deref(), ssh.as_deref(), |c| {
                     // Before the handle goes in: a retry after Cancel must
                     // neither re-run `work` nor leave a handle behind.
-                    octa::db::pushdown::check_cancel(&stop)?;
+                    dbmaster::db::pushdown::check_cancel(&stop)?;
                     if let Ok(mut s) = cancel_slot.lock() {
                         *s = c.cancel_handle();
                     }
@@ -237,6 +278,7 @@ impl OctaApp {
     pub(crate) fn dialog_tasks(&self) -> Vec<&super::state::DbLoadJob> {
         let keys = self.join_keys_dialog.as_ref();
         [
+            self.full_table_formula_dialog.as_ref().and_then(|d| d.load()),
             keys.and_then(|d| d.counting.as_ref()).map(|s| &s.load),
             keys.and_then(|d| d.server.as_ref()).map(|s| &s.load),
             self.join_diag_dialog
@@ -277,10 +319,12 @@ impl OctaApp {
                 .and_then(|cs| cs.task.as_ref())
                 .map(|s| &s.load)
         }))
+        .chain(self.rows_behind_job.as_ref().map(|j| &j.task.load))
+        // A query reaching its libraries: a connection or a fetch.
         .chain(
             self.tabs
                 .iter()
-                .filter_map(|t| t.sql_import.as_ref().map(|i| &i.task.load)),
+                .filter_map(|t| t.sql_job.as_ref().and_then(|j| j.library_task())),
         )
         .collect()
     }
@@ -295,14 +339,14 @@ pub(crate) struct DialogNote {
     pub(crate) local: Vec<String>,
     /// Loaded rows those parts saw.
     pub(crate) loaded: usize,
-    pub(crate) engine: Option<octa::db::DbEngine>,
+    pub(crate) engine: Option<dbmaster::db::DbEngine>,
     /// Join key finder, "Only the likely pairs".
     pub(crate) rescored: bool,
 }
 
 impl DialogNote {
     pub(crate) fn lines(&self) -> Vec<String> {
-        let n = octa::ui::status_bar::format_number;
+        let n = dbmaster::ui::status_bar::format_number;
         let mut out = vec![t("pushdown.dialog_server")];
         if !self.local.is_empty() {
             out.push(
@@ -329,7 +373,7 @@ impl DialogNote {
 pub(crate) fn dialog_note_ui(ui: &mut egui::Ui, note: &DialogNote) {
     let colour = ui.visuals().weak_text_color();
     for line in note.lines() {
-        octa::ui::message::selectable_message(ui, colour, &line);
+        dbmaster::ui::message::selectable_message(ui, colour, &line);
     }
 }
 
@@ -349,7 +393,7 @@ pub(crate) fn server_status_ui(
 ) -> ServerUi {
     let mut act = ServerUi::Idle;
     if running {
-        octa::ui::control_row::control_row(ui, |ui| {
+        dbmaster::ui::control_row::control_row(ui, |ui| {
             ui.spinner();
             ui.label(t("pushdown.running"));
             if ui
@@ -362,7 +406,7 @@ pub(crate) fn server_status_ui(
         });
     } else if let Some(e) = error {
         let colour = ui.visuals().error_fg_color;
-        octa::ui::message::selectable_message(ui, colour, e);
+        dbmaster::ui::message::selectable_message(ui, colour, e);
         if offer_local
             && ui
                 .button(t("pushdown.run_local"))
@@ -387,10 +431,10 @@ pub(crate) fn column_pairs(widths: &[usize]) -> usize {
 /// The Join key finder's question before a whole-table run, in plain
 /// words: each table's rows, the pairs, what is read, what it may cost.
 pub(crate) fn cost_lines(
-    tables: &[(String, octa::db::pushdown::row_estimate::RowCount)],
+    tables: &[(String, dbmaster::db::pushdown::row_estimate::RowCount)],
     pairs: usize,
 ) -> Vec<String> {
-    let n = octa::ui::status_bar::format_number;
+    let n = dbmaster::ui::status_bar::format_number;
     let mut out: Vec<String> = tables
         .iter()
         .map(|(name, rc)| {
@@ -412,7 +456,7 @@ pub(crate) fn cost_lines(
 /// Find lookup tables' question before Show breaking rows / Split out
 /// after a server result.
 pub(crate) fn fetch_prompt_lines(loaded: usize, total: usize) -> Vec<String> {
-    let n = octa::ui::status_bar::format_number;
+    let n = dbmaster::ui::status_bar::format_number;
     vec![
         t("pushdown.fetch_body")
             .replace("{total}", &n(total))
@@ -456,7 +500,7 @@ impl SourceKey {
 pub(crate) struct PushdownNote {
     pub(crate) total: usize,
     pub(crate) loaded: usize,
-    pub(crate) engine: octa::db::DbEngine,
+    pub(crate) engine: dbmaster::db::DbEngine,
     pub(crate) local: LocalParts,
     pub(crate) unsaved_edits: bool,
     pub(crate) source: SourceKey,
@@ -473,7 +517,7 @@ pub(crate) struct NoteLines {
 
 impl PushdownNote {
     pub(crate) fn lines(&self) -> NoteLines {
-        let n = octa::ui::status_bar::format_number;
+        let n = dbmaster::ui::status_bar::format_number;
         NoteLines {
             server: t("pushdown.note_server").replace("{total}", &n(self.total)),
             local: (!self.local.is_empty()).then(|| {
@@ -498,7 +542,7 @@ impl PushdownNote {
             unsaved: self.unsaved_edits.then(|| t("pushdown.note_unsaved")),
             more: self.more.then(|| {
                 let cap =
-                    octa::db::pushdown::lookups::fetch_cap(octa::formats::initial_load_rows());
+                    dbmaster::db::pushdown::lookups::fetch_cap(dbmaster::formats::initial_load_rows());
                 t("pushdown.note_more").replace("{n}", &n(cap))
             }),
         }
@@ -508,19 +552,42 @@ impl PushdownNote {
 /// A Pivot, Resample or Rolling window run on the server.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ReshapeSpec {
-    Pivot(octa::db::pushdown::pivot::PivotSpec),
+    Pivot(dbmaster::db::pushdown::pivot::PivotSpec),
     Resample {
         /// Every column of the tab, for the bucket column's name.
         columns: Vec<String>,
-        spec: octa::data::timeseries::ResampleSpec,
+        spec: dbmaster::data::timeseries::ResampleSpec,
     },
     Rolling {
-        spec: octa::data::timeseries::RollingSpec,
+        spec: dbmaster::data::timeseries::RollingSpec,
         /// The table key, ordering rows of equal time.
         tie: Vec<String>,
         /// Counted for the question before it ran: the note's total.
         total: usize,
     },
+}
+
+impl ReshapeSpec {
+    /// What a Pivot's result remembers; the other reshapes have no rows
+    /// behind a number.
+    fn drill_spec(&self) -> Option<DrillSpec> {
+        match self {
+            Self::Pivot(p) => Some(DrillSpec::pivot(
+                &p.columns, &p.on, &p.value, p.agg, &p.group,
+            )),
+            Self::Resample { .. } | Self::Rolling { .. } => None,
+        }
+    }
+}
+
+impl PushdownKind {
+    fn drill_spec(&self) -> Option<DrillSpec> {
+        match self {
+            Self::Summary => Some(DrillSpec::Summary),
+            Self::Reshape(job) => job.spec.drill_spec(),
+            Self::Quality(_) | Self::Correlation(_) => None,
+        }
+    }
 }
 
 /// A reshape and what "Run on loaded rows" does instead: the file path's
@@ -537,7 +604,7 @@ pub(crate) struct ReshapeJob {
 pub(crate) enum PushdownKind {
     Summary,
     /// The Quality Report, judging shapes at this detail.
-    Quality(octa::data::shapes::ShapeDetail),
+    Quality(dbmaster::data::shapes::ShapeDetail),
     Correlation(CorrMethod),
     Reshape(Box<ReshapeJob>),
 }
@@ -556,6 +623,8 @@ pub(crate) struct PushdownJob {
     kind: PushdownKind,
     note: PushdownNote,
     source_label: String,
+    /// The source and settings a Summary or a Pivot remembers.
+    drill: Option<super::rows_behind::DrillSource>,
     /// Spinner hint, exit flag, cancel closure and Cancel flag. Its own slot,
     /// not `db_load_job`, so table reads cannot overwrite it.
     pub(crate) load: super::state::DbLoadJob,
@@ -597,6 +666,9 @@ impl OctaApp {
             more: false,
         };
         let source_label = tab.result_source_label();
+        let drill = kind
+            .drill_spec()
+            .map(|spec| self.drill_source(spec, Some(src.clone())));
         let enabled = self.settings.summary_stats.clone();
         let settings = self.settings.clone();
         let cache = self.db_conn_cache.clone();
@@ -609,19 +681,19 @@ impl OctaApp {
         let out = slot.clone();
         let ctx = ctx.clone();
         let job_kind = kind.clone();
-        let cap = octa::db::pushdown::lookups::fetch_cap(octa::formats::initial_load_rows());
+        let cap = dbmaster::db::pushdown::lookups::fetch_cap(dbmaster::formats::initial_load_rows());
         std::thread::spawn(move || {
             // First, so it is raised last, after the slot is filled, and also
             // on a panic: the drain reads "finished, slot empty" as a crash.
             let _done = crate::app::flag_guard::FlagOnDrop::new(finished, true);
-            let secret = octa::ui::settings::db_secrets::get_db_secret(&src.conn.id, &settings);
-            let ssh = octa::ui::settings::db_secrets::get_ssh_secret(&src.conn.id, &settings);
+            let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&src.conn.id, &settings);
+            let ssh = dbmaster::ui::settings::db_secrets::get_ssh_secret(&src.conn.id, &settings);
             let res = cache
                 .with_conn(&src.conn, secret.as_deref(), ssh.as_deref(), |c| {
                     if let Ok(mut s) = cancel_slot.lock() {
                         *s = c.cancel_handle();
                     }
-                    use octa::db::pushdown as p;
+                    use dbmaster::db::pushdown as p;
                     // Checks `stop` first, which also ends `with_conn`'s one
                     // retry after a Cancel.
                     let total = match &kind {
@@ -648,7 +720,7 @@ impl OctaApp {
                                 // in-memory engine does: Postgres NUMERIC and MySQL
                                 // DECIMAL arrive as Utf8.
                                 let cols: Vec<_> =
-                                    octa::data::correlation::numeric_columns(&loaded)
+                                    dbmaster::data::correlation::numeric_columns(&loaded)
                                         .into_iter()
                                         .map(|i| loaded.columns[i].clone())
                                         .collect();
@@ -710,6 +782,7 @@ impl OctaApp {
             kind: job_kind,
             note,
             source_label,
+            drill,
             load,
             slot,
         });
@@ -739,7 +812,9 @@ impl OctaApp {
                 };
                 match (output, job.kind) {
                     (PushdownOutput::Summary(table), _) => {
-                        self.push_summary_tab(table, &job.source_label, None, Some(note))
+                        if let Some(drill) = job.drill {
+                            self.push_summary_tab(table, None, Some(note), drill)
+                        }
                     }
                     (PushdownOutput::Quality(report), _) => {
                         self.push_quality_tabs(report, &job.source_label, None, Some(note))
@@ -749,7 +824,7 @@ impl OctaApp {
                     }
                     (PushdownOutput::Table(table, more), PushdownKind::Reshape(r)) => {
                         let note = PushdownNote { more, ..note };
-                        self.push_reshape_tab(table, &r.label, &job.source_label, note)
+                        self.push_reshape_tab(table, &r.label, &job.source_label, note, job.drill)
                     }
                     (PushdownOutput::Table(..), _) => {}
                     (PushdownOutput::Correlation(_), _) => {}
@@ -813,10 +888,10 @@ impl OctaApp {
                     .max_height(160.0)
                     .show(ui, |ui| {
                         let colour = ui.visuals().error_fg_color;
-                        octa::ui::message::selectable_message(ui, colour, &err.message);
+                        dbmaster::ui::message::selectable_message(ui, colour, &err.message);
                     });
                 ui.add_space(12.0);
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     let b = ui.add_enabled(source_open, egui::Button::new(t("pushdown.run_local")));
                     run_local = b.clicked();
                     if source_open {
@@ -858,7 +933,14 @@ impl OctaApp {
                     PushdownKind::Quality(_) => self.open_quality_tab_local(),
                     PushdownKind::Correlation(m) => self.open_correlation_tab_local(m),
                     PushdownKind::Reshape(r) => {
-                        self.open_reshape_tab_local(&r.local_sql, &r.label, r.failed_key, None)
+                        let pivot = r.spec.drill_spec();
+                        self.open_reshape_tab_local(
+                            &r.local_sql,
+                            &r.label,
+                            r.failed_key,
+                            None,
+                            pivot,
+                        )
                     }
                 }
             }
@@ -979,14 +1061,14 @@ impl OctaApp {
             // First, so it is raised last, after the slot is filled, and also
             // on a panic: the poll reads "finished, slot empty" as a crash.
             let _done = crate::app::flag_guard::FlagOnDrop::new(finished, true);
-            let secret = octa::ui::settings::db_secrets::get_db_secret(&src.conn.id, &settings);
-            let ssh = octa::ui::settings::db_secrets::get_ssh_secret(&src.conn.id, &settings);
+            let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&src.conn.id, &settings);
+            let ssh = dbmaster::ui::settings::db_secrets::get_ssh_secret(&src.conn.id, &settings);
             let res = cache
                 .with_conn(&src.conn, secret.as_deref(), ssh.as_deref(), |c| {
                     if let Ok(mut s) = cancel_slot.lock() {
                         *s = c.cancel_handle();
                     }
-                    let v = octa::db::pushdown::value_frequency::run(
+                    let v = dbmaster::db::pushdown::value_frequency::run(
                         c, &src, &col, top_n, binning, &stop,
                     );
                     // Done with the connection: a stale handle must never be

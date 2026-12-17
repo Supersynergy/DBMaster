@@ -5,8 +5,8 @@ repeating season, with 80% and 95% ranges. The same model as the chart's
 Forecast; see [Trend, forecast and seasonality](../usage/forecast.md).
 
 ```sh
-octa --forecast monthly_sales.csv --forecast-x month --forecast-y sales
-octa --forecast visits.csv --forecast-x day --forecast-y visits --forecast-periods 14 --forecast-season 7
+dbmaster --forecast monthly_sales.csv --forecast-x month --forecast-y sales
+dbmaster --forecast visits.csv --forecast-x day --forecast-y visits --forecast-periods 14 --forecast-season 7
 ```
 
 ## Flags

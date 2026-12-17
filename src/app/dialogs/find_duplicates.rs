@@ -2,23 +2,25 @@
 //!
 //! Pick N key columns + an output mode, hit **Apply**, and the dialog
 //! marks every duplicate row orange in place, opens a new tab containing
-//! only the duplicates, filters the tab to (non-)repeats, or drops the
-//! repeats keeping the first or last occurrence. The engines live in
-//! `octa::data::duplicates::find_duplicate_rows` and
-//! `octa::data::dedupe::dedupe_dropped_indices`; this file is only the
-//! picker + dispatch.
+//! only the duplicates, filters the tab to (non-)repeats, drops the
+//! repeats keeping the first or last occurrence, or merges each group into
+//! one row by a rule per column. The engines live in
+//! `dbmaster::data::duplicates::find_duplicate_rows`,
+//! `dbmaster::data::dedupe::dedupe_dropped_indices` and
+//! `dbmaster::data::merge_duplicates`; this file is only the picker + dispatch.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::dedupe::KeepWhich;
-use octa::data::duplicates::find_duplicate_rows;
-use octa::data::{CellValue, DataTable, MarkColor, MarkKey};
-use octa::ui::settings::{
+use dbmaster::data::dedupe::KeepWhich;
+use dbmaster::data::duplicates::find_duplicate_rows;
+use dbmaster::data::{CellValue, DataTable, MarkColor, MarkKey};
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
 use super::super::state::{DuplicateFilter, FindDuplicatesMode, OctaApp, TabState};
+use super::merge_rules::{MergeRulesDraft, merge_rules_ui};
 
 #[path = "find_duplicates_review.rs"]
 mod review;
@@ -43,16 +45,22 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
         .collect();
     let mut key_cols = app.tabs[app.active_tab].find_duplicates_key_cols.clone();
     let mut mode = app.tabs[app.active_tab].find_duplicates_mode;
+    let mut merge_draft = app.tabs[app.active_tab].find_duplicates_merge.clone();
     let is_large = app.tabs[app.active_tab].large.is_some();
     let readonly = app.is_readonly();
     let drop_unavailable = review::unavailable(&app.tabs[app.active_tab], readonly);
     // Windowed filtering has no local equivalent. An explicitly selected
     // removal mode stays selected and reports why Preview is unavailable.
-    if is_large
+    if (is_large
         && matches!(
             mode,
             FindDuplicatesMode::FilterDuplicates | FindDuplicatesMode::FilterUnique
-        )
+        ))
+        || ((readonly || is_large)
+            && matches!(
+                mode,
+                FindDuplicatesMode::Drop(_) | FindDuplicatesMode::Merge
+            ))
     {
         mode = FindDuplicatesMode::Highlight;
     }
@@ -64,7 +72,7 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
     let mut size = ctx.data_mut(|d| d.get_temp::<DialogSize>(size_key).unwrap_or_default());
     let minimized = size == DialogSize::Minimized;
 
-    let center = center_on_first_show(ctx, egui::vec2(420.0, 380.0));
+    let center = center_on_first_show(ctx, egui::vec2(420.0, 460.0));
     let window = egui::Window::new("octa_find_duplicates")
         .id(dialog_id)
         .title_bar(false)
@@ -72,7 +80,7 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
     let window = size_dialog_window(ctx, dialog_id, size, window, |w| {
         w.resizable(true)
             .default_width(420.0)
-            .default_height(380.0)
+            .default_height(460.0)
             .min_width(320.0)
             .min_height(220.0)
             .default_pos(center)
@@ -82,7 +90,7 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
         if dialog_header(
             ui,
             "find_duplicates_header",
-            RichText::new(octa::i18n::t("dialog.fd_title")),
+            RichText::new(dbmaster::i18n::t("dialog.fd_title")),
             &mut size,
         ) {
             close_requested = true;
@@ -92,156 +100,181 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
             return;
         }
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(
-                RichText::new(octa::i18n::t("dialog.fd_key_columns"))
-                    .strong()
-                    .size(13.0),
-            );
-            ui.label(
-                RichText::new(octa::i18n::t("dialog.fd_key_desc"))
-                    .size(10.0)
-                    .color(ui.visuals().weak_text_color()),
-            );
-            ui.add_space(4.0);
-
-            ui.horizontal(|ui| {
-                if ui.small_button(octa::i18n::t("dialog.sel_all")).clicked() {
-                    key_cols = (0..col_names.len()).collect();
-                }
-                if ui.small_button(octa::i18n::t("dialog.sel_none")).clicked() {
-                    key_cols.clear();
-                }
-                ui.label(
-                    RichText::new(format!(
-                        "{} {}",
-                        key_cols.len(),
-                        octa::i18n::t("dialog.selected")
-                    ))
-                    .size(10.0)
-                    .color(ui.visuals().weak_text_color()),
-                );
-            });
-            ui.separator();
-
-            egui::ScrollArea::vertical()
-                .max_height(220.0)
-                .show(ui, |ui| {
-                    for (idx, name) in col_names.iter().enumerate() {
-                        let mut on = key_cols.contains(&idx);
-                        if ui.checkbox(&mut on, name).changed() {
-                            if on {
-                                key_cols.insert(idx);
-                            } else {
-                                key_cols.remove(&idx);
-                            }
-                        }
+        egui::Panel::bottom("find_duplicates_footer")
+            .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
+            .show(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    let can_run = !key_cols.is_empty()
+                        && (!matches!(mode, FindDuplicatesMode::Drop(_))
+                            || drop_unavailable.is_none());
+                    let run_btn = ui.add_enabled(
+                        can_run,
+                        egui::Button::new(dbmaster::i18n::t("common.apply")),
+                    );
+                    if run_btn.clicked() {
+                        run_requested = true;
                     }
-                });
-
-            ui.separator();
-            ui.label(
-                RichText::new(octa::i18n::t("dialog.fd_what_to_do"))
-                    .strong()
-                    .size(13.0),
-            );
-            ui.radio_value(
-                &mut mode,
-                FindDuplicatesMode::Highlight,
-                octa::i18n::t("dialog.fd_highlight"),
-            );
-            ui.radio_value(
-                &mut mode,
-                FindDuplicatesMode::NewTab,
-                octa::i18n::t("dialog.fd_new_tab"),
-            );
-            // A large-file tab filters against the file in SQL and never
-            // builds the row vector these two narrow, so they cannot work
-            // there. Greyed with the reason rather than hidden.
-            ui.add_enabled_ui(!is_large, |ui| {
-                ui.radio_value(
-                    &mut mode,
-                    FindDuplicatesMode::FilterDuplicates,
-                    octa::i18n::t("dialog.fd_filter_dups"),
-                )
-                .on_hover_text(octa::i18n::t("dialog.fd_filter_dups_hint"))
-                .on_disabled_hover_text(octa::i18n::t("dialog.fd_filter_large"));
-                ui.radio_value(
-                    &mut mode,
-                    FindDuplicatesMode::FilterUnique,
-                    octa::i18n::t("dialog.fd_filter_unique"),
-                )
-                .on_hover_text(octa::i18n::t("dialog.fd_filter_unique_hint"))
-                .on_disabled_hover_text(octa::i18n::t("dialog.fd_filter_large"));
-            });
-            // Drop is the one mode that edits the table, so it follows the
-            // read-only chokepoint like every other edit path.
-            ui.add_enabled_ui(drop_unavailable.is_none(), |ui| {
-                let dropping = matches!(mode, FindDuplicatesMode::Drop(_));
-                if ui
-                    .radio(dropping, octa::i18n::t("dedupe.title"))
-                    .on_hover_text(octa::i18n::t("dedupe.menu_hint"))
-                    .on_disabled_hover_text(drop_unavailable.as_deref().unwrap_or(""))
-                    .clicked()
-                    && !dropping
-                {
-                    mode = FindDuplicatesMode::Drop(KeepWhich::First);
-                }
-                if dropping {
-                    ui.indent("fd_keep", |ui| {
-                        ui.label(octa::i18n::t("dedupe.keep_label"));
-                        ui.radio_value(
-                            &mut mode,
-                            FindDuplicatesMode::Drop(KeepWhich::First),
-                            octa::i18n::t("dedupe.keep_first"),
+                    if !can_run {
+                        ui.label(
+                            RichText::new(dbmaster::i18n::t("dialog.fd_select_one"))
+                                .size(10.0)
+                                .color(ui.visuals().weak_text_color()),
                         );
-                        ui.radio_value(
-                            &mut mode,
-                            FindDuplicatesMode::Drop(KeepWhich::Last),
-                            octa::i18n::t("dedupe.keep_last"),
-                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
+                            close_requested = true;
+                        }
                     });
-                }
+                });
             });
 
-            ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                let dropping = matches!(mode, FindDuplicatesMode::Drop(_));
-                let can_run = !key_cols.is_empty() && (!dropping || drop_unavailable.is_none());
-                let label = if dropping {
-                    "dialog.pv_preview"
-                } else {
-                    "common.apply"
-                };
-                let run_btn = ui.add_enabled(can_run, egui::Button::new(octa::i18n::t(label)));
-                if ctx.data_mut(|d| {
-                    let restore = d.get_temp::<bool>(review::preview_key()).unwrap_or(false);
-                    d.remove::<bool>(review::preview_key());
-                    restore
-                }) {
-                    run_btn.request_focus();
-                }
-                if run_btn.clicked() {
-                    run_requested = true;
-                }
-                if !can_run {
-                    let why = if dropping && let Some(why) = &drop_unavailable {
-                        why.clone()
-                    } else {
-                        octa::i18n::t("dialog.fd_select_one")
-                    };
+        egui::CentralPanel::default().show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("fd_body")
+                .show(ui, |ui| {
                     ui.label(
-                        RichText::new(why)
+                        RichText::new(dbmaster::i18n::t("dialog.fd_key_columns"))
+                            .strong()
+                            .size(13.0),
+                    );
+                    ui.label(
+                        RichText::new(dbmaster::i18n::t("dialog.fd_key_desc"))
                             .size(10.0)
                             .color(ui.visuals().weak_text_color()),
                     );
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
-                        close_requested = true;
-                    }
+                    ui.add_space(4.0);
+
+                    ui.horizontal(|ui| {
+                        if ui
+                            .small_button(dbmaster::i18n::t("dialog.sel_all"))
+                            .clicked()
+                        {
+                            key_cols = (0..col_names.len()).collect();
+                        }
+                        if ui
+                            .small_button(dbmaster::i18n::t("dialog.sel_none"))
+                            .clicked()
+                        {
+                            key_cols.clear();
+                        }
+                        ui.label(
+                            RichText::new(format!(
+                                "{} {}",
+                                key_cols.len(),
+                                dbmaster::i18n::t("dialog.selected")
+                            ))
+                            .size(10.0)
+                            .color(ui.visuals().weak_text_color()),
+                        );
+                    });
+                    ui.separator();
+
+                    egui::ScrollArea::vertical()
+                        .max_height(220.0)
+                        .show(ui, |ui| {
+                            for (idx, name) in col_names.iter().enumerate() {
+                                let mut on = key_cols.contains(&idx);
+                                if ui.checkbox(&mut on, name).changed() {
+                                    if on {
+                                        key_cols.insert(idx);
+                                    } else {
+                                        key_cols.remove(&idx);
+                                    }
+                                }
+                            }
+                        });
+
+                    ui.separator();
+                    ui.label(
+                        RichText::new(dbmaster::i18n::t("dialog.fd_what_to_do"))
+                            .strong()
+                            .size(13.0),
+                    );
+                    ui.radio_value(
+                        &mut mode,
+                        FindDuplicatesMode::Highlight,
+                        dbmaster::i18n::t("dialog.fd_highlight"),
+                    );
+                    ui.radio_value(
+                        &mut mode,
+                        FindDuplicatesMode::NewTab,
+                        dbmaster::i18n::t("dialog.fd_new_tab"),
+                    );
+                    // A large-file tab filters against the file in SQL and never
+                    // builds the row vector these two narrow, so they cannot work
+                    // there. Greyed with the reason rather than hidden.
+                    ui.add_enabled_ui(!is_large, |ui| {
+                        ui.radio_value(
+                            &mut mode,
+                            FindDuplicatesMode::FilterDuplicates,
+                            dbmaster::i18n::t("dialog.fd_filter_dups"),
+                        )
+                        .on_hover_text(dbmaster::i18n::t("dialog.fd_filter_dups_hint"))
+                        .on_disabled_hover_text(dbmaster::i18n::t("dialog.fd_filter_large"));
+                        ui.radio_value(
+                            &mut mode,
+                            FindDuplicatesMode::FilterUnique,
+                            dbmaster::i18n::t("dialog.fd_filter_unique"),
+                        )
+                        .on_hover_text(dbmaster::i18n::t("dialog.fd_filter_unique_hint"))
+                        .on_disabled_hover_text(dbmaster::i18n::t("dialog.fd_filter_large"));
+                    });
+                    // Drop and Merge edit the table, so they follow the read-only
+                    // chokepoint like every other edit path; a large-file tab holds
+                    // one page, never the rows they would rewrite.
+                    let edit_why = if is_large {
+                        "dialog.fd_filter_large"
+                    } else {
+                        "transform.readonly"
+                    };
+                    ui.add_enabled_ui(!readonly && !is_large, |ui| {
+                        let dropping = matches!(mode, FindDuplicatesMode::Drop(_));
+                        if ui
+                            .radio(dropping, dbmaster::i18n::t("dedupe.title"))
+                            .on_hover_text(dbmaster::i18n::t("dedupe.menu_hint"))
+                            .on_disabled_hover_text(dbmaster::i18n::t(edit_why))
+                            .clicked()
+                            && !dropping
+                        {
+                            mode = FindDuplicatesMode::Drop(KeepWhich::First);
+                        }
+                        if dropping {
+                            ui.indent("fd_keep", |ui| {
+                                ui.label(dbmaster::i18n::t("dedupe.keep_label"));
+                                ui.radio_value(
+                                    &mut mode,
+                                    FindDuplicatesMode::Drop(KeepWhich::First),
+                                    dbmaster::i18n::t("dedupe.keep_first"),
+                                );
+                                ui.radio_value(
+                                    &mut mode,
+                                    FindDuplicatesMode::Drop(KeepWhich::Last),
+                                    dbmaster::i18n::t("dedupe.keep_last"),
+                                );
+                            });
+                        }
+                        let merging = matches!(mode, FindDuplicatesMode::Merge);
+                        if ui
+                            .radio(merging, dbmaster::i18n::t("merge.mode"))
+                            .on_hover_text(dbmaster::i18n::t("merge.mode_hint"))
+                            .on_disabled_hover_text(dbmaster::i18n::t(edit_why))
+                            .clicked()
+                        {
+                            mode = FindDuplicatesMode::Merge;
+                        }
+                        if merging {
+                            ui.indent("fd_merge", |ui| {
+                                merge_rules_ui(
+                                    ui,
+                                    "fd_merge",
+                                    &mut merge_draft,
+                                    &app.tabs[app.active_tab].table,
+                                );
+                            });
+                        }
+                    });
                 });
-            });
         });
     });
 
@@ -265,6 +298,7 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
         let tab = &mut app.tabs[app.active_tab];
         tab.find_duplicates_key_cols = key_cols.clone();
         tab.find_duplicates_mode = mode;
+        tab.find_duplicates_merge = merge_draft.clone();
     }
 
     if close_requested {
@@ -296,7 +330,7 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
 
     if dup_rows.is_empty() {
         app.status_message = Some((
-            octa::i18n::t("dialog.fd_no_dups"),
+            dbmaster::i18n::t("dialog.fd_no_dups"),
             std::time::Instant::now(),
         ));
         app.tabs[app.active_tab].show_find_duplicates = false;
@@ -324,13 +358,14 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
             for row_idx in dup_rows {
                 tab.table.set_mark(MarkKey::Row(row_idx), MarkColor::Orange);
             }
+            tab.configured_colours_changed();
             app.status_message = Some((
                 format!(
                     "{} {} {} {}",
-                    octa::i18n::t("dialog.fd_marked"),
+                    dbmaster::i18n::t("dialog.fd_marked"),
                     dup_count,
-                    octa::i18n::t("dialog.fd_dup_rows_orange"),
-                    octa::i18n::t("dialog.fd_marked_suffix")
+                    dbmaster::i18n::t("dialog.fd_dup_rows_orange"),
+                    dbmaster::i18n::t("dialog.fd_marked_suffix")
                 ),
                 std::time::Instant::now(),
             ));
@@ -358,10 +393,10 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
             app.status_message = Some((
                 format!(
                     "{} {} {} ({}: {})",
-                    octa::i18n::t("dialog.fd_opened"),
+                    dbmaster::i18n::t("dialog.fd_opened"),
                     dup_count,
-                    octa::i18n::t("dialog.fd_in_new_tab"),
-                    octa::i18n::t("dialog.fd_key_label"),
+                    dbmaster::i18n::t("dialog.fd_in_new_tab"),
+                    dbmaster::i18n::t("dialog.fd_key_label"),
                     key_summary
                 ),
                 std::time::Instant::now(),
@@ -383,7 +418,7 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
             tab.duplicate_filter_cache = None;
             tab.filter_dirty = true;
             app.status_message = Some((
-                octa::i18n::t(if keep_duplicates {
+                dbmaster::i18n::t(if keep_duplicates {
                     "dialog.fd_filtered_dups"
                 } else {
                     "dialog.fd_filtered_unique"
@@ -392,7 +427,8 @@ pub(crate) fn render_find_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Conte
                 std::time::Instant::now(),
             ));
         }
-        FindDuplicatesMode::Drop(_) => unreachable!("removal is handled before lookup"),
+        FindDuplicatesMode::Drop(_) => unreachable!("handled by duplicate review"),
+        FindDuplicatesMode::Merge => merge_duplicates(app, &key_cols_vec, &merge_draft),
     }
 
     app.tabs[app.active_tab].show_find_duplicates = false;
@@ -415,28 +451,103 @@ fn apply_duplicate_rows(app: &mut OctaApp, key_cols: &[usize], keep: KeepWhich, 
     tab.filter_dirty = true;
     tab.table_state.widths_initialized = false;
     tab.table_state.invalidate_row_heights();
-    app.record_step(octa::data::recipe::RecipeStep::DropDuplicates(
-        octa::data::recipe::DropDuplicates::new(key_names, keep),
+    app.record_step(dbmaster::data::recipe::RecipeStep::DropDuplicates(
+        dbmaster::data::recipe::DropDuplicates::new(key_names, keep),
     ));
 
     app.status_message = Some((
-        format!("{removed} {}", octa::i18n::t("dedupe.removed_status")),
+        format!("{removed} {}", dbmaster::i18n::t("dedupe.removed_status")),
         std::time::Instant::now(),
     ));
 }
 
+/// Merge each group of `key_cols` duplicates (empty = whole row) into one
+/// row by `draft`'s rules, as one undo step.
+pub(crate) fn merge_duplicates(app: &mut OctaApp, key_cols: &[usize], draft: &MergeRulesDraft) {
+    if app.is_readonly() {
+        return;
+    }
+    let active = app.active_tab;
+    app.tabs[active].table.apply_edits();
+    let groups = dbmaster::data::merge_duplicates::exact_groups(&app.tabs[active].table, key_cols);
+    if merge_groups(app, groups, draft).is_some() {
+        // By name, so the recipe replays on next month's file; a column left
+        // on First is the step's default and stays out of the file.
+        let names = app.column_names(&(0..draft.rules.len()).collect::<Vec<_>>());
+        let named = names
+            .iter()
+            .zip(&draft.rules)
+            .filter(|(_, r)| **r != dbmaster::data::merge_duplicates::MergeRule::First)
+            .map(|(n, r)| (n.clone(), *r))
+            .collect();
+        let newest = draft.newest_by.and_then(|c| names.get(c).cloned());
+        app.record_step(dbmaster::data::recipe::RecipeStep::MergeDuplicates(
+            dbmaster::data::recipe::MergeDuplicates::new(app.column_names(key_cols), named, newest),
+        ));
+    }
+}
+
+/// Merge `groups` on the active tab by `draft`. One undo step; the status
+/// line says how many rows became how many. `None` = nothing merged (no
+/// groups, or a rule refused, which the status line names).
+pub(crate) fn merge_groups(
+    app: &mut OctaApp,
+    groups: Vec<Vec<usize>>,
+    draft: &MergeRulesDraft,
+) -> Option<dbmaster::data::merge_duplicates::MergePlan> {
+    let active = app.active_tab;
+    let now = std::time::Instant::now();
+    let plan = match dbmaster::data::merge_duplicates::plan(
+        &app.tabs[active].table,
+        &groups,
+        &draft.rules,
+        draft.newest_by,
+    ) {
+        Ok(p) if p.groups > 0 => p,
+        Ok(_) => {
+            app.status_message = Some((dbmaster::i18n::t("dialog.fd_no_dups"), now));
+            return None;
+        }
+        Err(e) => {
+            app.status_message = Some((format!("{e:#}"), now));
+            return None;
+        }
+    };
+    let tab = &mut app.tabs[active];
+    let start = tab.table.undo_stack.len();
+    dbmaster::data::merge_duplicates::apply(&mut tab.table, &plan);
+    tab.table.coalesce_undo_since(start);
+    tab.filter_dirty = true;
+    tab.table_state.widths_initialized = false;
+    app.status_message = Some((
+        dbmaster::i18n::t("merge.merged_status")
+            .replace(
+                "{rows}",
+                &dbmaster::ui::status_bar::format_number(plan.rows),
+            )
+            .replace(
+                "{groups}",
+                &dbmaster::ui::status_bar::format_number(plan.groups),
+            ),
+        now,
+    ));
+    Some(plan)
+}
+
 /// Clone the columns + the chosen rows out of `src` into a fresh
-/// `DataTable`. The new table has no source path so Save prompts for
-/// one - same convention as the Parse-in-new-tab and Smart-Paste
-/// flows. The format-name string carries a hint about how the tab was
-/// produced so the title is informative.
+/// `DataTable`, with the values on screen: `find_duplicate_rows` matched on
+/// them, pending edits included, so the stored rows alone would list values
+/// that are not duplicates at all. The new table has no source path so Save
+/// prompts for one - same convention as the Parse-in-new-tab flow. The
+/// format-name string carries a hint about how the tab was produced so the
+/// title is informative.
 fn build_duplicates_table(src: &DataTable, rows: &[usize], key_summary: &str) -> DataTable {
     let mut copy = DataTable {
         columns: src.columns.clone(),
         rows: Vec::with_capacity(rows.len()),
         format_name: Some(format!(
             "{} {}",
-            octa::i18n::t("dialog.fd_dup_by"),
+            dbmaster::i18n::t("dialog.fd_dup_by"),
             key_summary
         )),
         ..DataTable::empty()
@@ -454,94 +565,5 @@ fn build_duplicates_table(src: &DataTable, rows: &[usize], key_summary: &str) ->
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use octa::data::ColumnInfo;
-
-    fn fixture() -> OctaApp {
-        let mut app = OctaApp::new(
-            vec![],
-            Default::default(),
-            octa::ui::settings::IconVariant::Rose,
-        );
-        let text = |s: &str| CellValue::String(s.into());
-        app.tabs[0].table = DataTable {
-            columns: ["Zone", "Schicht", "Notiz"]
-                .map(|name| ColumnInfo {
-                    name: name.into(),
-                    data_type: "Utf8".into(),
-                })
-                .to_vec(),
-            rows: vec![
-                vec![text("Nord\u{1f}West"), text("Früh"), text("Eins")],
-                vec![text("Nord"), text("West\u{1f}Früh"), text("Andere Zeile")],
-                vec![text("Nord\u{1f}West"), text("Spät"), text("Drei")],
-            ],
-            ..DataTable::empty()
-        };
-        app
-    }
-
-    #[test]
-    fn duplicate_result_tab_takes_current_edited_values_without_merging_source_edits() {
-        let mut app = fixture();
-        let table = &mut app.tabs[0].table;
-        table.set(2, 1, CellValue::String("Früh".into()));
-        table.set(2, 2, CellValue::String("Aktuell\nWest\tOK".into()));
-        let originals = table.rows.clone();
-        let edits = table.edits.clone();
-        let rows = find_duplicate_rows(table, &[0, 1]);
-        assert_eq!(rows, [0, 2]);
-        let preview = build_duplicates_table(table, &rows, "Zone, Schicht");
-        assert_eq!(preview.row_count(), 2);
-        assert_eq!(preview.get(1, 1), Some(&CellValue::String("Früh".into())));
-        assert_eq!(
-            preview.get(1, 2),
-            Some(&CellValue::String("Aktuell\nWest\tOK".into()))
-        );
-        assert!(preview.source_path.is_none());
-        assert_eq!(table.rows, originals);
-        assert_eq!(table.edits, edits);
-    }
-
-    #[test]
-    fn no_match_preserves_overlay_and_later_drop_restores_exact_rows_in_one_undo() {
-        let mut app = fixture();
-        app.tabs[0]
-            .table
-            .set(0, 2, CellValue::String("Bearbeitet".into()));
-        let base = app.tabs[0].table.rows.clone();
-        let edits = app.tabs[0].table.edits.clone();
-        let undo = app.tabs[0].table.undo_stack.len();
-        assert!(!app.open_duplicate_review(&[0, 1], KeepWhich::First));
-        assert_eq!(app.tabs[0].table.rows, base);
-        assert_eq!(app.tabs[0].table.edits, edits);
-        assert_eq!(app.tabs[0].table.undo_stack.len(), undo);
-
-        app.tabs[0]
-            .table
-            .set(2, 1, CellValue::String("Früh".into()));
-        let steps = app.tabs[0].table.undo_stack.len();
-        assert!(app.open_duplicate_review(&[0, 1], KeepWhich::First));
-        let review = app.duplicate_review.take().unwrap();
-        assert!(app.commit_duplicate_review(&review));
-        let table = &mut app.tabs[0].table;
-        assert_eq!(table.row_count(), 2);
-        assert_eq!(
-            table.get(1, 2),
-            Some(&CellValue::String("Andere Zeile".into()))
-        );
-        assert_eq!(table.undo_stack.len(), steps + 1);
-        assert!(table.undo());
-        assert_eq!(table.row_count(), 3);
-        assert_eq!(
-            table.get(0, 2),
-            Some(&CellValue::String("Bearbeitet".into()))
-        );
-        assert_eq!(
-            table.get(1, 2),
-            Some(&CellValue::String("Andere Zeile".into()))
-        );
-        assert_eq!(table.get(2, 1), Some(&CellValue::String("Früh".into())));
-    }
-}
+#[path = "find_duplicates_tests.rs"]
+mod tests;

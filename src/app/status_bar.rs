@@ -3,7 +3,7 @@
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 
 use super::state::{OctaApp, UpdateState};
 
@@ -32,7 +32,7 @@ impl OctaApp {
             let done = run.progress.load(std::sync::atomic::Ordering::Relaxed);
             let total = run.total.load(std::sync::atomic::Ordering::Relaxed);
             Some(
-                octa::i18n::t("status_bar.enrich_running")
+                dbmaster::i18n::t("status_bar.enrich_running")
                     .replace("{done}", &done.to_string())
                     .replace("{total}", &total.to_string()),
             )
@@ -43,39 +43,41 @@ impl OctaApp {
             // report through one progress object, so the spinner spans them.
             Some(progress.hint())
         } else if self.ask_filter_job.is_some() || self.ask_sql_job.is_some() {
-            Some(octa::i18n::t("search.ask_running"))
+            Some(dbmaster::i18n::t("search.ask_running"))
         } else if self.reference_jobs.busy() {
-            Some(octa::i18n::t("online.busy"))
+            Some(dbmaster::i18n::t("online.busy"))
+        } else if self.ocr_work.busy() {
+            Some(dbmaster::formats::ocr::work::describe(&self.ocr_work.step()))
         } else if update_busy {
-            Some(octa::i18n::t("msg.busy_updating"))
+            Some(dbmaster::i18n::t("msg.busy_updating"))
         } else if update_checking {
-            Some(octa::i18n::t("dialog.ud_checking"))
+            Some(dbmaster::i18n::t("dialog.ud_checking"))
         } else if self.db_write_back_job.is_some() {
-            Some(octa::i18n::t("db.writing_back"))
-        } else if self.pending_load.is_some() {
-            Some(octa::i18n::t("msg.busy_loading_file"))
+            Some(dbmaster::i18n::t("db.writing_back"))
+        } else if !self.pending_loads.is_empty() {
+            Some(dbmaster::i18n::t("msg.busy_loading_file"))
         } else if let Some(job) = &self.large_open_job {
-            Some(octa::i18n::t("largefile.converting").replace("{name}", &job.name))
+            Some(dbmaster::i18n::t("largefile.converting").replace("{name}", &job.name))
         } else if self.tabs[self.active_tab].large_fetch.is_some() {
-            Some(octa::i18n::t("largefile.reading"))
+            Some(dbmaster::i18n::t("largefile.reading"))
         } else if let Some(job) = self.tabs.iter().find_map(|t| t.saving.as_ref()) {
-            Some(octa::i18n::t("saving.task").replace("{name}", &job.file_name()))
+            Some(dbmaster::i18n::t("saving.task").replace("{name}", &job.file_name()))
         } else if let Some(job) = self.tabs.iter().find_map(|t| t.large_export.as_ref()) {
-            Some(octa::i18n::t("saving.task").replace("{name}", &job.file_name()))
+            Some(dbmaster::i18n::t("saving.task").replace("{name}", &job.file_name()))
         } else if self.tabs.iter().any(|t| t.date_detect.is_some()) {
-            Some(octa::i18n::t("detect_dates.task"))
+            Some(dbmaster::i18n::t("detect_dates.task"))
         } else if self.tabs.iter().any(|t| !t.column_casts.is_empty()) {
-            Some(octa::i18n::t("column_cast.task"))
+            Some(dbmaster::i18n::t("column_cast.task"))
         } else if self
             .tabs
             .iter()
             .any(|t| t.sql_job.as_ref().is_some_and(|j| !j.runs_query()))
         {
-            Some(octa::i18n::t("sql.copying"))
+            Some(dbmaster::i18n::t("sql.copying"))
         } else if self.tabs.iter().any(|t| t.sql_other_tabs.is_some()) {
-            Some(octa::i18n::t("sql.copying_tabs"))
+            Some(dbmaster::i18n::t("sql.copying_tabs"))
         } else if bg_loading {
-            Some(octa::i18n::t("msg.busy_loading_rows"))
+            Some(dbmaster::i18n::t("msg.busy_loading_rows"))
         } else {
             None
         }
@@ -115,7 +117,7 @@ impl OctaApp {
             .copied();
         let hidden_row_count = self.tabs[self.active_tab].table.hidden_rows.len();
         let tab = &self.tabs[self.active_tab];
-        let visible_rows = if tab.view_mode == octa::data::ViewMode::Table {
+        let visible_rows = if tab.view_mode == dbmaster::data::ViewMode::Table {
             tab.filtered_rows.as_slice()
         } else {
             &[]

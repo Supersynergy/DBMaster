@@ -4,10 +4,10 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use eframe::egui;
-use octa::data::{CellValue, ViewMode, search::RowMatcher};
-use octa::i18n::t;
-use octa::ui::control_row::control_line;
-use octa::ui::menu_entry::disabled_tip;
+use dbmaster::data::{CellValue, ViewMode, search::RowMatcher};
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::control_line;
+use dbmaster::ui::menu_entry::disabled_tip;
 
 use super::sql_panel::DataStamp;
 use super::state::{OctaApp, TabState};

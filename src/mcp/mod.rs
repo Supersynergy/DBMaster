@@ -1,8 +1,8 @@
-//! MCP (Model Context Protocol) server for Octa, exposed via `octa --mcp`.
+//! MCP (Model Context Protocol) server for DBMaster, exposed via `dbmaster --mcp`.
 //!
 //! The server is a stdio JSON-RPC endpoint built on `rmcp`. It re-uses the
-//! library crate's `FormatRegistry` to read any of the formats Octa supports
-//! in the GUI, plus `octa::sql::run_query` for DuckDB execution.
+//! library crate's `FormatRegistry` to read any of the formats DBMaster supports
+//! in the GUI, plus `dbmaster::sql::run_query` for DuckDB execution.
 //!
 //! ## Modular tool layout
 //!
@@ -26,6 +26,7 @@
 //! via the tool's `limit` parameter and respond with `truncated` /
 //! `cell_truncated` flags so the model can re-query for more.
 
+pub mod call_log;
 pub mod tool_groups;
 pub mod tools;
 
@@ -42,7 +43,7 @@ use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt, tool, tool_handler,
 // `OctaMcpServer::new` receives the resolved values from AppSettings, so
 // there's no second copy of them to drift.
 
-/// Octa's MCP server state. Holds the configured row + cell caps plus the
+/// DBMaster's MCP server state. Holds the configured row + cell caps plus the
 /// rmcp tool router. Cloneable so rmcp can fan out per-request handlers.
 #[derive(Clone)]
 pub struct OctaMcpServer {
@@ -63,9 +64,11 @@ pub struct OctaMcpServer {
     /// `query_db` refuses mutations.
     pub read_only: bool,
     /// Saved live-database connections, read once at startup.
-    pub db_connections: Vec<octa::db::DbConnection>,
+    pub db_connections: Vec<dbmaster::db::DbConnection>,
     /// Saved API endpoints, read once at startup.
-    pub api_connections: Vec<octa::api::ApiConnection>,
+    pub api_connections: Vec<dbmaster::api::ApiConnection>,
+    /// Saved libraries, read once at startup.
+    pub libraries: Vec<dbmaster::sql::library::Library>,
     /// rmcp tool routing table (populated by `#[tool_router]`).
     pub tool_router: ToolRouter<OctaMcpServer>,
 }
@@ -86,6 +89,7 @@ impl OctaMcpServer {
             self.large_file_min_bytes,
         );
         ctx.api_connections = self.api_connections.clone();
+        ctx.libraries = self.libraries.clone();
         ctx
     }
 }
@@ -118,6 +122,7 @@ impl OctaMcpServer {
         for name in hidden {
             tool_router.remove_route(name);
         }
+        let settings = dbmaster::ui::settings::AppSettings::load();
         Self {
             default_row_limit,
             cell_byte_cap,
@@ -126,8 +131,9 @@ impl OctaMcpServer {
             backup_before_modify,
             read_only,
             // Settings are read once at server startup, like the caps above.
-            db_connections: octa::ui::settings::AppSettings::load().db_connections,
-            api_connections: octa::ui::settings::AppSettings::load().api_connections,
+            db_connections: settings.db_connections,
+            api_connections: settings.api_connections,
+            libraries: settings.libraries,
             tool_router,
         }
     }
@@ -139,12 +145,15 @@ impl OctaMcpServer {
     #[tool(
         description = "Read a tabular data file and return the column schema and rows. Supports \
 Parquet, CSV, TSV, JSON, JSONL, Excel, SQLite, DuckDB, GeoPackage, Access, ORC, Avro, Arrow IPC, SAS (also \
-transport files), QVD, SPSS, Stata, RDS, HDF5, MATLAB, NetCDF, DBF, Lance, plus text formats (XML, TOML, YAML, Markdown, Jupyter). \
+transport files), QVD, SPSS, Stata, RDS, HDF5, MATLAB, NetCDF, DBF, Lance, e-invoices (XRechnung XML, ZUGFeRD and \
+Factur-X PDFs: `table` Invoice or Invoice lines), Word and Writer documents (their tables: `table` names \
+one), the tables in PDFs and pictures (scanned pages and pictures need the text recognition models: \
+`dbmaster --download-ocr-models`), plus text formats (XML, TOML, YAML, Markdown, Jupyter). \
 Parquet files with very many row groups fall back to a DuckDB-backed reader. \
 Returns JSON with `schema`, `rows`, `row_count`, `truncated`, `total_rows_available`, \
 `cell_truncated`. Pass `limit: 0` for unlimited response rows; pass `unlimited: true` to \
 also lift the 2,000,000-row file-loader cap so every row is read from disk. Use both together \
-to truly return every row. `sort` ([{column, descending}]) and `natural` sort the rows before \
+to truly return every row. `sort` ([{column, descending, order}]) and `natural` sort the rows before \
 `limit` takes the first ones."
     )]
     async fn read_table(
@@ -286,6 +295,21 @@ Use a connection's `name` with `list_db_tables`, `query_db`, `write_db_table`, a
     }
 
     #[tool(
+        description = "List the saved libraries (Settings -> Libraries): named mappings of a \
+database connection, schema or table, a local folder or file, or a cloud folder or object, which \
+every `run_sql` query can read with no `path` at all. Each entry has `name`, `kind` (database, \
+folder, file, cloud), `source` (what it maps), `write_as` (how a query names its tables: `sales` \
+for one table, `sales.<table>`, or `sales.<schema>.<table>`), `fetch_all`, and `problem` when it \
+cannot be used. Read-only; connects to nothing. A query that names a library reaches its source."
+    )]
+    async fn list_libraries(
+        &self,
+        Parameters(p): Parameters<tools::list_libraries::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::list_libraries::handle(self, p).await
+    }
+
+    #[tool(
         description = "List the schemas and tables of a saved live-database connection (see \
 `list_db_connections` for the names). Pass `schema` to list only that schema's tables. Returns \
 `tables` as an array of `{schema, table}`. Query a listed table with `query_db` (e.g. SELECT * \
@@ -296,6 +320,30 @@ FROM schema.table). Read-only."
         Parameters(p): Parameters<tools::list_db_tables::Params>,
     ) -> Result<CallToolResult, McpError> {
         tools::list_db_tables::handle(self, p).await
+    }
+
+    #[tool(description = tools::database_overview::DESCRIPTION)]
+    async fn database_overview(
+        &self,
+        Parameters(p): Parameters<tools::database_overview::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::database_overview::handle(self, p).await
+    }
+
+    #[tool(description = tools::search_sources::DESCRIPTION)]
+    async fn search_sources(
+        &self,
+        Parameters(p): Parameters<tools::search_sources::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::search_sources::handle(self, p).await
+    }
+
+    #[tool(description = tools::personal_data_map::DESCRIPTION)]
+    async fn personal_data_map(
+        &self,
+        Parameters(p): Parameters<tools::personal_data_map::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::personal_data_map::handle(self, p).await
     }
 
     #[tool(
@@ -324,7 +372,8 @@ MySQL/MariaDB, or SQL Server - not DuckDB SQL). SELECTs return `{schema, rows, .
 `read_table` (the `limit` param caps the response). Mutations (INSERT/UPDATE/DELETE/DDL) return \
 `{rows_affected}` and are refused unless the connection's \"Allow writes\" switch is on. Only the \
 rows the response returns are fetched, so aggregate in SQL to cover a large table. Pass explain: true to get the query plan \
-instead of running the query."
+instead of running the query. MongoDB takes a mongosh query instead: db.orders.find({...}); \
+Elasticsearch and OpenSearch also take a Dev Tools search: GET index/_search, then a JSON body."
     )]
     async fn query_db(
         &self,
@@ -437,7 +486,7 @@ rows, items}`. Pass `catalog` on Snowflake, Databricks and BigQuery."
 
     #[tool(
         description = "Count rows in a tabular file. Loads the table and reports its row count. \
-For streaming formats (Parquet, CSV, TSV) the count is bounded by Octa's 2,000,000-row \
+For streaming formats (Parquet, CSV, TSV) the count is bounded by DBMaster's 2,000,000-row \
 initial-load cap; the response flags `initial_load_capped: true` when the count may not \
 reflect every row in the source. Pass `unlimited: true` to lift the cap and get the true \
 total. A large Parquet, CSV or JSON file is counted exactly straight from the file without \
@@ -452,7 +501,9 @@ reading it, and the response then carries `streamed: true`."
 
     #[tool(
         description = "Run a DuckDB SQL query against one or more files using the multi-table \
-SQL workspace. The primary `path` file is loaded and registered as `data`. Use `extra_tables` \
+SQL workspace. The primary `path` file is loaded and registered as `data`. The saved libraries \
+(see `list_libraries`) are there by name too, so a query of libraries alone needs no `path`; a \
+library that could not be used says why in `library_notes`. Use `extra_tables` \
 to register additional files (any format Octa supports) under SQL identifiers so the query can \
 JOIN across heterogeneous sources. Use `attach` to ATTACH whole DuckDB or SQLite files so \
 their tables are queryable as `alias.schema.tbl` without row copies. Use `write_to` to write \
@@ -477,7 +528,7 @@ to get the query plan instead of running the query."
 resolved by file extension. The output extension must map to a writable format - read-only \
 formats (SAS, RDS, HDF5, MATLAB, NetCDF) cannot be a target. The input is read with the streaming \
 initial-load cap (2,000,000 rows by default); pass `unlimited: true` to convert the entire \
-source. `sort` ([{column, descending}]) and `natural` sort the rows first. Returns the \
+source. `sort` ([{column, descending, order}]) and `natural` sort the rows first. Returns the \
 row/column count and the output path on success."
     )]
     async fn convert(
@@ -537,7 +588,10 @@ detection considers every row in the file."
 columns (typos, spacing, reordered words). `key_columns` are compared (averaged); `method` is \
 edit_ratio / jaro_winkler / token_set; `threshold` 0.0..=1.0 (default 0.85). Optional \
 `block_column` only compares rows sharing its exact value. Returns clusters (`{rows, score}`), \
-`compared_rows`, and `capped`. Read-only analytics."
+`compared_rows`, and `capped`. With `merge: true` the response also carries `merged`, the table \
+with each cluster merged into one row by `merge_rules` (column name to first, last, newest, \
+common, largest, smallest, sum, longest or all; default first filled value) and `newest_by`. \
+Read-only analytics."
     )]
     async fn fuzzy_duplicates(
         &self,
@@ -606,7 +660,9 @@ with `web_fetch`."
         description = "Compare the column schemas of two tabular files. Reads each file's \
 column metadata only (no row data) and returns the four-way diff: `common` (columns with \
 matching name and type), `only_in_a`, `only_in_b`, and `type_mismatches` (same column name, \
-different `data_type`). Pair this with `export_schema` / `validate_against_schema` for \
+different `data_type`). When either side is a text file (CSV, JSON, ...), two decimals of \
+different width are the same type, since a text file's decimal width is read off its values. \
+Pair this with `export_schema` / `validate_against_schema` for \
 schema-drift workflows across file versions. For multi-table sources, pass `table_a` and / \
 or `table_b` to choose specific tables. Returns `{ identical, common, only_in_a, only_in_b, \
 type_mismatches }`."
@@ -637,7 +693,7 @@ unlimited); `unlimited: true` also lifts the 2,000,000-row file-loader cap. Use 
 
     #[tool(
         description = "Compare two or more folders file by file. `folders` are local paths \
-or cloud URLs (s3://, az://, gs://, sftp://, davs://). Files are matched by their path inside each \
+or cloud URLs (s3://, az://, gs://, sftp://, davs://, hf://datasets/). Files are matched by their path inside each \
 folder; copies of equal size are compared by a BLAKE3 hash of their contents. Returns one row per \
 file: path, status (same / different / missing), in, missing from, and size / modified / hash per \
 folder; plus any_difference and the folders whose listing stopped at the file limit \
@@ -975,7 +1031,7 @@ orphan_values, orphans: [{value, rows}], sentence}`."
     }
 
     #[tool(
-        description = "Replay a saved recipe (`.ocp`, recorded in the Octa GUI: renames, type \
+        description = "Replay a saved recipe (`.ocp`, recorded in the DBMaster GUI: renames, type \
 changes, sorts, dropped duplicates, filled gaps, split/merged columns and more, all by column \
 name) on a table and return the result. `recipe_path` is the recipe; `path` / `open_tab` the \
 table. Returns `{steps: [{step, ran, error}], skipped, table}`. A step whose column is missing is \
@@ -1065,6 +1121,22 @@ Returns `{season, forecast}`; `forecast` has `x, forecast, lo80, hi80, lo95, hi9
         Parameters(p): Parameters<tools::bands::Params>,
     ) -> Result<CallToolResult, McpError> {
         tools::bands::handle(self, p).await
+    }
+
+    #[tool(description = tools::sepa_transfer::DESCRIPTION)]
+    async fn sepa_transfer(
+        &self,
+        Parameters(p): Parameters<tools::sepa_transfer::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::sepa_transfer::handle(self, p).await
+    }
+
+    #[tool(description = tools::convert_units::DESCRIPTION)]
+    async fn convert_units(
+        &self,
+        Parameters(p): Parameters<tools::convert_units::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::convert_units::handle(self, p).await
     }
 
     #[tool(description = tools::reference_data::DESCRIPTION)]
@@ -1211,6 +1283,22 @@ targets."
         tools::anonymize::handle(self, p).await
     }
 
+    #[tool(description = tools::pseudonymize::DESCRIPTION)]
+    async fn pseudonymize(
+        &self,
+        Parameters(p): Parameters<tools::pseudonymize::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::pseudonymize::handle(self, p).await
+    }
+
+    #[tool(description = tools::restore_values::DESCRIPTION)]
+    async fn restore_values(
+        &self,
+        Parameters(p): Parameters<tools::restore_values::Params>,
+    ) -> Result<CallToolResult, McpError> {
+        tools::restore_values::handle(self, p).await
+    }
+
     #[tool(
         description = "Append one column holding an MD5 / SHA-256 / SHA-512 hex hash of chosen \
 columns (joined in order with a free delimiter, any type as text, optional NULL text, trim, \
@@ -1280,7 +1368,10 @@ unlimited); `unlimited: true` lifts the 2,000,000-row file-loader cap."
 column names whose combined value forms the duplicate key; omit it (or pass an empty list) to \
 deduplicate on all columns (whole-row equality). `keep` controls which occurrence to retain: \
 `first` (default) keeps the earliest, `last` keeps the latest. Surviving rows are returned in \
-original order. Returns the same `{schema, rows, row_count, truncated, ...}` shape as \
+original order. `merge: true` merges each group into one row instead, column by column by \
+`merge_rules` (column name to first, last, newest, common, largest, smallest, sum, longest or \
+all; default first filled value), `newest_by` naming the column the `newest` rule reads. \
+Returns the same `{schema, rows, row_count, truncated, ...}` shape as \
 `read_table`. `limit` caps response rows (0 = unlimited); `unlimited: true` lifts the \
 2,000,000-row file-loader cap."
     )]
@@ -1336,7 +1427,7 @@ are default anonymise-column rules (full SHA-256 hash) ready to pass to the `ano
     }
 
     #[tool(
-        description = "Split a table into files: one file per distinct value of a column, and/or parts of at most max_rows rows or max_bytes bytes (files then get a part number). Pass at least one of column, max_rows, max_bytes. out_dir is created if absent; format overrides the output extension (defaults to the source file's, required for an open tab without a path). Returns { files: [{value, path, rows}], count, partial }; partial is true when the source was cut at the load cap (pass unlimited: true). This is a write tool and is unavailable in read-only mode."
+        description = "Split a table into files: one file per distinct value of a column, and/or parts of at most max_rows rows or max_bytes bytes (files then get a part number). Pass at least one of column, max_rows, max_bytes. out_dir is created if absent; format overrides the output extension (defaults to the source file's, required for an open tab without a path). Returns { files: [{value, path, rows}], count, partial }; partial is true when the source was cut at the load cap (pass unlimited: true). With one_workbook: true (needs column) it writes ONE .xlsx named <stem>_by_<column>.xlsx into out_dir, a sheet per value, and returns { workbook, sheets: [{value, sheet, rows}], count, partial }. This is a write tool and is unavailable in read-only mode."
     )]
     async fn partition_table(
         &self,
@@ -1351,6 +1442,34 @@ are default anonymise-column rules (full SHA-256 hash) ready to pass to the `ano
 // (which would rebuild the route table on every tool call).
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for OctaMcpServer {
+    /// What `#[tool_handler]` would generate, timed for `--mcp-log`.
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, McpError> {
+        let logged = call_log::enabled().then(|| {
+            (
+                request.name.to_string(),
+                call_log::sources(request.arguments.as_ref()),
+                std::time::Instant::now(),
+            )
+        });
+        let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        let result = self.tool_router.call(tcc).await;
+        if let Some((tool, sources, started)) = logged {
+            let outcome = match &result {
+                Ok(rmcp::model::CallToolResponse::Complete(r)) if r.is_error == Some(true) => {
+                    "error"
+                }
+                Ok(_) => "ok",
+                Err(_) => "rejected",
+            };
+            call_log::record(&tool, &sources, started.elapsed(), outcome);
+        }
+        result
+    }
+
     fn get_info(&self) -> ServerConfig {
         let row_limit_str = self
             .default_row_limit
@@ -1373,9 +1492,9 @@ impl ServerHandler for OctaMcpServer {
         names.sort_unstable();
         let tool_list = names.join(", ");
         let instructions = format!(
-            "Octa MCP server - inspect tabular data files (Parquet, CSV, JSON, SQLite, DuckDB, \
+            "DBMaster MCP server - inspect tabular data files (Parquet, CSV, JSON, SQLite, DuckDB, \
              Excel, Access, ORC, Arrow, Avro, SAS (also transport files), QVD, SPSS, Stata, RDS, HDF5, MATLAB, NetCDF, DBF, GeoPackage, Lance, mail \
-             and calendar files, and text formats) and run DuckDB SQL against them.\n\n\
+             and calendar files, Word and Writer documents (their tables), e-invoices, PDFs and pictures (by text recognition, once dbmaster --download-ocr-models has run), and text formats) and run DuckDB SQL against them.\n\n\
              Default response row limit: {row_limit_str}. Default cell-size cap: {cell_cap_str}.\n\
              Streaming formats (Parquet, CSV, TSV) load up to 2,000,000 rows by default.\n\
              Parquet files with very many row groups fall back to a DuckDB-backed reader.\n\n\
@@ -1390,10 +1509,18 @@ impl ServerHandler for OctaMcpServer {
         // inside the rmcp crate, so it reports the server as `rmcp` at
         // rmcp's version. Clients show this name to the user.
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("octa", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("dbmaster", env!("CARGO_PKG_VERSION")))
             .with_protocol_version(ProtocolVersion::V_2024_11_05)
             .with_instructions(instructions)
     }
+}
+
+/// How many of `hidden` this server really serves. The catalogue the flags
+/// are read against also names the Assistant's own tools, which are never
+/// routes here.
+fn hidden_route_count(hidden: &[&str]) -> usize {
+    let router = OctaMcpServer::tool_router();
+    hidden.iter().filter(|name| router.has_route(name)).count()
 }
 
 /// Run the MCP server over stdio. Blocks until the client disconnects.
@@ -1414,7 +1541,7 @@ pub async fn run(
     } else {
         format!("{cell_byte_cap} bytes")
     };
-    let file_cap = octa::formats::initial_load_rows();
+    let file_cap = dbmaster::formats::initial_load_rows();
     let file_cap_str = if file_cap == usize::MAX {
         "unlimited".to_string()
     } else {
@@ -1428,11 +1555,12 @@ pub async fn run(
     // Say how many tools are actually on offer. A client reads the list once
     // and carries it in every request to its model, so a filter that silently
     // did nothing (or hid too much) is worth noticing at startup.
-    if !hidden.is_empty() {
-        mode_str.push_str(&format!(" [{} tools hidden]", hidden.len()));
+    let hidden_count = hidden_route_count(hidden);
+    if hidden_count > 0 {
+        mode_str.push_str(&format!(" [{hidden_count} tools hidden]"));
     }
     eprintln!(
-        "octa --mcp ready{mode_str} (default response row limit: {row_str}, cell cap: {cell_str}, \
+        "dbmaster --mcp ready{mode_str} (default response row limit: {row_str}, cell cap: {cell_str}, \
          file-loader cap: {file_cap_str}; override per-call via `limit` / `unlimited`)"
     );
     let server = OctaMcpServer::new(

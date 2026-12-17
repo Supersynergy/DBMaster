@@ -2,7 +2,7 @@
 //! join?
 //!
 //! Answers the question you have before opening the Join dialog on two
-//! unfamiliar tables. The scoring is the pure `octa::data::join_keys` engine,
+//! unfamiliar tables. The scoring is the pure `dbmaster::data::join_keys` engine,
 //! also behind the `suggest_join_keys` MCP tool; this is just the picker and
 //! the ranked list, plus a button that hands a chosen pair to the existing
 //! Join dialog rather than reimplementing the join.
@@ -10,12 +10,12 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::join::{JoinOp, JoinType};
-use octa::data::join_keys::{DEFAULT_SAMPLE_ROWS, KeyCandidate, suggest_keys};
-use octa::db::pushdown::ServerSource;
-use octa::db::pushdown::row_estimate::RowCount;
-use octa::i18n::t;
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::join::{JoinOp, JoinType};
+use dbmaster::data::join_keys::{DEFAULT_SAMPLE_ROWS, KeyCandidate, suggest_keys};
+use dbmaster::db::pushdown::ServerSource;
+use dbmaster::db::pushdown::row_estimate::RowCount;
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::super::pushdown::{DialogNote, ServerTask};
 use super::super::state::{JoinCondDraft, JoinState, OctaApp};
@@ -31,7 +31,7 @@ pub(crate) struct JoinKeysState {
     /// Row counts for the cost question, before a server run.
     pub(crate) counting: Option<ServerTask<Vec<RowCount>>>,
     /// The tables the cost question is about.
-    pub(crate) pending: Option<Vec<(ServerSource, Vec<octa::data::ColumnInfo>)>>,
+    pub(crate) pending: Option<Vec<(ServerSource, Vec<dbmaster::data::ColumnInfo>)>>,
     /// The cost question's lines, shown until the user picks.
     pub(crate) cost: Option<Vec<String>>,
     /// The ranking running on the server.
@@ -132,7 +132,7 @@ fn question_lines(labels: &[String], widths: &[usize], counts: &[RowCount]) -> V
 
 /// The ticked tabs with their edits applied, so the ranking describes what
 /// is on screen rather than what was last saved.
-fn snapshots(app: &OctaApp, st: &JoinKeysState) -> Vec<octa::data::DataTable> {
+fn snapshots(app: &OctaApp, st: &JoinKeysState) -> Vec<dbmaster::data::DataTable> {
     st.tabs
         .iter()
         .filter_map(|&i| app.tabs.get(i))
@@ -144,8 +144,8 @@ fn snapshots(app: &OctaApp, st: &JoinKeysState) -> Vec<octa::data::DataTable> {
         .collect()
 }
 
-fn rank(snaps: &[octa::data::DataTable], sample: usize) -> Vec<KeyCandidate> {
-    let refs: Vec<&octa::data::DataTable> = snaps.iter().collect();
+fn rank(snaps: &[dbmaster::data::DataTable], sample: usize) -> Vec<KeyCandidate> {
+    let refs: Vec<&dbmaster::data::DataTable> = snaps.iter().collect();
     suggest_keys(&refs, sample)
 }
 
@@ -293,7 +293,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("join_keys_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let ready = st.tabs.len() >= 2;
                     let btn = ui.add_enabled(
                         ready && !running && st.cost.is_none(),
@@ -338,7 +338,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             });
 
             ui.add_space(6.0);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 ui.label(t("joinkeys.sample"))
                     .on_hover_text(t("joinkeys.sample_hint"));
                 ui.add_enabled(
@@ -356,7 +356,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.add_space(4.0);
 
             if st.counting.is_some() {
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     ui.spinner();
                     ui.label(t("pushdown.keys_counting"));
                 });
@@ -368,7 +368,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         ui.label(line);
                     }
                     ui.label(t("pushdown.keys_cost_question"));
-                    octa::ui::control_row::control_row(ui, |ui| {
+                    dbmaster::ui::control_row::control_row(ui, |ui| {
                         for (label, hint, c) in [
                             ("pushdown.keys_all", "pushdown.keys_all_hint", Choice::All),
                             (
@@ -395,7 +395,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 });
             }
             if st.local.is_some() {
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     ui.spinner();
                     ui.label(t("joinkeys.scanning_loaded"));
                     if ui
@@ -431,10 +431,10 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             {
                 crate::app::pushdown::dialog_note_ui(ui, note);
             } else if mixed {
-                octa::ui::message::partial_note_label(ui, &t("pushdown.mixed_sources"));
+                dbmaster::ui::message::partial_note_label(ui, &t("pushdown.mixed_sources"));
             } else if on_server && st.candidates.is_some() {
                 // Loaded rows only, or Run on loaded rows: say how many.
-                octa::ui::message::partial_note(ui, loaded, None);
+                dbmaster::ui::message::partial_note(ui, loaded, None);
             }
 
             match &st.candidates {
@@ -540,7 +540,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             &app.settings.db_connections,
         ) {
             Some(srcs) => {
-                let tables: Vec<(ServerSource, Vec<octa::data::ColumnInfo>)> = srcs
+                let tables: Vec<(ServerSource, Vec<dbmaster::data::ColumnInfo>)> = srcs
                     .into_iter()
                     .zip(picked.iter().map(|t| t.table.columns.clone()))
                     .collect();
@@ -552,7 +552,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     Some(
                         app.spawn_server_task(conn, t("joinkeys.title"), move |c, stop| {
                             srcs.iter()
-                                .map(|s| octa::db::pushdown::row_estimate::row_count(c, s, stop))
+                                .map(|s| dbmaster::db::pushdown::row_estimate::row_count(c, s, stop))
                                 .collect()
                         }),
                     );
@@ -582,7 +582,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     st.server = Some(app.spawn_server_task(
                         conn,
                         t("joinkeys.title"),
-                        move |c, stop| octa::db::pushdown::join_keys::run(c, &tables, stop),
+                        move |c, stop| dbmaster::db::pushdown::join_keys::run(c, &tables, stop),
                     ));
                 } else {
                     // The candidates come from every loaded row, so they are
@@ -594,12 +594,12 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     st.server =
                         Some(
                             app.spawn_server_task(conn, t("joinkeys.title"), move |c, stop| {
-                                let pairs: Vec<octa::db::pushdown::join_keys::ColPair> =
+                                let pairs: Vec<dbmaster::db::pushdown::join_keys::ColPair> =
                                     rank(&snaps, usize::MAX)
                                         .iter()
                                         .map(|k| (k.left, k.right))
                                         .collect();
-                                octa::db::pushdown::join_keys::rescore(c, &tables, &pairs, stop)
+                                dbmaster::db::pushdown::join_keys::rescore(c, &tables, &pairs, stop)
                             }),
                         );
                 }
@@ -632,6 +632,7 @@ pub(crate) fn render_join_keys_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             }],
             join_type: JoinType::Left,
             spatial: None,
+            preview: Default::default(),
             error: None,
             size: DialogSize::default(),
         });

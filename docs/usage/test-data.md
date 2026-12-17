@@ -74,7 +74,7 @@ telling which one is the parent.
 ## Command line
 
 ```bash
-octa --test-data customers.csv orders.csv --test-data-rows 1000 --seed 42 \
+dbmaster --test-data customers.csv orders.csv --test-data-rows 1000 --seed 42 \
      --test-data-out testdata/
 ```
 

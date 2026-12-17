@@ -10,12 +10,13 @@
 //! the copy is of one table and a write folds back over the table it read.
 //! A plain SELECT leaves the tab alone.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::app::pushdown::{ServerTask, TaskPoll, spawn_local_task};
 use crate::app::slice_feed::{RowsStamp, SliceFeed, slice_rows};
-use octa::sql::{DataFeed, JobQuery, RunDone};
+use dbmaster::sql::{DataFeed, JobQuery, RunDone};
 
 /// A copy of `data` and/or a query running for one tab.
 pub(crate) struct SqlJob {
@@ -38,13 +39,16 @@ pub(crate) struct SqlJob {
     /// again), and the job moved on with its editor: a copy stops, and a
     /// write has nothing to fold back into.
     table_gone: bool,
+    /// The query names libraries: the prepare's stop flag and what it is
+    /// doing now, which the status bar shows beside its Cancel.
+    prepare: Option<(Arc<AtomicBool>, Arc<Mutex<String>>)>,
 }
 
 impl SqlJob {
     /// Whether the tab must keep its rows as they are until this lands.
     pub(crate) fn holds_rows(&self) -> bool {
         !self.table_gone
-            && (self.feed.is_some() || self.query.as_deref().is_some_and(octa::sql::is_mutation))
+            && (self.feed.is_some() || self.query.as_deref().is_some_and(dbmaster::sql::is_mutation))
     }
 
     /// See the field. The query itself runs on: it reads the workspace.
@@ -60,12 +64,22 @@ impl SqlJob {
         self.query.is_some()
     }
 
-    /// Stop it: no more rows for the copy, and the query interrupted.
+    /// Stop it: no more rows for the copy, the libraries' fetches stopped,
+    /// and the query interrupted.
     pub(crate) fn cancel(&mut self) {
         if let Some((feed, ..)) = self.feed.as_mut() {
             feed.tx = None;
         }
+        if let Some((stop, _)) = &self.prepare {
+            stop.store(true, Ordering::Relaxed);
+        }
         self.interrupt.interrupt();
+    }
+
+    /// The status bar's entry, for a job that reaches libraries: those can
+    /// take long (a connection, a fetch), unlike a local query.
+    pub(crate) fn library_task(&self) -> Option<&crate::app::state::DbLoadJob> {
+        self.prepare.as_ref().map(|_| &self.task.load)
     }
 }
 
@@ -89,15 +103,82 @@ impl OctaApp {
     /// then run `query` when given, in the background. The query's result
     /// lands in the editor that is active now.
     pub(crate) fn start_sql_job(&mut self, tab_idx: usize, query: Option<String>) {
+        self.start_sql_job_with(tab_idx, query, None);
+    }
+
+    /// [`Self::start_sql_job`], and with `explain` the plan of that query in
+    /// the active editor once `data` and the libraries it names are ready.
+    /// The libraries of `query` (else of `explain`) are made reachable on the
+    /// worker first: this is the one place the GUI connects them, and only
+    /// because a query that names them was run or explained.
+    pub(super) fn start_sql_job_with(
+        &mut self,
+        tab_idx: usize,
+        query: Option<String>,
+        explain: Option<String>,
+    ) {
+        self.start_sql_job_asked(tab_idx, query, explain, false);
+    }
+
+    /// [`Self::start_sql_job_with`]. `asked`: the same-source question was
+    /// answered with Run anyway, so it is not asked again.
+    pub(crate) fn start_sql_job_asked(
+        &mut self,
+        tab_idx: usize,
+        query: Option<String>,
+        explain: Option<String>,
+        asked: bool,
+    ) {
+        // Library names work only with the Libraries button on, and Run asks
+        // before joining libraries of one source (user, 2026-11-27). Both
+        // here, where every GUI Run and Explain passes, instead of letting
+        // DuckDB answer "Catalog does not exist".
+        let named = query.clone().or_else(|| explain.clone());
+        if let Some(q) = named.as_deref()
+            && let Some(tab) = self.tabs.get(tab_idx)
+        {
+            let env = dbmaster::sql::library::LibraryEnv::for_query(&self.settings, q, true, &[]);
+            let refs = env.refs(q);
+            if let Some(first) = refs.first() {
+                if !tab.sql_libraries {
+                    let msg = dbmaster::i18n::t("library.off_error").replace("{name}", &first.library);
+                    let tab = &mut self.tabs[tab_idx];
+                    tab.sql.running_since = None;
+                    tab.sql.error = Some(msg);
+                    return;
+                }
+                if !asked && self.settings.confirm_same_source_libraries {
+                    let groups = dbmaster::sql::library::same_source::same_source_groups(&env, &refs);
+                    if !groups.is_empty() {
+                        let pane_id = tab.sql.id;
+                        self.tabs[tab_idx].sql.running_since = None;
+                        self.pending_same_source = Some(
+                            crate::app::dialogs::library_same_source::PendingSameSource {
+                                tab_idx,
+                                pane_id,
+                                query,
+                                explain,
+                                groups,
+                            },
+                        );
+                        return;
+                    }
+                }
+            }
+        }
         let page_rows = self.settings.sql_result_page_rows;
         let readonly = self.is_readonly();
+        let prepare = query.as_deref().or(explain.as_deref()).and_then(|q| {
+            let env = dbmaster::sql::library::LibraryEnv::for_query(&self.settings, q, true, &[]);
+            dbmaster::sql::library::Prepare::new(env, q)
+        });
         let Some(tab) = self.tabs.get_mut(tab_idx) else {
             return;
         };
         if tab.sql_job.is_some() {
             if query.is_some() {
                 tab.sql.running_since = None;
-                tab.sql.error = Some(octa::i18n::t("sql.busy"));
+                tab.sql.error = Some(dbmaster::i18n::t("sql.busy"));
             }
             return;
         }
@@ -113,7 +194,7 @@ impl OctaApp {
         } else {
             data_is_stale(tab)
         };
-        if !copy && query.is_none() {
+        if !copy && query.is_none() && prepare.is_none() {
             return;
         }
         let Some(ws) = tab.sql_workspace.as_ref() else {
@@ -123,7 +204,7 @@ impl OctaApp {
         };
         let (feed, data_feed) = if copy {
             let rows = slice_rows(tab.table.col_count());
-            let (feed, rx) = SliceFeed::new(&tab.table, None, None, rows);
+            let (feed, rx) = SliceFeed::new(&tab.table, None, Default::default(), rows);
             let data_feed = DataFeed {
                 columns: tab.table.columns.clone(),
                 rows: rx,
@@ -137,21 +218,37 @@ impl OctaApp {
             page_rows,
             slot: tab.sql.id,
         });
-        match ws.run_job(data_feed, job_query) {
+        let handles = prepare
+            .as_ref()
+            .map(|p| (p.stop.clone(), p.progress.clone()));
+        match ws.run_job(data_feed, prepare, job_query) {
             Ok((work, interrupt)) => {
                 if copy {
                     tab.sql_data_stamp = None;
                 }
+                let task = spawn_local_task(work);
+                // The status bar's Cancel stops the fetches and the query,
+                // as the result area's does.
+                if let (Some((stop, _)), Ok(mut slot)) = (&handles, task.load.cancel.lock()) {
+                    let stop = stop.clone();
+                    let interrupt = interrupt.clone();
+                    *slot = Some(Box::new(move || {
+                        stop.store(true, Ordering::Relaxed);
+                        interrupt.interrupt();
+                    }));
+                }
+                let pane_id = tab.sql.id;
                 tab.sql_job = Some(SqlJob {
                     pane_id: query.is_some().then_some(tab.sql.id),
                     query,
                     started: std::time::Instant::now(),
                     readonly,
                     feed,
-                    task: spawn_local_task(work),
+                    task,
                     interrupt,
-                    then_explain: None,
+                    then_explain: explain.map(|q| (pane_id, q)),
                     table_gone: false,
+                    prepare: handles,
                 });
             }
             Err(e) => {
@@ -192,6 +289,16 @@ impl OctaApp {
             let Some(job) = tab.sql_job.as_mut() else {
                 continue;
             };
+            if let Some((_, progress)) = &job.prepare {
+                let now = progress.lock().map(|p| p.clone()).unwrap_or_default();
+                job.task.load.hint = if now.is_empty() {
+                    dbmaster::i18n::t("sql.running")
+                        .trim_end_matches(':')
+                        .to_string()
+                } else {
+                    now
+                };
+            }
             if let Some((feed, stamp)) = job.feed.as_mut() {
                 if *stamp.rows() == RowsStamp::of(&tab.table) {
                     feed.feed(&tab.table);
@@ -210,13 +317,19 @@ impl OctaApp {
                 TaskPoll::Failed(e) => RunDone {
                     copied: job.feed.as_ref().map(|_| Err(e.clone())),
                     query: job.query.as_ref().map(|_| Err(e)),
+                    libraries: Vec::new(),
+                    ran: None,
+                    pushed: Vec::new(),
                 },
                 TaskPoll::Cancelled => RunDone {
                     copied: None,
                     query: job
                         .query
                         .as_ref()
-                        .map(|_| Err(octa::i18n::t("pushdown.stopped"))),
+                        .map(|_| Err(dbmaster::i18n::t("pushdown.stopped"))),
+                    libraries: Vec::new(),
+                    ran: None,
+                    pushed: Vec::new(),
                 },
             };
             let job = tab.sql_job.take().expect("borrowed above");
@@ -230,12 +343,25 @@ impl OctaApp {
         }
     }
 
-    fn land_sql_job(&mut self, ctx: &egui::Context, idx: usize, mut job: SqlJob, done: RunDone) {
+    fn land_sql_job(
+        &mut self,
+        ctx: &egui::Context,
+        idx: usize,
+        mut job: SqlJob,
+        mut done: RunDone,
+    ) {
         let tab = &mut self.tabs[idx];
         let feed = job.feed.take();
+        let grouped = dbmaster::sql::library_pushed(&done.libraries);
+        let notes = land_libraries(tab, std::mem::take(&mut done.libraries));
+        let stopped = job
+            .prepare
+            .as_ref()
+            .is_some_and(|(stop, _)| stop.load(Ordering::Relaxed));
         if let Some((pane_id, query)) = job.then_explain.take() {
             let copied = match &done.copied {
                 Some(Err(e)) => Err(anyhow::anyhow!("{e}")),
+                _ if stopped => Err(anyhow::anyhow!(dbmaster::i18n::t("pushdown.stopped"))),
                 _ => Ok(()),
             };
             if copied.is_ok()
@@ -245,10 +371,18 @@ impl OctaApp {
                 ws.note_active_table(*rows);
                 tab.sql_data_stamp = Some(stamp.clone());
             }
-            let planned = copied.and_then(|()| match tab.sql_workspace.as_mut() {
-                Some(ws) => ws.explain(&query),
-                None => Err(anyhow::anyhow!(octa::i18n::t("errs.ws_gone"))),
-            });
+            // Parts that ran on their servers are planned as DuckDB reads
+            // their answers.
+            let planned = copied
+                .and_then(|()| match tab.sql_workspace.as_mut() {
+                    Some(ws) => {
+                        let plan = ws.explain(done.ran.as_deref().unwrap_or(&query));
+                        ws.drop_pushed(&done.pushed);
+                        plan
+                    }
+                    None => Err(anyhow::anyhow!(dbmaster::i18n::t("errs.ws_gone"))),
+                })
+                .map_err(|e| with_notes(e, &notes));
             if let Some(pane) = tab.sql_pane_by_id_mut(pane_id) {
                 super::explain::show_planned(pane, planned);
             }
@@ -269,7 +403,7 @@ impl OctaApp {
                 let message = if changed {
                     // Only a Run is told: the copy on panel open just waits
                     // for the next one.
-                    job.pane_id.map(|_| octa::i18n::t("sql.copy_changed"))
+                    job.pane_id.map(|_| dbmaster::i18n::t("sql.copy_changed"))
                 } else {
                     Some(e)
                 };
@@ -281,11 +415,21 @@ impl OctaApp {
             }
             None => {}
         }
-        let (Some(pane_id), Some(query), Some(outcome)) =
+        let (Some(pane_id), Some(query), Some(mut outcome)) =
             (job.pane_id, job.query.take(), done.query)
         else {
+            if let Some(ws) = self.tabs[idx].sql_workspace.as_ref() {
+                ws.drop_pushed(&done.pushed);
+            }
             return;
         };
+        // A library that could not be used is why the query cannot find its
+        // table: say that first.
+        if let Err(e) = &mut outcome
+            && !notes.is_empty()
+        {
+            *e = format!("{}\n{e}", notes.join("\n"));
+        }
         // The result goes to the editor that ran it, wherever it is now.
         let tab = &mut self.tabs[idx];
         let active = tab.sql_active_pane;
@@ -295,20 +439,87 @@ impl OctaApp {
             (0..tab.sql_panes.len()).find(|&i| i != active && tab.sql_panes[i].id == pane_id)
         };
         let Some(slot) = slot else {
+            if let Some(ws) = tab.sql_workspace.as_ref() {
+                ws.drop_pushed(&done.pushed);
+            }
             return;
         };
         tab.activate_sql_pane(slot);
+        // A result replaces the one a write-back would write, and the
+        // answers that one read go. A failed run leaves both as they were
+        // and needs its own answers no more.
+        let gone = if outcome.is_ok() {
+            tab.sql.ran_as = done.ran.take();
+            std::mem::replace(&mut tab.sql.pushed, std::mem::take(&mut done.pushed))
+        } else {
+            std::mem::take(&mut done.pushed)
+        };
+        if let Some(ws) = tab.sql_workspace.as_ref() {
+            ws.drop_pushed(&gone);
+        }
+        if !grouped.is_empty() && outcome.is_ok() {
+            self.status_message = Some((
+                grouped
+                    .iter()
+                    .map(|t| dbmaster::i18n::t("library.pushed").replace("{table}", t))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                std::time::Instant::now(),
+            ));
+        }
+        let tab = &mut self.tabs[idx];
         tab.sql.running_since = None;
         tab.sql.last_duration_ms = Some(job.started.elapsed().as_millis() as u64);
         let refuse_write = if job.table_gone {
-            Some(octa::i18n::t("sql.write_table_gone"))
+            Some(dbmaster::i18n::t("sql.write_table_gone"))
         } else {
-            job.readonly.then(|| octa::i18n::t("db.tab_readonly_note"))
+            job.readonly.then(|| dbmaster::i18n::t("db.tab_readonly_note"))
         };
         self.land_sql_query(ctx, idx, query, job.started, refuse_write, outcome);
         if let Some(tab) = self.tabs.get_mut(idx) {
             tab.activate_sql_pane(active);
         }
+    }
+}
+
+/// Take in what a job's prepare did for the libraries its query named. A
+/// table the row cap cut raises the tab's banner, since a result built on it
+/// may be short. Returns the notes of the libraries that could not be used.
+pub(super) fn land_libraries(
+    tab: &mut TabState,
+    landed: Vec<dbmaster::sql::library::LibraryLanded>,
+) -> Vec<String> {
+    if landed.is_empty() {
+        return Vec::new();
+    }
+    let notes = dbmaster::sql::library_notes(&landed);
+    let cut: Vec<String> = landed
+        .iter()
+        .flat_map(|l| &l.cut)
+        .map(|(table, rows)| {
+            dbmaster::i18n::t("library.cut")
+                .replace("{table}", table)
+                .replace("{rows}", &rows.to_string())
+        })
+        .collect();
+    if !cut.is_empty() {
+        tab.parse_error_banner = Some(cut.join("\n"));
+    }
+    if let Some(ws) = tab.sql_workspace.as_mut() {
+        ws.note_libraries(landed);
+    }
+    // A library table described before its library was set up said so; now
+    // it can be described.
+    tab.sql_inspector_cache
+        .retain(|k, _| !matches!(k, super::InspectorTarget::LibraryTable { .. }));
+    notes
+}
+
+fn with_notes(e: anyhow::Error, notes: &[String]) -> anyhow::Error {
+    if notes.is_empty() {
+        e
+    } else {
+        e.context(notes.join("\n"))
     }
 }
 

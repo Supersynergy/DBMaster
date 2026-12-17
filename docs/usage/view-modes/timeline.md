@@ -77,7 +77,7 @@ one month or one department first to see just that part.
 ## Command line and MCP
 
 ```bash
-octa --overlaps bookings.csv --overlaps-lane room --overlaps-label title
+dbmaster --overlaps bookings.csv --overlaps-lane room --overlaps-label title
 ```
 
 prints the same overlaps table and **exits 1 when any overlap is found**,

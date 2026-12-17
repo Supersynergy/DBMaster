@@ -3,7 +3,7 @@
 **Label every row** of a tabular file with TypeSafe AI's Jev decision model
 and write the result. Adds the answer and its certainty as two new columns.
 Same engine as **Columns > Classify with Jev...** in the app and
-`octa --classify`.
+`dbmaster --classify`.
 
 This is a **write** tool, so it is removed under `--mcp-read-only`.
 

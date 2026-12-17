@@ -3,8 +3,8 @@
 //! Every other reader in Octa produces a whole [`DataTable`]; this one produces
 //! a **handle**. The rows stay on disk and DuckDB fetches the slice the table
 //! view is currently showing, which is what makes a 40 GB CSV viewable at all.
-//! Only the formats DuckDB can scan in place qualify ([`ScanKind`]); anything
-//! else has to be read the ordinary way.
+//! Native DuckDB tables and the file formats in [`ScanKind`] can be paged
+//! directly; anything else has to be read the ordinary way.
 //!
 //! `page` and `filtered_count` build their SQL from typed inputs: the sort
 //! column is addressed by **name**, taken from `self.columns` and quoted, never
@@ -27,6 +27,7 @@ use crate::data::value_frequency::{ValueFrequency, ValueFrequencyRow};
 use crate::data::{CellValue, ColumnInfo, DataTable};
 use crate::formats::duckdb_reader::{
     column_zones, duckdb_session_timezone, duckdb_type_to_arrow, duckdb_value_to_cell_tz,
+    reads_as_text,
 };
 
 /// The formats DuckDB can scan straight off disk.
@@ -44,8 +45,8 @@ impl ScanKind {
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default();
         match ext.as_str() {
-            "parquet" | "pq" => Some(ScanKind::Parquet),
-            "csv" | "tsv" | "txt" => Some(ScanKind::Csv),
+            "parquet" | "pq" | "parq" => Some(ScanKind::Parquet),
+            "csv" | "tsv" | "tab" | "txt" => Some(ScanKind::Csv),
             "json" | "jsonl" | "ndjson" => Some(ScanKind::Json),
             _ => None,
         }
@@ -58,10 +59,61 @@ impl ScanKind {
         let quoted = path.to_string_lossy().replace('\'', "''");
         match self {
             ScanKind::Parquet => format!("read_parquet('{quoted}')"),
-            ScanKind::Csv => format!("read_csv_auto('{quoted}')"),
+            ScanKind::Csv => match scan_separator(path) {
+                Ok(declared) => csv_scan_expr(&quoted, declared, None),
+                // The public expression has no Result return type. Fail
+                // during binding, even for a query requesting only COUNT(*).
+                Err(_) => format!(
+                    "read_csv_auto('{quoted}', delim=error('Declared separator is not a tab in this TSV file.'))"
+                ),
+            },
             ScanKind::Json => format!("read_json_auto('{quoted}')"),
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum CsvScanDialect {
+    Auto,
+    Tab,
+    Declared(u8),
+}
+
+fn scan_separator(path: &Path) -> Result<CsvScanDialect> {
+    let tabbed = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tsv") || ext.eq_ignore_ascii_case("tab"));
+    let declared = super::csv_reader::declared_separator(path);
+    anyhow::ensure!(
+        !tabbed || declared.is_none_or(|delimiter| delimiter == b'\t'),
+        "Declared separator is not a tab in this TSV file."
+    );
+    Ok(match declared {
+        Some(delimiter) => CsvScanDialect::Declared(delimiter),
+        None if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tab")) =>
+        {
+            CsvScanDialect::Tab
+        }
+        None => CsvScanDialect::Auto,
+    })
+}
+
+fn csv_scan_expr(quoted: &str, dialect: CsvScanDialect, types: Option<&str>) -> String {
+    // Only the directive skips a physical record. For TAB, fix the
+    // delimiter but leave header detection to DuckDB, as for legacy TSV.
+    let declaration = match dialect {
+        CsvScanDialect::Auto => String::new(),
+        CsvScanDialect::Tab => ", delim='\t'".to_owned(),
+        CsvScanDialect::Declared(delimiter) => {
+            format!(", skip=1, header=true, delim='{}'", char::from(delimiter))
+        }
+    };
+    let typed = types
+        .map(|types| format!(", types={{{types}}}"))
+        .unwrap_or_default();
+    format!("read_csv_auto('{quoted}'{declaration}{typed})")
 }
 
 impl ScanKind {
@@ -75,10 +127,12 @@ impl ScanKind {
         conn: &Connection,
         path: &Path,
     ) -> Result<(String, Option<usize>)> {
-        let plain = self.scan_expr(path);
         if self != ScanKind::Csv {
-            return Ok((plain, None));
+            return Ok((self.scan_expr(path), None));
         }
+        let quoted = path.to_string_lossy().replace('\'', "''");
+        let declared = scan_separator(path)?;
+        let plain = csv_scan_expr(&quoted, declared, None);
         let mut stmt = conn
             .prepare(&format!("DESCRIBE SELECT * FROM {plain}"))
             .with_context(|| format!("describing {}", path.display()))?;
@@ -92,7 +146,6 @@ impl ScanKind {
         if doubles.is_empty() {
             return Ok((plain, None));
         }
-        let quoted = path.to_string_lossy().replace('\'', "''");
         let types = |of: &dyn Fn(usize) -> String| {
             doubles
                 .iter()
@@ -103,10 +156,7 @@ impl ScanKind {
         };
         // The same columns read as text, measured: are they all plain decimals,
         // and how many digits either side of the point.
-        let as_text = format!(
-            "read_csv_auto('{quoted}', types={{{}}})",
-            types(&|_| "VARCHAR".into())
-        );
+        let as_text = csv_scan_expr(&quoted, declared, Some(&types(&|_| "VARCHAR".into())));
         let measures: Vec<String> = doubles
             .iter()
             .map(|name| {
@@ -160,10 +210,7 @@ impl ScanKind {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        Ok((
-            format!("read_csv_auto('{quoted}', types={{{typed}}})"),
-            rows,
-        ))
+        Ok((csv_scan_expr(&quoted, declared, Some(&typed)), rows))
     }
 }
 
@@ -176,6 +223,13 @@ pub struct LargeTable {
     /// value can be matched in a query (see [`LargeTable::values_filter`]).
     duck_types: Vec<String>,
     row_count: usize,
+    /// Native tables retain original order without a sort and use a unique
+    /// tie-breaker when an explicit sort can permute equal values.
+    tie_breaker: Option<&'static str>,
+
+    /// The UTF-8 copy the scan reads when the file is in another character
+    /// set ([`utf8_copy`]); removed with the table.
+    _utf8_copy: Option<tempfile::TempPath>,
 }
 
 /// Open `path` as a paged scan.
@@ -183,16 +237,65 @@ pub fn open(path: &Path) -> Result<LargeTable> {
     let kind = ScanKind::for_path(path)
         .ok_or_else(|| anyhow::anyhow!("{} cannot be scanned in place", path.display()))?;
     let conn = Connection::open_in_memory().context("opening an in-memory DuckDB connection")?;
-    let (scan, counted) = kind.exact_scan_expr(&conn, path)?;
+    let utf8_copy = utf8_copy(path)?;
+    let (scan, counted) = kind.exact_scan_expr(&conn, utf8_copy.as_deref().unwrap_or(path))?;
+    open_scan(conn, scan, counted, path, false, utf8_copy)
+}
 
+/// Open an existing native table directly, without changing the source database.
+#[doc(hidden)]
+pub fn open_duckdb_table(path: &Path, label: &str) -> Result<LargeTable> {
+    use crate::formats::duckdb_reader::{list_tables_in, open_read_only};
+    use crate::sql::quote_ident;
+
+    let conn = open_read_only(path)?;
+    conn.execute_batch("SET preserve_insertion_order = true")?;
+    let database: String = conn.query_row("SELECT current_database()", [], |r| r.get(0))?;
+    let catalogue = list_tables_in(&conn, false)?;
+    let mut scans = catalogue.iter().filter_map(|t| {
+        let schema = t.schema.as_deref()?;
+        let scan = format!("{}.{}", quote_ident(schema), quote_ident(&t.name));
+        (t.qualified_name() == label || scan == label)
+            .then(|| format!("{}.{scan}", quote_ident(&database)))
+    });
+    let scan = scans
+        .next()
+        .with_context(|| format!("DuckDB table not found: {label}"))?;
+    if scans.next().is_some() {
+        bail!("Ambiguous DuckDB table: {label}");
+    }
+    open_scan(conn, scan, None, path, true, None)
+}
+
+fn open_scan(
+    conn: Connection,
+    scan: String,
+    counted: Option<usize>,
+    path: &Path,
+    native: bool,
+    utf8_copy: Option<tempfile::TempPath>,
+) -> Result<LargeTable> {
     let session_tz = duckdb_session_timezone(&conn);
     let mut stmt = conn
         .prepare(&format!("DESCRIBE SELECT * FROM {scan}"))
         .with_context(|| format!("describing {}", path.display()))?;
-    let described: Vec<(String, String)> = stmt
+    let mut described: Vec<(String, String)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     drop(stmt);
+    let tie_breaker = native.then(|| {
+        if described
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("rowid"))
+        {
+            "row_number() OVER ()"
+        } else {
+            "rowid"
+        }
+    });
+    if native {
+        described.retain(|(name, _)| name != crate::formats::duckdb_reader::ROW_ID_COL);
+    }
     let columns: Vec<ColumnInfo> = described
         .iter()
         .map(|(name, ty)| ColumnInfo {
@@ -221,6 +324,9 @@ pub fn open(path: &Path) -> Result<LargeTable> {
         columns,
         duck_types,
         row_count,
+        tie_breaker,
+
+        _utf8_copy: utf8_copy,
     })
 }
 
@@ -231,7 +337,8 @@ enum CellKind {
     Text,
     Integer,
     Float,
-    Decimal,
+    /// `DECIMAL(precision, scale)`.
+    Decimal(u8, i8),
     Bool,
     Date,
     Time,
@@ -259,7 +366,9 @@ fn cell_kind(duck_type: &str) -> CellKind {
         | "TIMESTAMP_MS"
         | "TIMESTAMP_NS" => CellKind::Timestamp,
         _ if t == "VARCHAR" || t.starts_with("VARCHAR(") => CellKind::Text,
-        _ if t.starts_with("DECIMAL") => CellKind::Decimal,
+        _ if t.starts_with("DECIMAL") => crate::data::decimal::from_duckdb_type(&t)
+            .and_then(|d| crate::data::decimal::decimal_parts(&d))
+            .map_or(CellKind::Unmatched, |(p, s)| CellKind::Decimal(p, s)),
         _ => CellKind::Unmatched,
     }
 }
@@ -268,13 +377,26 @@ fn sql_str(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
+/// A float column's cell as Octa displays it: `2.0` for a whole number, all
+/// the digits from 1e15 on (no exponent), the shortest digits otherwise.
+fn float_text(q: &str) -> String {
+    let d = format!("CAST({q} AS DOUBLE)");
+    format!(
+        "CASE WHEN isnan({d}) THEN 'NaN' \
+         WHEN isinf({d}) THEN CASE WHEN {d} > 0 THEN 'inf' ELSE '-inf' END \
+         WHEN {d} = trunc({d}) AND abs({d}) < 1e15 THEN printf('%.1f', {d}) \
+         WHEN {d} = trunc({d}) AND abs({d}) < 1e38 THEN CAST(CAST({d} AS HUGEINT) AS VARCHAR) \
+         ELSE CAST({d} AS VARCHAR) END"
+    )
+}
+
 /// The text Octa displays for a cell of a column of `kind`, spelled in SQL
 /// over the column `q` (`''` for an empty cell): `duckdb_value_to_cell_tz`
 /// and `CellValue`'s `Display`, rebuilt so a text comparison in a query sees
 /// what the in-memory one sees. `None` when no query can spell it.
-// ponytail: a float DuckDB prints in exponent form (1e-07, 1.5e+20) is
-// spelled that way here, where Octa writes the digits out; values that
-// small or that large are rare in tabular data.
+// ponytail: a tiny float DuckDB prints in exponent form (1e-07) is spelled
+// that way here, where Octa writes the digits out, and so is a whole one past
+// 1e38; values like that are rare in tabular data.
 fn display_sql(kind: CellKind, q: &str, zone: Option<&str>) -> Option<String> {
     // chrono's `%.f`: nothing for whole seconds, else 3 or 6 digits.
     let fraction = |t: &str| {
@@ -287,7 +409,11 @@ fn display_sql(kind: CellKind, q: &str, zone: Option<&str>) -> Option<String> {
     };
     let text = match kind {
         CellKind::Text => q.to_string(),
-        CellKind::Integer | CellKind::Bool | CellKind::Decimal => format!("CAST({q} AS VARCHAR)"),
+        // A decimal of scale 0 holds whole numbers, read as `Int` or as all
+        // their digits (`decimal::server_decimal_cell`).
+        CellKind::Integer | CellKind::Bool | CellKind::Decimal(_, 0) => {
+            format!("CAST({q} AS VARCHAR)")
+        }
         CellKind::Date => format!("strftime({q}, '%Y-%m-%d')"),
         CellKind::Time => {
             let t = format!("(DATE '1970-01-01' + {q})");
@@ -300,15 +426,17 @@ fn display_sql(kind: CellKind, q: &str, zone: Option<&str>) -> Option<String> {
             };
             format!("strftime({t}, '%Y-%m-%d %H:%M:%S') || {}", fraction(&t))
         }
-        CellKind::Float => {
-            let d = format!("CAST({q} AS DOUBLE)");
-            format!(
-                "CASE WHEN isnan({d}) THEN 'NaN' \
-                 WHEN isinf({d}) THEN CASE WHEN {d} > 0 THEN 'inf' ELSE '-inf' END \
-                 WHEN {d} = trunc({d}) AND abs({d}) < 1e15 THEN printf('%.1f', {d}) \
-                 ELSE CAST({d} AS VARCHAR) END"
-            )
-        }
+        CellKind::Float => float_text(q),
+        // A value whose float's shortest text is the same number is a Float
+        // cell (`120.50` shows as 120.5), the rest keep their digits, as
+        // `decimal::number_cell` decides. Up to 15 digits every value is the
+        // former.
+        CellKind::Decimal(p, _) if p <= 15 => float_text(q),
+        CellKind::Decimal(p, s) => format!(
+            "CASE WHEN TRY_CAST(CAST(CAST({q} AS DOUBLE) AS VARCHAR) AS DECIMAL({p},{s})) = {q} \
+             THEN {} ELSE CAST({q} AS VARCHAR) END",
+            float_text(q)
+        ),
         // Typed chip comparisons arrive with the rule engine (Task 16).
         CellKind::Interval | CellKind::Unmatched => return None,
     };
@@ -329,7 +457,13 @@ fn cell_literal(kind: CellKind, v: &str) -> Option<String> {
             let x = v.parse::<f64>().ok()?;
             (CellValue::Float(x).to_string() == v).then(|| format!("CAST('{x:?}' AS DOUBLE)"))
         }
-        CellKind::Decimal => v.parse::<f64>().is_ok().then(|| sql_str(v)),
+        // The digits at the column's scale, if a cell of it shows `v`.
+        CellKind::Decimal(p, s) => {
+            let raw = crate::data::decimal::Exact::parse(v)?.raw_scaled(u32::try_from(s).ok()?)?;
+            let digits = crate::data::decimal::decimal_text(raw, s);
+            (crate::data::decimal::server_decimal_cell(&digits).to_string() == v)
+                .then(|| format!("CAST('{digits}' AS DECIMAL({p},{s}))"))
+        }
         CellKind::Bool => match v {
             "true" | "false" => Some(v.to_string()),
             _ => None,
@@ -385,7 +519,6 @@ impl LargeTable {
         let zone = column_zones(&self.columns).into_iter().nth(col).flatten();
         let expr = match kind {
             CellKind::Float => format!("CAST({q} AS DOUBLE)"),
-            CellKind::Decimal => format!("CAST({q} AS VARCHAR)"),
             // Shown on the zone's wall clock (or UTC without one), and the
             // displayed text is that wall clock with no offset.
             CellKind::Timestamp => match zone {
@@ -505,8 +638,8 @@ impl LargeTable {
         let q = self.quoted_column(col)?;
         let name = self.columns.get(col)?.name.clone();
         let zone = column_zones(&self.columns).into_iter().nth(col).flatten();
-        // The driver panics on a `TIME_NS` value, as in `page`.
-        let label_sql = if self.duck_types.get(col)?.eq_ignore_ascii_case("TIME_NS") {
+        // As text where the driver cannot hand the value over, as in `page`.
+        let label_sql = if reads_as_text(self.duck_types.get(col)?) {
             format!("CAST({q} AS VARCHAR)")
         } else {
             q.clone()
@@ -519,8 +652,12 @@ impl LargeTable {
         };
         let scan = self.scan.clone();
         let needle = search.trim().to_lowercase();
+        let native_conn = self.tie_breaker.map(|_| self.conn.try_clone());
         Some(move || {
-            let conn = Connection::open_in_memory().context("opening a DuckDB connection")?;
+            let conn = match native_conn {
+                Some(conn) => conn?,
+                None => Connection::open_in_memory().context("opening a DuckDB connection")?,
+            };
             let f = &filled_sql;
             let (unique, nulls, filled): (i64, i64, i64) = conn.query_row(
                 &format!(
@@ -578,6 +715,81 @@ impl LargeTable {
         filter: Option<&str>,
     ) -> Result<DataTable> {
         self.reader().page(&self.conn, offset, len, order, filter)
+    }
+
+    /// Find a native source row in a read-only snapshot and load a window
+    /// around it. The caller also checks the physical file/WAL version
+    /// captured by the lookup. The page carries hidden row IDs only for
+    /// validation, never as data columns.
+    /// The digest is hexadecimal SHA-256, or the literal `null` for SQL NULL.
+    #[doc(hidden)]
+    pub fn locate_duckdb_row(
+        &self,
+        rowid: i64,
+        column: &str,
+        expected_digest: &str,
+        len: usize,
+    ) -> Result<(DataTable, usize, usize)> {
+        if rowid < 0 || len == 0 || self.tie_breaker != Some("rowid") {
+            bail!("The source table does not expose a physical row identifier.");
+        }
+        let col_idx = self
+            .columns
+            .iter()
+            .position(|c| c.name == column)
+            .context("The matching column no longer exists.")?;
+        let col = self
+            .quoted_column(col_idx)
+            .context("The matching column no longer exists.")?;
+        let transaction = self.conn.unchecked_transaction()?;
+        let matched: bool = transaction.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM {} WHERE rowid = ? AND coalesce(sha256(CAST({col} AS VARCHAR)), 'null') = ?)", self.scan),
+            duckdb::params![rowid, expected_digest],
+            |r| r.get(0),
+        )?;
+        if !matched {
+            bail!("The source row changed. Search again.");
+        }
+        let rank: i64 = transaction.query_row(
+            &format!("SELECT count(*) FROM {} WHERE rowid < ?", self.scan),
+            [rowid],
+            |r| r.get(0),
+        )?;
+        let offset = usize::try_from(rank)?
+            .saturating_sub(len / 2)
+            .min(self.row_count.saturating_sub(len));
+        // Find the narrow physical window first. Applying a deep OFFSET to
+        // every data column would read millions of unrelated cells.
+        let preceding = usize::try_from(rank)? - offset;
+        let start = if preceding == 0 {
+            rowid
+        } else {
+            transaction.query_row(
+                &format!(
+                    "SELECT min(id) FROM
+                    (SELECT rowid AS id FROM {} WHERE rowid < ? ORDER BY rowid DESC LIMIT ?)",
+                    self.scan
+                ),
+                duckdb::params![rowid, i64::try_from(preceding)?],
+                |r| r.get::<_, i64>(0),
+            )?
+        };
+        let end: i64 = transaction.query_row(
+            &format!(
+                "SELECT max(id) FROM
+                (SELECT rowid AS id FROM {} WHERE rowid >= ? ORDER BY rowid LIMIT ?)",
+                self.scan
+            ),
+            duckdb::params![start, i64::try_from(len)?],
+            |r| r.get(0),
+        )?;
+        let locator = PageLocator { rowid, start, end };
+        let (page, row) =
+            self.reader()
+                .read_page(&transaction, offset, len, None, None, Some(locator))?;
+        let row = row.context("The source order no longer identifies this row. Search again.")?;
+        transaction.commit()?;
+        Ok((page, row, col_idx))
     }
 
     /// How many rows the filter keeps. `None` filter is the whole file, which
@@ -649,12 +861,17 @@ impl LargeTable {
                 .filter_map(|i| {
                     let c = self.quoted_column(i)?;
                     Some(match cell_kind(&self.duck_types[i]) {
-                        CellKind::Float | CellKind::Decimal => {
+                        CellKind::Float | CellKind::Decimal(..) => {
                             format!("replace(CAST({c} AS VARCHAR), '.', ',') AS {c}")
                         }
                         _ => c,
                     })
                 })
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else if self.tie_breaker.is_some() {
+            (0..self.columns.len())
+                .filter_map(|i| self.quoted_column(i))
                 .collect::<Vec<_>>()
                 .join(", ")
         } else {
@@ -671,6 +888,9 @@ impl LargeTable {
                 " ORDER BY {c} {}",
                 if asc { "ASC" } else { "DESC" }
             ));
+            if let Some(tie) = self.tie_breaker {
+                select.push_str(&format!(", {tie}"));
+            }
         }
         let target = target.to_path_buf();
         Ok((
@@ -689,6 +909,7 @@ impl LargeTable {
             columns: self.columns.clone(),
             duck_types: self.duck_types.clone(),
             row_count: self.row_count,
+            tie_breaker: self.tie_breaker,
         }
     }
 }
@@ -702,6 +923,10 @@ pub enum ExportFormat {
         delimiter: u8,
         decimal_comma: bool,
         bom: bool,
+        /// The character set (`CsvOptions.encoding`).
+        encoding: String,
+        /// Write the closest plain letter for what `encoding` cannot store.
+        replace_unstorable: bool,
     },
     /// `codec` is one of `write_options::PARQUET_CODECS`, which DuckDB
     /// spells the same way.
@@ -718,21 +943,32 @@ impl ExportFormat {
     /// is written. `None` for a format `COPY` cannot write.
     pub fn for_path(
         path: &Path,
-        delimited: Option<(u8, bool, bool)>,
+        delimited: Option<(u8, &crate::formats::write_options::CsvOptions)>,
         parquet: &crate::formats::write_options::ParquetOptions,
     ) -> Option<Self> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
-            "csv" | "tsv" => {
-                let (delimiter, decimal_comma, bom) =
-                    delimited.unwrap_or((if ext == "tsv" { b'\t' } else { b',' }, false, false));
-                Some(Self::Delimited {
+            "csv" | "tsv" | "tab" => Some(match delimited {
+                Some((delimiter, csv)) => Self::Delimited {
                     delimiter,
-                    decimal_comma,
-                    bom,
-                })
-            }
-            "parquet" | "pq" => Some(Self::Parquet {
+                    decimal_comma: csv.decimal_comma,
+                    bom: csv.bom,
+                    encoding: csv.encoding.clone(),
+                    replace_unstorable: csv.replace_unstorable,
+                },
+                None => Self::Delimited {
+                    delimiter: if ext == "tsv" || ext == "tab" {
+                        b'\t'
+                    } else {
+                        b','
+                    },
+                    decimal_comma: false,
+                    bom: false,
+                    encoding: "utf-8".into(),
+                    replace_unstorable: false,
+                },
+            }),
+            "parquet" | "pq" | "parq" => Some(Self::Parquet {
                 codec: parquet.compression.clone(),
                 row_group_size: parquet.row_group_size,
             }),
@@ -769,10 +1005,16 @@ impl ExportFormat {
             }
             Self::Json { array } => format!("FORMAT json, ARRAY {array}"),
         };
-        let bom = matches!(self, Self::Delimited { bom: true, .. });
-        // DuckDB writes no byte order mark: the rows go to a second temp
-        // file and are appended behind one.
-        let body = if bom {
+        let target = match self {
+            Self::Delimited { encoding, bom, .. } => {
+                Some(crate::formats::charset::Target::new(encoding, *bom)?)
+            }
+            _ => None,
+        };
+        // DuckDB writes UTF-8 without a byte order mark: anything else goes
+        // to a second temp file first and is transcoded behind it.
+        let transcode = target.filter(|t| !t.is_plain_utf8());
+        let body = if transcode.is_some() {
             let mut b = tmp.as_os_str().to_os_string();
             b.push(".body");
             std::path::PathBuf::from(b)
@@ -785,18 +1027,26 @@ impl ExportFormat {
                 [],
             )
             .context("writing the file")?;
-        if bom {
-            let result = (|| -> Result<()> {
-                let mut out = std::fs::File::create(tmp)?;
-                std::io::Write::write_all(&mut out, b"\xEF\xBB\xBF")?;
-                std::io::copy(&mut std::fs::File::open(&body)?, &mut out)?;
-                Ok(())
-            })();
+        if let Some(target) = transcode {
+            let replace = matches!(
+                self,
+                Self::Delimited {
+                    replace_unstorable: true,
+                    ..
+                }
+            );
+            let result = crate::formats::charset::transcode_file(&body, tmp, target, replace, true);
             let _ = std::fs::remove_file(&body);
             result?;
         }
         Ok(written)
     }
+}
+
+struct PageLocator {
+    rowid: i64,
+    start: i64,
+    end: i64,
 }
 
 /// The scan, the schema and the row count: everything [`LargeTable::page`]
@@ -806,6 +1056,7 @@ struct PageReader {
     columns: Vec<ColumnInfo>,
     duck_types: Vec<String>,
     row_count: usize,
+    tie_breaker: Option<&'static str>,
 }
 
 impl PageReader {
@@ -817,26 +1068,39 @@ impl PageReader {
         order: Option<(usize, bool)>,
         filter: Option<&str>,
     ) -> Result<DataTable> {
-        // Listed, not `*`: the driver panics on a `TIME_NS` value, so that column
-        // comes as text, which is also the type `duckdb_type_to_arrow` gives it.
+        Ok(self.read_page(conn, offset, len, order, filter, None)?.0)
+    }
+
+    fn read_page(
+        &self,
+        conn: &Connection,
+        offset: usize,
+        len: usize,
+        order: Option<(usize, bool)>,
+        filter: Option<&str>,
+        locator: Option<PageLocator>,
+    ) -> Result<(DataTable, Option<usize>)> {
+        // Listed, not `*`: a column the driver cannot hand over comes as text,
+        // which is also how `duckdb_type_to_arrow` types it.
         let list: Vec<String> = self
             .columns
             .iter()
             .zip(&self.duck_types)
-            .map(|(c, ty)| {
-                let name = crate::sql::quote_ident(&c.name);
-                if ty.eq_ignore_ascii_case("TIME_NS") {
-                    format!("CAST({name} AS VARCHAR) AS {name}")
-                } else {
-                    name
-                }
-            })
+            .map(|(c, ty)| crate::formats::duckdb_reader::select_item(&c.name, ty))
             .collect();
-        let mut sql = format!("SELECT {} FROM {}", list.join(", "), self.scan);
-        if let Some(f) = filter.filter(|f| !f.trim().is_empty()) {
+        let locator_column = if locator.is_some() { ", rowid" } else { "" };
+        let mut sql = format!(
+            "SELECT {}{locator_column} FROM {}",
+            list.join(", "),
+            self.scan
+        );
+        if locator.is_some() {
+            sql.push_str(" WHERE rowid BETWEEN ? AND ? ORDER BY rowid");
+        } else if let Some(f) = filter.filter(|f| !f.trim().is_empty()) {
             sql.push_str(&format!(" WHERE {f}"));
         }
-        if let Some((col, asc)) = order
+        if locator.is_none()
+            && let Some((col, asc)) = order
             && let Some(c) = self.columns.get(col)
         {
             sql.push_str(&format!(
@@ -844,15 +1108,29 @@ impl PageReader {
                 c.name.replace('"', "\"\""),
                 if asc { "ASC" } else { "DESC" }
             ));
+            if let Some(tie) = self.tie_breaker {
+                sql.push_str(&format!(", {tie}"));
+            }
         }
-        sql.push_str(&format!(" LIMIT {len} OFFSET {offset}"));
+        if locator.is_none() {
+            sql.push_str(&format!(" LIMIT {len} OFFSET {offset}"));
+        }
 
         let mut stmt = conn.prepare(&sql)?;
         let col_count = self.columns.len();
         let zones = column_zones(&self.columns);
         let mut rows: Vec<Vec<CellValue>> = Vec::new();
-        let mut q = stmt.query([])?;
+        let mut q = match &locator {
+            Some(window) => stmt.query([window.start, window.end])?,
+            None => stmt.query([])?,
+        };
+        let mut found = None;
         while let Some(r) = q.next()? {
+            if let Some(window) = &locator
+                && r.get::<_, i64>(col_count)? == window.rowid
+            {
+                found = Some(rows.len());
+            }
             let mut row = Vec::with_capacity(col_count);
             for (i, tz) in zones.iter().enumerate() {
                 row.push(duckdb_value_to_cell_tz(r.get_ref(i)?, tz.as_deref()));
@@ -867,7 +1145,7 @@ impl PageReader {
         // "rows 500 to 600 of 40,000,000" rather than "100 rows".
         table.total_rows = Some(self.row_count);
         table.row_offset = offset;
-        Ok(table)
+        Ok((table, found))
     }
 
     fn count(&self, conn: &Connection, filter: Option<&str>) -> Result<usize> {
@@ -881,6 +1159,54 @@ impl PageReader {
         )?;
         Ok(n.max(0) as usize)
     }
+}
+
+/// A CSV or JSON file whose first megabyte is not UTF-8, transcoded into a
+/// UTF-8 temp copy with the same ending, since DuckDB scans UTF-8 only; the
+/// copy goes when the returned path drops. `None` when the file scans in
+/// place: UTF-8 text, Parquet, or a packed file (`.csv.gz`, which DuckDB
+/// unpacks itself). Damaged UTF-8 comes back as a copy too, its bad bytes as
+/// U+FFFD, as the readers do. Every in-place scan goes through it:
+/// [`open`], the SQL workspace's streamed view, dataset folders, libraries.
+///
+/// ponytail: only the head decides, a whole-file check of a multi-gigabyte
+/// file would stall the open. A bad byte further down fails the scan with
+/// DuckDB's own message.
+pub fn utf8_copy(path: &Path) -> Result<Option<tempfile::TempPath>> {
+    let Some(enc) = scan_charset(path)? else {
+        return Ok(None);
+    };
+    let suffix = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let tmp = tempfile::Builder::new()
+        .suffix(&suffix)
+        .tempfile()
+        .context("creating a temporary UTF-8 copy")?;
+    let out = tmp.path().to_path_buf();
+    crate::data::encoding::transcode_to_utf8(path, &out, enc)
+        .with_context(|| format!("transcoding {} from {}", path.display(), enc.name()))?;
+    Ok(Some(tmp.into_temp_path()))
+}
+
+/// The character set of a file DuckDB would scan, when it is not UTF-8 and
+/// so needs [`utf8_copy`]: a CSV or JSON file whose first megabyte is not
+/// UTF-8. `None` for UTF-8, Parquet and packed files.
+pub fn scan_charset(path: &Path) -> Result<Option<&'static encoding_rs::Encoding>> {
+    if ScanKind::for_path(path).is_none_or(|kind| kind == ScanKind::Parquet) {
+        return Ok(None);
+    }
+    let limit = crate::data::encoding::SNIFF_BYTES as u64;
+    Ok(crate::data::encoding::legacy_charset(path, limit)?)
+}
+
+/// [`utf8_copy`], kept like `convert_to_temp_parquet`'s file: the tab scans
+/// it while open.
+pub fn utf8_scan_copy(path: &Path) -> Result<Option<std::path::PathBuf>> {
+    utf8_copy(path)?
+        .map(|copy| copy.keep().context("keeping the UTF-8 copy"))
+        .transpose()
 }
 
 /// Rewrite a file DuckDB cannot scan in place as a temporary Parquet file, so

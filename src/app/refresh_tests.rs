@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn a_cloud_tab_refreshes_the_object_not_its_downloaded_copy() {
-    let mut tab = TabState::new(octa::data::SearchMode::default());
+    let mut tab = TabState::new(dbmaster::data::SearchMode::default());
     tab.table.source_path = Some("/tmp/octa-download-123.csv".into());
     tab.cloud_origin = Some(crate::app::state::CloudOrigin {
         conn_id: "s3".into(),
@@ -16,7 +16,7 @@ fn a_cloud_tab_refreshes_the_object_not_its_downloaded_copy() {
 
 #[test]
 fn a_file_tab_refreshes_its_path_and_a_computed_tab_nothing() {
-    let mut tab = TabState::new(octa::data::SearchMode::default());
+    let mut tab = TabState::new(dbmaster::data::SearchMode::default());
     assert_eq!(tab.refresh_source(), None);
     tab.table.source_path = Some("/data/a.csv".into());
     assert_eq!(tab.refresh_source().as_deref(), Some("/data/a.csv"));
@@ -46,8 +46,8 @@ fn closing_a_tab_keeps_the_indices_on_the_same_tabs() {
 fn app() -> OctaApp {
     OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     )
 }
 
@@ -69,7 +69,7 @@ fn a_failed_read_frees_the_refresh_so_the_next_one_can_start() {
 #[test]
 fn a_read_landing_on_an_edited_tab_is_dropped_not_placed() {
     let mut app = app();
-    app.tabs[0].table = octa::data::DataTable::empty();
+    app.tabs[0].table = dbmaster::data::DataTable::empty();
     app.tabs[0].raw_content_modified = true;
     app.reload_target = Some(ReloadTarget {
         tab: 0,
@@ -158,6 +158,8 @@ fn save_as(tab: usize) -> crate::app::state::SaveAsPrompt {
         visible: 0,
         total: 0,
         csv: None,
+        text_kind: None,
+        fwf: None,
         duration_note: false,
         upload: None,
     }
@@ -205,7 +207,7 @@ fn grouping_that_reorders_tabs_keeps_a_date_picker_on_its_tab() {
     let c = app.tabs[2].id;
     app.pending_date_pickers.push_back(date_picker(2));
     app.pending_number_warning = Some(number_warning(2));
-    app.create_group("G".into(), octa::data::MarkColor::Blue, &[0, 2]); // [a c b]
+    app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[0, 2]); // [a c b]
     assert_eq!(app.tabs[1].id, c);
     assert_eq!(app.pending_date_pickers[0].tab_idx, 1);
     assert_eq!(app.pending_number_warning.as_ref().unwrap().tab_idx, 1);
@@ -221,12 +223,13 @@ fn dialogs_follow_their_tabs_and_lose_only_a_closed_one() {
         left_tab: 0,
         right_tab: 3,
         conds: Vec::new(),
-        join_type: octa::data::join::JoinType::Left,
+        join_type: dbmaster::data::join::JoinType::Left,
         spatial: Some(crate::app::state::SpatialDraft {
             nearest: false,
             within_km_text: String::new(),
             layers: [1, 2].into_iter().collect(),
         }),
+        preview: Default::default(),
         error: None,
         size: Default::default(),
     });

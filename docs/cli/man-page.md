@@ -1,31 +1,31 @@
 # Man Page Reference
 
-The full man-page reference for `octa(1)`. The source of truth is
-[`docs/cli/octa.1.adoc`](https://github.com/thorstenfoltz/octa/blob/master/docs/cli/octa.1.adoc)
+The full man-page reference for `dbmaster(1)`. The source of truth is
+[`docs/cli/dbmaster.1.adoc`](https://github.com/thorstenfoltz/octa/blob/master/docs/cli/dbmaster.1.adoc)
 (AsciiDoc); this page mirrors that content as Markdown for the
 docs site.
 
-On Linux (with the man page installed) `man octa` gives you the
+On Linux (with the man page installed) `man dbmaster` gives you the
 same content at a terminal. See
 [Installation](../getting-started/installation.md) for how to get
 the man page on disk.
 
 ## Name
 
-**octa**: multi-format tabular data viewer, editor, CLI tool, and
+**dbmaster**: multi-format tabular data viewer, editor, CLI tool, and
 MCP server.
 
 ## Synopsis
 
 ```text
-octa [FILE...]
-octa ACTION [OPTIONS]
-octa --mcp [--mcp-read-only] [--mcp-tools LIST] [--mcp-without LIST]
+dbmaster [FILE...]
+dbmaster ACTION [OPTIONS]
+dbmaster --mcp [--mcp-read-only] [--mcp-tools LIST] [--mcp-without LIST]
 ```
 
 ## Description
 
-**octa** is a desktop application for viewing and editing tabular
+**dbmaster** is a desktop application for viewing and editing tabular
 data files. It opens Parquet, CSV, JSON, SQLite, DuckDB, Excel and
 many more, over 40 formats in all, in a spreadsheet-like view with
 sorting, filtering, full-text search, inline editing, SQL queries, and
@@ -41,7 +41,11 @@ with a warning.
 A *FILE* may be a local path, `-` for standard input, a plain
 `http://` or `https://` URL, or a cloud object URL (`s3://bucket/key`,
 `az://container/blob`, `gs://bucket/key`, `sftp://user@host/path`,
-`davs://host/path`). A URL or cloud object is downloaded to a
+`davs://host/path`, `hf://datasets/owner/name/path`). A local folder
+is one table: a Delta, Iceberg or Lance table, or a folder of Parquet,
+CSV or JSON Lines files read in file name order, files of another
+format left out and named on standard error. A URL or cloud
+object is downloaded to a
 temporary file and read as usual. Cloud credentials come from a saved
 cloud connection covering the URL, otherwise from the ambient chain
 (`AWS_*` environment variables, a cached SSO session, `az login`,
@@ -50,7 +54,7 @@ here: output still goes to a local path. See
 [Pipelines](#pipelines) and [Reading from a URL](#reading-from-a-url)
 under Examples.
 
-`octa --help` prints the flag list, and `octa --help-all` adds worked
+`dbmaster --help` prints the flag list, and `dbmaster --help-all` adds worked
 examples for every action.
 
 ## Actions
@@ -66,33 +70,33 @@ options that belong to it alone. Options several actions share (`-f`,
 :   Print the column schema of *FILE* as a two-column table (column
     name, data type). For streaming formats (Parquet, CSV, TSV) the
     reader loads the initial-row batch (**2,000,000 rows** by default)
-    and projects the schema from that. See [`octa --schema`](schema.md).
+    and projects the schema from that. See [`dbmaster --schema`](schema.md).
 
 `--head FILE [-n N] [--sort-by COLS [--sort-desc COLS] [--natural]]`
 :   Print the first *N* rows of *FILE* to standard output. *N* defaults
     to 20 and is set with `-n` / `--lines`. For streaming formats the
     reader stops at the initial-load cap and *N* is a slice off that,
     so this is fast on large files. With `--sort-by` the rows are
-    sorted before the first *N* are taken. See [`octa --head`](head.md).
+    sorted before the first *N* are taken. See [`dbmaster --head`](head.md).
 
 `--tail FILE [-n N]`
 :   Print the last *N* rows of *FILE*. *N* defaults to 20 and is set
     with `-n` / `--lines`. Streaming formats load with the standard row
     cap, so the tail reflects the end of the loaded window; raise
     `--rows` to tail the true end of a very large file. See
-    [`octa --tail`](tail.md).
+    [`dbmaster --tail`](tail.md).
 
 `--sample FILE [-n N] [--seed N]`
 :   Print a random *N*-row sample of *FILE* (without replacement,
     original row order preserved). *N* defaults to 20 (`-n` /
     `--lines`). The sample is reproducible for a given `--seed`
-    (default `0`). See [`octa --sample`](sample.md).
+    (default `0`). See [`dbmaster --sample`](sample.md).
 
 `--describe FILE [--table NAME] [--sample-rows N] [--deep]`
 :   Print a one-shot orientation snapshot of *FILE*: format, file size,
     row count, column schema, and a small sample of rows. The `--table`
     flag picks a specific table on multi-table sources. See
-    [`octa --describe`](describe.md).
+    [`dbmaster --describe`](describe.md).
 
     `--sample-rows N`
     :   Number of preview rows (default `5`, clamped to `100`).
@@ -115,7 +119,7 @@ options that belong to it alone. Options several actions share (`-f`,
     statistics, distribution charts, the most common values and a
     correlation matrix. The document is self-contained (inline CSS,
     inline SVG, no JavaScript) and fetches nothing, so it can be mailed
-    or published as-is. See [`octa --report`](report.md).
+    or published as-is. See [`dbmaster --report`](report.md).
 
     `--report-sample N`
     :   Profile a random sample of *N* rows instead of every row. The
@@ -129,7 +133,7 @@ options that belong to it alone. Options several actions share (`-f`,
 `--unique-columns FILE [--table NAME] [--max-combo N]`
 :   Find columns (and optional small combinations) whose values are
     unique across *FILE*. Useful for primary-key reconnaissance on
-    undocumented data. See [`octa --unique-columns`](unique-columns.md).
+    undocumented data. See [`dbmaster --unique-columns`](unique-columns.md).
 
     `--max-combo N`
     :   Also test column pairs (`2`) or triples (`3`). Default `1`,
@@ -140,7 +144,7 @@ options that belong to it alone. Options several actions share (`-f`,
     `A`, other letters to `a`, punctuation kept, and a run of letters
     of one kind written once (`Anna Schmidt` is `Aa Aa`). One row per
     shape, most common first, with a count and an example. See
-    [`octa --shapes`](shapes.md).
+    [`dbmaster --shapes`](shapes.md).
 
     `--shapes-column COL`
     :   Column to shape. Required.
@@ -151,7 +155,7 @@ options that belong to it alone. Options several actions share (`-f`,
 `--lookups FILE [--lookups-min N]`
 :   Hidden lookup tables: columns that always follow another column.
     One row per key and following column, with its consistency,
-    conflicting keys and breaking rows. See [`octa --lookups`](lookups.md).
+    conflicting keys and breaking rows. See [`dbmaster --lookups`](lookups.md).
 
     `--lookups-min N`
     :   Share of rows (0 to 1) that must agree with their key. Default
@@ -159,7 +163,7 @@ options that belong to it alone. Options several actions share (`-f`,
 
 `--outliers FILE [--outlier-method M] [--outlier-cols COLS] [--outlier-k K] [--order-by COL] [--outlier-window N] [--outlier-same-weekday]`
 :   Flag numeric outlier cells in *FILE* and print their coordinates.
-    See [`octa --outliers`](outliers.md).
+    See [`dbmaster --outliers`](outliers.md).
 
     `--outlier-method M`
     :   `iqr` (default), `zscore`, or `neighbours` (each value against
@@ -186,7 +190,7 @@ options that belong to it alone. Options several actions share (`-f`,
 
 `--detect-pii FILE [--pii-sample N]`
 :   Scan *FILE* for likely PII columns (email, phone, IBAN, credit
-    card, SSN) and print the findings. See [`octa --detect-pii`](pii.md).
+    card, SSN) and print the findings. See [`dbmaster --detect-pii`](pii.md).
 
     `--pii-sample N`
     :   Rows sampled per column (default `500`).
@@ -203,7 +207,7 @@ options that belong to it alone. Options several actions share (`-f`,
     why instead of a verdict. Rare categories are pooled into one
     `(other)` bucket rather than dropped, and nulls are left out.
     `--table-a` / `--table-b` pick the table on multi-table sources.
-    See [`octa --compare-distributions`](compare-distributions.md).
+    See [`dbmaster --compare-distributions`](compare-distributions.md).
 
     `--dist-column COL`
     :   The column to compare. Required.
@@ -216,7 +220,7 @@ options that belong to it alone. Options several actions share (`-f`,
 
 `--forecast FILE --forecast-x COL --forecast-y COL [--forecast-periods N] [--forecast-season N]`
 :   Forecast one column over time (Holt-Winters) with 80% and 95%
-    ranges. See [`octa --forecast`](forecast.md).
+    ranges. See [`dbmaster --forecast`](forecast.md).
 
     `--forecast-x COL`
     :   Time column: dates, date-times or numbers, evenly spaced.
@@ -234,7 +238,7 @@ options that belong to it alone. Options several actions share (`-f`,
 `--seasonality FILE --seasonality-x COL --seasonality-y COL [--seasonality-season N]`
 :   Split one column over time into trend, repeating pattern and rest,
     one row per point. The season length and how much the pattern
-    explains go to stderr. See [`octa --seasonality`](seasonality.md).
+    explains go to stderr. See [`dbmaster --seasonality`](seasonality.md).
 
     `--seasonality-x COL`
     :   Time column: dates, date-times or numbers, evenly spaced.
@@ -249,7 +253,7 @@ options that belong to it alone. Options several actions share (`-f`,
 `--bands FILE --bands-column COL [--bands-by width|count|edges] [--bands-count N] [--bands-edges LIST] [--bands-back middle|lower|upper]`
 :   Add a column of number bands (18-34, 65+) right after the column, or
     with `--bands-back` read band labels back into numbers, and print the
-    table. Never modifies FILE. See [`octa --bands`](bands.md).
+    table. Never modifies FILE. See [`dbmaster --bands`](bands.md).
 
     `--bands-column COL`
     :   The column to band, or to read back. Required.
@@ -266,6 +270,24 @@ options that belong to it alone. Options several actions share (`-f`,
     `--bands-back middle|lower|upper`
     :   Read bands back: which number of each band to give.
 
+`--convert-units FILE --convert-column COL --to-unit UNIT [--from-unit UNIT | --from-unit-column COL]`
+:   Add the column converted into another unit (kg into lb, F into C) right
+    after it, and print the table. Without a source unit, each cell names
+    its own (12 kg). Never modifies FILE. See
+    [`dbmaster --convert-units`](convert-units.md).
+
+    `--convert-column COL`
+    :   The column holding the values. Required.
+
+    `--to-unit UNIT`
+    :   The unit to convert into, by symbol or name. Required.
+
+    `--from-unit UNIT`
+    :   The unit every value is in, for a column of bare numbers.
+
+    `--from-unit-column COL`
+    :   A column naming the unit of each row.
+
 `--reference FILE --ref-mode currency|inflation|places [--ref-amount COL] [--ref-from COL|CODE] [--ref-to CODE] [--ref-date COL|DATE|latest] [--ref-country COL|CODE] [--ref-target YYYY-MM] [--ref-round usual|none|N] [--ref-currency-mark code|symbol] [--ref-key COL] [--ref-key-kind postcode|municipality|kreis|nuts] [--ref-outputs LIST] [--ref-first]`
 :   Reference data: convert currency at the rate of the row's date, express
     amounts in the prices of another month, or look up places and region
@@ -273,7 +295,7 @@ options that belong to it alone. Options several actions share (`-f`,
     public data downloaded on request; each source is off until switched on
     in Settings > Online data or under `[reference.<id>]` in `settings.toml`,
     and the action exits 1 naming the key while it is off. See
-    [`octa --reference`](reference.md).
+    [`dbmaster --reference`](reference.md).
 
     `--ref-mode currency|inflation|places`
     :   What to do. Required.
@@ -324,7 +346,7 @@ options that belong to it alone. Options several actions share (`-f`,
 :   Customer segments (RFM): every customer marked 1 to 5 for how
     recently, how often and how much they bought, and the segment name.
     One row per customer, largest amount first. The As of day and the
-    skipped rows go to stderr. See [`octa --rfm`](rfm.md).
+    skipped rows go to stderr. See [`dbmaster --rfm`](rfm.md).
 
     `--rfm-customer COL`
     :   The column naming a customer. Required.
@@ -349,7 +371,7 @@ options that belong to it alone. Options several actions share (`-f`,
 `--cohort FILE --cohort-who COL --cohort-when COL [--cohort-period P] [--cohort-show S] [--cohort-sum COL]`
 :   Print a cohort table: who first appeared in which period, and how
     many came back (or a column's sum) in each later period. See
-    [`octa --cohort`](cohort.md).
+    [`dbmaster --cohort`](cohort.md).
 
     `--cohort-who COL`
     :   The column naming a person or customer. Required.
@@ -371,7 +393,7 @@ options that belong to it alone. Options several actions share (`-f`,
 :   Count how many people get through a series of steps in order, one
     row per step. A person reaches a step when they have that event at
     or after the moment they reached the step before. See
-    [`octa --funnel`](funnel.md).
+    [`dbmaster --funnel`](funnel.md).
 
     `--funnel-who COL`
     :   The column naming a person or customer. Required.
@@ -395,7 +417,7 @@ options that belong to it alone. Options several actions share (`-f`,
 :   Group *FILE* into time buckets: one row per `--interval` of *COL*.
     The time column is cast with `TRY_CAST`, so a row that will not
     parse buckets as NULL instead of failing the whole run. See
-    [`octa --resample`](timeseries.md).
+    [`dbmaster --resample`](timeseries.md).
 
     `--value-cols COLS`
     :   The columns to aggregate. Required.
@@ -413,7 +435,7 @@ options that belong to it alone. Options several actions share (`-f`,
 
 `--rolling COL FILE --window N --order-by COL [--agg A] [--partition-by-cols COLS]`
 :   Add a rolling aggregate of *COL* to *FILE*. See
-    [`octa --rolling`](timeseries.md).
+    [`dbmaster --rolling`](timeseries.md).
 
     `--window N`
     :   Rows in the frame, including the current row.
@@ -435,7 +457,7 @@ options that belong to it alone. Options several actions share (`-f`,
     room). One row per pair on stdout; **exits 1 when any is found**.
     Spans that only touch do not overlap. Without `--overlaps-start` /
     `--overlaps-end` the first two date columns are used. See
-    [`octa --overlaps`](overlaps.md).
+    [`dbmaster --overlaps`](overlaps.md).
 
     `--overlaps-start COL`, `--overlaps-end COL`
     :   Start and end columns. No end makes every row a point.
@@ -449,7 +471,7 @@ options that belong to it alone. Options several actions share (`-f`,
 `--cell-history FILE --history-column COL (--history-key COLS --history-value VALUES | --history-row N) [--history-depth N]`
 :   The commits that changed one cell of a file in a Git repository,
     newest first, following the row by key and the file through
-    renames. See [`octa --cell-history`](cell-history.md).
+    renames. See [`dbmaster --cell-history`](cell-history.md).
 
     `--history-column COL`
     :   Column of the cell. Required.
@@ -478,7 +500,7 @@ options that belong to it alone. Options several actions share (`-f`,
     capped at 30 files and at 10,000 rows per table. Unreadable files
     are noted on stderr. Always exits `0`: this is a report, not a
     gate. Add `--recursive` to walk subdirectories. See
-    [`octa --relationships`](relationships.md).
+    [`dbmaster --relationships`](relationships.md).
 
 ### Compare and check
 
@@ -488,7 +510,7 @@ options that belong to it alone. Options several actions share (`-f`,
     tagged by a leading `status` column, and a summary line (per-mode
     counts) is written to standard error. Complements
     `--compare-schemas`, which diffs only the column metadata. See
-    [`octa --diff`](diff.md).
+    [`dbmaster --diff`](diff.md).
 
     `--diff-mode MODE`
     :   Comparison strategy (default `set`): `set` compares rows by
@@ -550,7 +572,7 @@ options that belong to it alone. Options several actions share (`-f`,
     `common`, `only_in_a`, `only_in_b`, `type_mismatch`. Matching is by
     exact, case-sensitive column name. For multi-table sources, the
     table to read from each side is selected via `--table-a` /
-    `--table-b`. See [`octa --compare-schemas`](compare-schemas.md).
+    `--table-b`. See [`dbmaster --compare-schemas`](compare-schemas.md).
 
 `--compare-folders FOLDER FOLDER... [--no-recursive]`
 :   Compare two or more folders file by file. Each *FOLDER* is a local
@@ -565,7 +587,7 @@ options that belong to it alone. Options several actions share (`-f`,
     (`folder_compare_max_files`, default 100,000); a folder cut short
     is named on stderr. Exit code is `0` when every file is the same
     everywhere and `1` when anything differs, is missing, or a folder
-    hit the limit. See [`octa --compare-folders`](compare-folders.md).
+    hit the limit. See [`dbmaster --compare-folders`](compare-folders.md).
 
     `--no-recursive`
     :   Compare only the top level of each folder.
@@ -582,7 +604,7 @@ options that belong to it alone. Options several actions share (`-f`,
     counts, added and removed column names and the pass/fail summary go
     to stderr, so a pipe stays parseable. Exit code is `0` unless
     `--fail-on` was given and a gate was breached. See
-    [`octa --drift-report`](drift-report.md).
+    [`dbmaster --drift-report`](drift-report.md).
 
     `--fail-on SPEC`
     :   Turn the report into a CI gate. *SPEC* is a comma-separated
@@ -604,13 +626,13 @@ options that belong to it alone. Options several actions share (`-f`,
     `1` otherwise, which is CI-pipeable. Add `--recursive` to walk
     subdirectories (depth 8) and `--ignore-case` to treat column names
     differing only in case as the same column. See
-    [`octa --schema-drift`](schema-drift.md).
+    [`dbmaster --schema-drift`](schema-drift.md).
 
 `--validate-schema FILE --expect-schema SCHEMA_FILE [--table NAME]`
 :   Check *FILE*'s column schema against a JSON Schema. Exit code is
     `0` on a clean match, `1` otherwise, which is CI-pipeable. Schemas
     produced by `--export-schema -t json-schema` round-trip through
-    this command. See [`octa --validate-schema`](validate-schema.md).
+    this command. See [`dbmaster --validate-schema`](validate-schema.md).
 
     `--expect-schema SCHEMA_FILE`
     :   Path to the expected JSON Schema. Required.
@@ -624,7 +646,7 @@ options that belong to it alone. Options several actions share (`-f`,
     have since been renamed would otherwise report a clean run over
     checks it silently skipped. The same rules file is written and read
     by the **Data -> Data validation...** dialog. See
-    [`octa --check`](check.md).
+    [`dbmaster --check`](check.md).
 
     `--rules FILE`
     :   The rules file. Required. It is TOML, one `[[rule]]` table per
@@ -653,7 +675,7 @@ options that belong to it alone. Options several actions share (`-f`,
     counted separately and do not fail the gate. Keys are compared as
     trimmed text, so `1` from a CSV matches `1` from a database.
     `--table-a` / `--table-b` pick the table on multi-table sources.
-    See [`octa --check-references`](check-references.md).
+    See [`dbmaster --check-references`](check-references.md).
 
     `--parent-column COL`
     :   The parent's key column. Required.
@@ -667,9 +689,9 @@ options that belong to it alone. Options several actions share (`-f`,
 
 ### Clean and transform
 
-`--dedupe FILE [--dedupe-on COLS] [--dedupe-keep WHICH]`
+`--dedupe FILE [--dedupe-on COLS] [--dedupe-keep WHICH | --dedupe-merge [--dedupe-rule COL=RULE]... [--dedupe-newest-by COL]]`
 :   Remove duplicate rows from *FILE* and print the result to stdout.
-    See [`octa --dedupe`](dedupe.md).
+    See [`dbmaster --dedupe`](dedupe.md).
 
     `--dedupe-on COLS`
     :   Comma-separated key columns. Without it the whole row is the
@@ -678,10 +700,25 @@ options that belong to it alone. Options several actions share (`-f`,
     `--dedupe-keep WHICH`
     :   Which occurrence survives: `first` (default) or `last`.
 
+    `--dedupe-merge`
+    :   Merge each group of duplicates into one row instead of keeping
+        one. Every column takes its first filled value unless
+        `--dedupe-rule` names it. Rows whose key cells are all empty are
+        never merged. Not with `--dedupe-keep`.
+
+    `--dedupe-rule COL=RULE`
+    :   How one column of a merged row is filled. Repeatable. Rules:
+        `first`, `last`, `newest`, `common`, `largest`, `smallest`,
+        `sum`, `longest`, `all`. Needs `--dedupe-merge`.
+
+    `--dedupe-newest-by COL`
+    :   The date or number column that says which row is the newest,
+        for the `newest` rule. Needs `--dedupe-merge`.
+
 `--impute COL=STRATEGY FILE`
 :   Fill missing or empty cells of a column of *FILE*. Repeatable.
     Strategies: `mean`, `median`, `mode`, `ffill`, `bfill`,
-    `const:VALUE`. See [`octa --impute`](impute.md).
+    `const:VALUE`. See [`dbmaster --impute`](impute.md).
 
 `--anonymize SPEC FILE`
 :   Mask or scramble sensitive columns of *FILE* per the JSON *SPEC*
@@ -690,14 +727,38 @@ options that belong to it alone. Options several actions share (`-f`,
     `partial_mask` / `redact` / `fake`) plus an optional shared `salt`;
     columns are named. The same value plus the same salt always maps
     the same way, so duplicates stay linked and a re-run re-joins to an
-    earlier export. See [`octa --anonymize`](anonymize.md).
+    earlier export. See [`dbmaster --anonymize`](anonymize.md).
+
+`--pseudonymize COL,COL,... FILE --key-file KEY --password-env VAR [--prefix TEXT] [--extend-key]`
+:   Swap the values of the named columns for codes such as
+    `TDZAFJ-04817` and print the table to stdout. The input file is
+    never modified. All named columns share one key, so a value gets the
+    same code wherever it stands. Empty cells stay empty. See
+    [`dbmaster --pseudonymize`](pseudonymize.md).
+
+    `--key-file KEY`
+    :   Where the key is written, a zip protected with AES-256. A file
+        that is already there is refused.
+
+    `--prefix TEXT`
+    :   What the codes start with (default `TDZAFJ`).
+
+    `--extend-key`
+    :   Read the key at *KEY*, keep its codes and its prefix, and add
+        new codes for values it does not know yet.
+
+`--restore-values COL,COL,... FILE --key-file KEY --password-env VAR`
+:   Turn the codes `--pseudonymize` wrote in the named columns back into
+    the real values and print the table to stdout. A cell that holds no
+    code from this key stays as it is, and how many there were goes to
+    stderr. See [`dbmaster --restore-values`](pseudonymize.md).
 
 `--hash-columns COL,COL,... FILE [--hash-algo ALGO] [--hash-delimiter TEXT] [--hash-null TEXT] [--hash-trim] [--hash-upper] [--hash-name NAME]`
 :   Append a column holding a hash of the named columns and print the
     table to stdout. The input file is never modified. The columns are
     joined in the order given, with the delimiter between them, and
     every value is turned into text first, whatever its type. The hash
-    is lowercase hex. See [`octa --hash-columns`](hash-columns.md).
+    is lowercase hex. See [`dbmaster --hash-columns`](hash-columns.md).
 
     `--hash-algo ALGO`
     :   `md5` (default), `sha256` or `sha512`.
@@ -723,7 +784,7 @@ options that belong to it alone. Options several actions share (`-f`,
 :   Add a calculated column and print the table to stdout. The input
     file is never modified. *KIND* is `rank`, `dense_rank`,
     `row_number`, `running_total`, `percent_of_total`, `diff_prev`,
-    `pct_change_prev`, `previous`, `next`, `session` or `abc`. See [`octa --calculate`](calculate.md).
+    `pct_change_prev`, `previous`, `next`, `session` or `abc`. See [`dbmaster --calculate`](calculate.md).
 
     `--calc-column COL`
     :   The column to calculate on. Not used by `row_number`.
@@ -769,7 +830,7 @@ options that belong to it alone. Options several actions share (`-f`,
     `OCTA_JEV_ENABLED=1`. With `--classify-category` the answer is one
     of the categories, with `--classify-levels` a grade on that scale,
     with neither yes or no. Each distinct combination of values is sent
-    once. See [`octa --classify`](classify.md).
+    once. See [`dbmaster --classify`](classify.md).
 
     `--classify-columns COLS`
     :   Comma-separated columns whose cells are sent. Required.
@@ -790,7 +851,7 @@ options that belong to it alone. Options several actions share (`-f`,
 :   Replay a recipe (a `.ocp` file, short for Octa reCiPe, recorded in
     the GUI) on *FILE*. Every step runs by column name. When any step
     cannot run, nothing is written, the skipped steps go to stderr and
-    the exit code is `1`. See [`octa --recipe`](recipe.md).
+    the exit code is `1`. See [`dbmaster --recipe`](recipe.md).
 
     `--recipe-out FILE`
     :   Write the result to *FILE* instead of stdout.
@@ -801,7 +862,7 @@ options that belong to it alone. Options several actions share (`-f`,
     and IDs, empty cells at the real rate. Several files are generated
     together so links between them still join. The plan goes to stderr,
     with a note for every small category column that keeps its real
-    values. See [`octa --test-data`](test-data.md).
+    values. See [`dbmaster --test-data`](test-data.md).
 
     `--test-data-rows N`
     :   Rows per table (default: as many as the real one).
@@ -818,7 +879,7 @@ options that belong to it alone. Options several actions share (`-f`,
 
 `--union FILE --union-file FILE [--union-drop COL] [--union-cast COL=TYPE] [--union-ignore-case]`
 :   Stack *FILE* plus every `--union-file` into one table (at least
-    two files). See [`octa --union`](union.md).
+    two files). See [`dbmaster --union`](union.md).
 
     `--union-file FILE`
     :   Another source. Repeatable.
@@ -836,7 +897,7 @@ options that belong to it alone. Options several actions share (`-f`,
 
 `--join FILE --join-file FILE --join-on COLS [--join-type TYPE]`
 :   Join *FILE* plus every `--join-file` on the `--join-on` key(s). See
-    [`octa --join`](join.md).
+    [`dbmaster --join`](join.md).
 
     `--join-file FILE`
     :   Another source. Repeatable.
@@ -849,6 +910,10 @@ options that belong to it alone. Options several actions share (`-f`,
         first file with a partner), `anti` (rows without one) or `asof`
         (the last `--join-on` key matches the nearest earlier value).
 
+    `--join-dry-run`
+    :   Print exact row and unmatched counts as JSON without producing
+        joined rows. Requires complete inputs and an equality join.
+
 `--fuzzy-join FILE --fuzzy-join-file FILE --fuzzy-on LEFT=RIGHT [--fuzzy-method NAME] [--fuzzy-threshold N] [--fuzzy-block LEFT=RIGHT] [--fuzzy-join-type TYPE] [--fuzzy-max-rows N]`
 :   Join *FILE* to each `--fuzzy-join-file` on how **similar** the
     values are rather than on exact equality, for tables that name the
@@ -857,7 +922,7 @@ options that belong to it alone. Options several actions share (`-f`,
     `match_score_N` and `ambiguous_N` per step; `ambiguous` means the
     runner-up scored nearly as well, so that match is the one to check.
     The per-step report goes to stderr. See
-    [`octa --fuzzy-join`](fuzzy-join.md).
+    [`dbmaster --fuzzy-join`](fuzzy-join.md).
 
     `--fuzzy-join-file FILE`
     :   The table to join against. Repeat it to join several in turn.
@@ -885,7 +950,7 @@ options that belong to it alone. Options several actions share (`-f`,
 `--spatial-join FILE --spatial-layer FILE... [--spatial-op inside|nearest] [--within-km N]`
 :   Join by location: each point of *FILE* gets the columns of the
     layer polygon it lies in, or of the nearest layer point with its
-    distance. See [`octa --spatial-join`](spatial-join.md).
+    distance. See [`dbmaster --spatial-join`](spatial-join.md).
 
     `--spatial-layer FILE`
     :   A table to join against. Repeat it for several layers. At least
@@ -906,9 +971,9 @@ options that belong to it alone. Options several actions share (`-f`,
     versions differ conflicts. Rows are matched by `--merge-key`, or by
     position without one. While a conflict is open nothing is written,
     the conflicts are printed on stdout and the exit code is `1`, which
-    makes it usable as a git merge driver: `octa --merge %A %B
+    makes it usable as a git merge driver: `dbmaster --merge %A %B
     --merge-original %O --merge-key id --merge-out %A --merge-format %P`.
-    See [`octa --merge`](merge.md).
+    See [`dbmaster --merge`](merge.md).
 
     `--merge-original FILE`
     :   The table every version was edited from. Optional.
@@ -961,7 +1026,7 @@ options that belong to it alone. Options several actions share (`-f`,
 `--partition-by COL --out-dir DIR FILE [--partition-format EXT] [--partition-layout LAYOUT]`
 :   Split *FILE* into one file per distinct value of *COL*, written
     into `--out-dir`. Combines with `--split-rows` / `--split-size` to
-    cap each piece as well. See [`octa --partition-by`](partition.md).
+    cap each piece as well. See [`dbmaster --partition-by`](partition.md).
 
     `--partition-format EXT`
     :   Output extension (default: the source's).
@@ -981,12 +1046,23 @@ options that belong to it alone. Options several actions share (`-f`,
         is what Spark, Athena, DuckDB and pandas expect from a
         partitioned dataset.
 
+    `--partition-workbook OUT.xlsx`
+    :   Write ONE Excel workbook with a sheet per value instead of a
+        file per value. Takes no `--out-dir`, `--partition-format`,
+        `--partition-layout` or `--split-size`. `--split-rows` then
+        counts per sheet, and a sheet past it, or past Excel's
+        1,048,575 rows, continues on a sheet named like the first plus
+        `(2)`. Sheet names follow Excel's rules: `[`, `]`, `:`, `*`, `?`, `/` and backslash
+        become `_`, names are cut to 31 characters, names that differ
+        only in case are numbered, and an empty value is `(empty)`.
+        Prints `sheet<TAB>rows` per sheet.
+
 `--split-rows N | --split-size SIZE --out-dir DIR FILE [--partition-by COL]`
 :   Split *FILE* into pieces of at most *N* rows or *SIZE* bytes each,
     written into `--out-dir`. Works alone (splits the whole table) or
     with `--partition-by` (splits each group). Every file then gets a
     part number: `name_part_0001.ext`, or `part-0001.ext` inside a
-    folder. See [`octa --partition-by`](partition.md).
+    folder. See [`dbmaster --partition-by`](partition.md).
 
     `--split-rows N`
     :   At most *N* rows per output file.
@@ -996,19 +1072,63 @@ options that belong to it alone. Options several actions share (`-f`,
         (1 MB = 1,000,000 bytes; `MiB` for 1,048,576). Combines with
         `--split-rows`. Files land a little under the limit.
 
-`--to-workbook OUT.xlsx FILE...`
+`--to-workbook OUT.xlsx FILE... [--pivot-on COL --pivot-value COL [--pivot-agg AGG] [--pivot-group COLS]]`
 :   Write every *FILE* into one Excel workbook, one worksheet per file.
     Sheet names come from the file stems and are corrected to Excel's
     rules automatically: at most 31 characters, no forbidden
     punctuation, and duplicates numbered `_2`, `_3`. Needs at least two
-    inputs; for a single file use `--convert`. Prints a headerless
-    `input<TAB>sheet<TAB>rows` listing. Every input is read before
-    anything is written, so an unreadable file fails the run instead of
-    leaving a half-written workbook. See [Saving](../usage/saving.md).
+    inputs, or one with a pivot; for a single file use `--convert`.
+    Prints a headerless `input<TAB>sheet<TAB>rows` listing (plus a
+    `pivot<TAB>sheet` line). Every input is read before anything is
+    written, so an unreadable file fails the run instead of leaving a
+    half-written workbook. See [Saving](../usage/saving.md) and
+    [Pivot](../usage/pivot.md#save-as-an-excel-pivot-table).
+
+    `--pivot-on COL`
+    :   Add a native Excel pivot table over the first file's sheet, on a
+        sheet of its own after the data. The values of *COL* become the
+        pivot's columns. Excel builds the pivot's numbers when it opens
+        the file, and other programs may show it empty until it is
+        refreshed.
+
+    `--pivot-value COL`
+    :   The column the pivot aggregates. Needed with `--pivot-on`.
+
+    `--pivot-agg AGG`
+    :   `sum` (default), `count`, `avg`, `min` or `max`.
+
+    `--pivot-group COLS`
+    :   The pivot's row fields, comma separated. Default: every column
+        but `--pivot-on` and `--pivot-value`.
+
+    `--mark-rows COLUMN TEXT COLOUR`
+    :   Fill the entire row on an exact text match, case-sensitive. Apply
+        each rule to every sheet; repeat the flag to add rules in
+        first-match order. With this flag one input is allowed. The output
+        must be a new local .xlsx file. Use `--rows all` if a read was
+        capped. See [Colour marking](../usage/colour-marking.md).
+
+    `--mark-rules RULES.json`
+    :   Apply the same ordered JSON rules to every sheet, one or more
+        inputs. Each rule supplies a colour, conditions and `and` (default)
+        or `or`. The first matching rule wins. Do not combine with
+        `--mark-rows`. Marked output needs complete inputs and a new
+        local XLSX path. The rule file can be at most 1 MiB.
+        See [the JSON example](../usage/colour-marking.md#combine-conditions-in-a-report).
+
+    `--mark-dry-run`
+    :   With `--mark-rules` or `--mark-rows`, print JSON with row and
+        first-match counts per rule and sheet. Do not write the workbook,
+        even if the requested destination already exists.
+
+    `--mark-summary`
+    :   With `--mark-rules` or `--mark-rows`, put a **Summary** sheet
+        first: one row per sheet with its name, rows, matched rows and
+        the hits of each rule. It names sheets only, never the input paths.
 
 ### Convert and SQL
 
-`--convert IN OUT [--sort-by COLS] [--password-env VAR] [--compression CODEC] [--row-group-size N]`
+`--convert IN OUT [--sort-by COLS] [--password-env VAR] [--compression CODEC] [--row-group-size N] [--time-zones WAY] [--encoding NAME] [--replace-unstorable] [--fwf-widths LIST] [--fwf-no-header] [--fwf-no-gap] [--fwf-cut]`
 :   Convert *IN* to *OUT*. Both formats are inferred from each path's
     extension and routed through the shared format registry. Read-only
     output formats (SAS, R datasets, HDF5, MATLAB, NetCDF, EPUB, GeoJSON) are
@@ -1016,9 +1136,9 @@ options that belong to it alone. Options several actions share (`-f`,
     initial-load cap (2,000,000 rows by default); pass `--rows all` to
     convert the full file. *OUT* may be `-` for standard output, with
     `--to` naming the format, since a pipe has no name. See
-    [`octa --convert`](convert.md).
+    [`dbmaster --convert`](convert.md).
 
-`--batch-convert FILE... --out-dir DIR --to EXT [--overwrite] [--password-env VAR]`
+`--batch-convert FILE... --out-dir DIR --to EXT [--overwrite] [--time-zones WAY] [--password-env VAR]`
 :   Convert every *FILE* into `--out-dir` as `--to EXT`. Output names
     are `<stem>.<ext>`; two inputs sharing a stem get `_2`, `_3`
     suffixes in input order, so a run cannot overwrite its own earlier
@@ -1026,17 +1146,57 @@ options that belong to it alone. Options several actions share (`-f`,
     One failed file does not stop the run. Output is a headerless
     `input<TAB>output<TAB>status` listing on stdout, with per-file
     errors and a summary on stderr. The exit code is `1` when any file
-    failed. See [`octa --batch-convert`](batch-convert.md).
+    failed. See [`dbmaster --batch-convert`](batch-convert.md).
 
-`--sql FILE -q QUERY [--sql-table NAME=PATH ...] [--sql-attach ALIAS=PATH ...] [--sql-write-to PATH --sql-write-table TABLE [--sql-write-schema SCHEMA] [--sql-write-mode MODE]] [--stream] [--explain]`
+`--sepa FILE --sepa-out OUT --sepa-name COL --sepa-iban COL --sepa-amount COL --debtor-name TEXT --debtor-iban IBAN [options]`
+:   Write the rows of *FILE* as payments into a SEPA credit transfer file
+    (pain.001) for online banking. The whole file is read. Every row is
+    checked first (IBAN check digits, BIC shape, amounts above zero with
+    at most two decimals, name and reference lengths, a date not in the
+    past); with any problem nothing is written, every problem is listed on
+    stderr with its row number and the exit code is `1`. See
+    [`dbmaster --sepa`](sepa.md).
+
+    `--sepa-out OUT`
+    :   Where to write the XML file. Required.
+
+    `--sepa-name COL`, `--sepa-iban COL`, `--sepa-amount COL`
+    :   The columns with each payee's name, IBAN and amount in euros.
+        Required.
+
+    `--sepa-bic COL`
+    :   The column with each payee's BIC, when the bank wants one.
+
+    `--sepa-reference COL` | `--sepa-reference-text TEXT`
+    :   Each payment's reference from a column, or one text for all.
+
+    `--sepa-end-to-end COL`
+    :   The column with each payment's end-to-end ID.
+
+    `--debtor-name TEXT`, `--debtor-iban IBAN`
+    :   The account the money leaves. Required.
+
+    `--debtor-bic BIC`
+    :   The paying bank's BIC, when it wants one.
+
+    `--sepa-date DATE`
+    :   The execution date, `YYYY-MM-DD`. Default today.
+
+    `--sepa-version 09|03`
+    :   `pain.001.001.09` (default) or `pain.001.001.03`.
+
+`--sql [FILE] -q QUERY [--sql-table NAME=PATH ...] [--sql-attach ALIAS=PATH ...] [--sql-write-to PATH --sql-write-table TABLE [--sql-write-schema SCHEMA] [--sql-write-mode MODE]] [--stream] [--explain]`
 :   Run a SQL query against *FILE*, which DuckDB sees as a table called
-    **data**. Extra tables and whole DuckDB / SQLite databases can be
-    added, so a single invocation can JOIN across formats, and the
-    SELECT result can be persisted to a DuckDB or SQLite file.
+    **data**, and against the saved [libraries](#libraries). *FILE* may
+    be left out when the query reads only libraries. Extra tables and
+    whole DuckDB / SQLite databases can be added, so a single invocation
+    can JOIN across formats, and the SELECT result can be persisted to a
+    DuckDB or SQLite file. A saved library whose name a `--sql-table` or
+    `--sql-attach` already uses is left out of that run.
     Mutations (INSERT / UPDATE / DELETE) on `data` itself do **not**
     persist back to *FILE*, since the in-memory DuckDB connection is
     discarded at exit. Use `--convert` on the post-mutation output if
-    you need to persist. See [`octa --sql`](sql.md).
+    you need to persist. See [`dbmaster --sql`](sql.md).
 
     `-q QUERY`, `--query QUERY`
     :   The SQL query. Always reference the file's data as the table
@@ -1049,9 +1209,9 @@ options that belong to it alone. Options several actions share (`-f`,
     `--sql-attach ALIAS=PATH`
     :   `ATTACH` a DuckDB or SQLite database under *ALIAS*. Repeatable.
         After attachment every inner table is queryable as
-        `alias.schema.tbl` (DuckDB) or `alias.tbl` (SQLite when the
-        DuckDB sqlite extension is bundled, otherwise per-table fallback
-        registration under `alias__table`).
+        `alias.schema.tbl` (DuckDB) or `alias.tbl` (SQLite, through
+        DuckDB's sqlite add-on, downloaded on first use; without it every
+        table is loaded as `alias__table`).
 
     `--sql-write-to PATH`
     :   Persist the SELECT result to *PATH* instead of printing it. The
@@ -1094,7 +1254,7 @@ options that belong to it alone. Options several actions share (`-f`,
     TypeScript interface, a JSON Schema document, or a Rust struct, and
     print it to standard output. Only the column list is read and no
     rows are serialised. Short form: `-e`. See
-    [`octa --export-schema`](export-schema.md).
+    [`dbmaster --export-schema`](export-schema.md).
 
     `-t TARGET`, `--target TARGET`
     :   One of `postgres` (default), `mysql`, `sqlite`, `databricks`,
@@ -1123,28 +1283,82 @@ These actions work on a saved database connection, managed in
     catalog level above the schema, the catalogs themselves are listed
     unless `--db-catalog` names one.
 
+`--db-overview --in-db CONNECTION[/SCHEMA] ... [--yes] [--overview-columns]`
+:   List every table of the places named, read from the database's
+    catalogue only: kind, rows, size in bytes, column count and last
+    change where the database keeps them, and never a row of table
+    data. Prints what it will touch and how each service there bills on
+    stderr, then asks Start? [y/N]. A place that cannot be read is named
+    in a warning and the rest is still listed.
+    See [Database overview](databases.md#database-overview).
+
+    `--overview-columns`
+    :   Print every column (position, type, nullable) instead of every
+        table.
+
+`--search TEXT [--search-mode MODE] --in-db|--in-cloud|--in-folder ... [--recursive] [--yes]`
+:   Every cell holding *TEXT* in the places named. Databases that can
+    search on their server do so and send back the first 1,000 matching
+    rows of each table; SQLite, MongoDB, Cassandra, Elasticsearch,
+    OpenSearch, DynamoDB, Cosmos DB and Firestore are read up to the
+    initial-load row cap (`--rows`) and searched here, as are files.
+    Prints what it will touch on stderr, then asks Start? [y/N]. Hits go
+    to stdout as `source`, `row`, `column` and `value`: at most 1,000 per
+    table or file and 10,000 in all. A place not searched in full is
+    named in a warning. See [Search across sources](search.md).
+
+    `--search-mode MODE`
+    :   `plain` (default, ignores case), `wildcard` (`*` and `?`) or
+        `regex`. A regular expression cannot search a database, so
+        `regex` with `--in-db` is refused.
+
+`--pii-map --in-db|--in-cloud|--in-folder ... [--pii-sample N] [--recursive] [--yes]`
+:   The columns that look like personal data in the places named, from
+    the first rows of every table and file. Prints one row per column
+    found: where, which kind, how many sampled values matched, and
+    whether the name, the values or both gave it away. Names, countries
+    and addresses are found by their column name only. Prints what it
+    will touch on stderr, then asks Start? [y/N].
+    See [Personal data map](pii-map.md).
+
+    `--pii-sample N`
+    :   Rows read per table and file (default: the Settings row, 1,000).
+
 `--db-query SQL --db CONNECTION [--explain]`
 :   Run one SQL statement on the connection, server-side and in the
     engine's native dialect. SELECT results print in `-f FORMAT`;
     mutations report rows affected and are refused unless the
     connection's "Allow writes" switch is on. Results stop at the
-    initial-load row cap; use `--rows` to raise or lift it.
+    initial-load row cap; use `--rows` to raise or lift it. On MongoDB
+    the statement is a query in MongoDB's own language, as mongosh
+    writes it (`db.orders.find({ status: "A" })`), reads only.
+    On Elasticsearch and OpenSearch it may also be a search or a
+    count written as in Kibana's Dev Tools, the method and path on
+    the first line and the JSON body after it.
 
     `--explain`
     :   Show the query plan instead of running the statement, as for
-        `--sql`. Works on PostgreSQL, MySQL / MariaDB, Databricks and
-        BigQuery (BigQuery: the bytes it would read). Nothing is
-        executed.
+        `--sql`. Works on PostgreSQL, YugabyteDB, MySQL / MariaDB,
+        Databricks, BigQuery (the bytes it would read) and MongoDB.
+        Nothing is executed.
 
-`--db-write-table SCHEMA.TABLE --db CONNECTION FILE [--db-write-mode MODE] [--db-catalog NAME]`
+`--db-write-table SCHEMA.TABLE --db CONNECTION FILE [--db-write-mode MODE] [--db-key COL[,COL...]] [--db-catalog NAME]`
 :   Write *FILE* into the given server table. Refused unless the
     connection allows writes.
 
     `--db-write-mode MODE`
-    :   `create` (default; error if the table exists), `append`, or
-        `replace`.
+    :   `create` (default; error if the table exists), `append`,
+        `replace`, or `update`: change the rows whose key is in the table
+        where they differ, add the others, and print the counts to stderr.
+        Columns only the table has keep their values.
 
-`--db-copy SCHEMA.TABLE --db CONNECTION --db-copy-to CONNECTION [--db-copy-target SCHEMA.TABLE] [--db-copy-target-catalog NAME] [--db-write-mode MODE]`
+    `--db-key COL[,COL...]`
+    :   The columns `update` matches rows on. Defaults to the table's
+        primary key. Nothing is written when a key is empty, comes twice in
+        *FILE* or matches more than one row. The document stores and
+        Cassandra match on their own id.
+
+`--db-copy SCHEMA.TABLE --db CONNECTION --db-copy-to CONNECTION [--db-copy-target SCHEMA.TABLE] [--db-copy-target-catalog NAME] [--db-write-mode MODE] [--db-key COL[,COL...]]`
 :   Copy a table from the `--db` connection to another saved
     connection, server to server. Refused unless the target connection
     allows writes.
@@ -1159,7 +1373,8 @@ These actions work on a saved database connection, managed in
     :   Target catalog on a three-level engine.
 
     `--db-write-mode MODE`
-    :   `create` (default), `append` or `replace`.
+    :   `create` (default), `append`, `replace` or `update`, the last with
+        `--db-key` as for `--db-write-table`.
 
 `--db-export SCHEMA --db CONNECTION --out-dir DIR [--to EXT] [--db-export-tables T1,T2] [--overwrite]`
 :   Export the tables of *SCHEMA* into `--out-dir`, one file per table
@@ -1236,26 +1451,33 @@ These actions work on a saved database connection, managed in
 `--rpc JSON`
 :   Send a request to the running application.
 
-The cloud actions take `s3://`, `az://`, `gs://`, `sftp://` and
-`davs://` URLs. Credentials come from a saved connection covering the
+The cloud actions take `s3://`, `az://`, `gs://`, `sftp://`, `davs://`
+and `hf://datasets/` URLs (Hugging Face datasets are read-only). Credentials come from a saved connection covering the
 URL, else the ambient chain. See [Cloud CLI](cloud.md).
 
-`--cloud-ls URL [--recursive]`
+`--cloud-ls URL [--recursive | --versions]`
 :   List a cloud bucket or prefix, one folder level by default. Add
-    `--recursive` to flatten everything under the prefix.
+    `--recursive` to flatten everything under the prefix, or
+    `--versions` on one file to list the versions its bucket keeps (S3,
+    Azure, Google Cloud with versioning on): version_id, modified, size,
+    current. See [Earlier versions](cloud.md#earlier-versions).
 
-`--cloud-get URL --out FILE`
-:   Download one cloud object to *FILE*.
+`--cloud-get URL --out FILE [--version-id ID]`
+:   Download one cloud object to *FILE*, or the stored version *ID* of
+    it.
 
 `--cloud-put FILE --to URL`
 :   Upload a local file to the cloud URL.
 
-`--cloud-copy URL --to URL`
+`--cloud-copy URL --to URL [--version-id ID]`
 :   Copy a cloud object, or a whole prefix (source ending in `/`), to
-    the `--to` URL. Within one bucket the backend copies server-side;
-    across buckets, accounts or providers the object is streamed in
-    blocks, so object size does not drive memory. At most 10,000
-    objects per run.
+    the `--to` URL. Within one bucket the backend copies server-side (an
+    SFTP server streams, having no copy of its own); across buckets,
+    accounts or providers the object is streamed in blocks, so object
+    size does not drive memory. At most 10,000 objects per run. With
+    `--version-id` it copies that stored version of one file; onto the
+    file's own URL that restores it, and the bucket keeps the replaced
+    content as a version.
 
 `--cloud-move URL --to URL`
 :   Like `--cloud-copy`, then delete the source. Object stores have no
@@ -1275,7 +1497,7 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
     stopping on a limit is noted on stderr. A next-page link pointing
     at a different host stops the read with an error rather than being
     followed. For a one-off address, give any read action an `https://`
-    URL instead. See [`octa --api`](api.md).
+    URL instead. See [`dbmaster --api`](api.md).
 
     `--api-path PATH`
     :   Path under the endpoint's base URL, overriding the connection's
@@ -1288,29 +1510,51 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
 :   Print the saved cloud and database connections (names and targets
     only, never secrets).
 
-`--add-connection SPEC [--secret-env VAR]`
+`--add-connection SPEC [--secret-env VAR] [--hmac-env VAR]`
 :   Add or update a saved connection from a `key=value,key=value` spec.
     `kind=` and `name=` are required. A connection with the same name
-    is replaced wholesale, keeping its id and stored secret, so
+    (ignoring capitals) is replaced wholesale, keeping its id and stored secret, so
     re-running a provisioning script is idempotent; omitted keys revert
     to defaults. Unknown keys are an error. Cloud
     (`kind=s3|azure|gcs`): bucket, region, endpoint, prefix, account,
     profile, account_level, anonymous, allow_writes, force_path_style,
     allow_http, parallel (how many objects at once in a folder copy, move,
-    delete, union or comparison; default the Settings value). Database
-    (`kind=postgres|mysql|mssql|oracle|redshift|clickhouse|exasol|trino|athena|snowflake|databricks|bigquery`):
+    delete, union or comparison; default the Settings value). SFTP
+    (`kind=sftp`): host, port, user, auth, key, accept_new_host_key,
+    prefix. WebDAV (`kind=webdav`): url, user. Hugging Face (`kind=hf`):
+    dataset (owner/name or its web address), revision, endpoint (a
+    mirror); read-only, so allow_writes is refused. Database
+    (`kind=postgres|mysql|mssql|oracle|redshift|cockroachdb|yugabytedb|hana|mongodb|cassandra|elasticsearch|opensearch|dynamodb|cosmosdb|firestore|clickhouse|exasol|trino|athena|snowflake|databricks|bigquery`):
     host, port, database, user, allow_writes, query_timeout.
     `query_timeout` is whole seconds (default 60) and is read only by
     the engines that poll over HTTP for their results (Trino, Athena,
-    Snowflake, Databricks, BigQuery). PostgreSQL, Redshift and MySQL
+    Snowflake, Databricks, BigQuery). For `dynamodb`, `database` is the
+    AWS region, `user` the access key id and the secret the secret
+    access key; `host` only for DynamoDB Local. For `cosmosdb`, `host` is
+    the account address and the secret the account key. For
+    `firestore`, `database` is the Google Cloud project; `host` only for
+    the emulator. For `elasticsearch` and `opensearch`, leave `user`
+    empty for a server without security. PostgreSQL, Redshift, CockroachDB,
+    YugabyteDB, MySQL, SAP HANA, MongoDB and Cassandra
     also take `sslmode` (`disable|prefer|require|verify-ca|verify-full`,
     or MySQL's `disabled|preferred|required|verify_identity`; default
-    `prefer`), `sslrootcert` (a PEM CA file) and `hostaddr` (an IP
+    `prefer`; MySQL, SAP HANA and MongoDB have no `verify-ca`),
+    `sslrootcert` (a PEM CA file) and `hostaddr` (an IP
     address to dial instead of `host`, which then only names the
-    certificate). File database (`kind=duckdb|sqlite`): `file` (the
+    certificate). MongoDB also takes `srv` (`true` for a `mongodb+srv`
+    address, as MongoDB Atlas gives it; `host` is then the seed list
+    name and `port` is not used) and `authsource` (the database the
+    user was created in, default `admin`). BigQuery also takes
+    `billing_project` (the project queries run in and are billed to;
+    default the `database` project, which a public dataset such as
+    `bigquery-public-data` cannot be). A spec value cannot hold a
+    comma, so `host` names one server; list several in the Settings
+    dialog. File database (`kind=duckdb|sqlite`): `file` (the
     path, which must exist) and `allow_writes`; other keys and
     `--secret-env` are refused. Only password authentication can be
-    expressed here; other methods need the Settings dialog.
+    expressed here, and BigQuery and Firestore, which take no password,
+    sign in with Application Default Credentials; other methods need the
+    Settings dialog.
 
     `--secret-env VAR`
     :   Name of an environment variable holding the secret, so it never
@@ -1319,9 +1563,69 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
         key or a SAS token. GCS uses application-default credentials and
         takes no secret.
 
+    `--hmac-env VAR`
+    :   Name of an environment variable holding a GCS connection's HMAC
+        key pair as *ACCESS_ID:SECRET*. Only Delta and Iceberg tables in
+        a library use it: DuckDB reaches Google Cloud Storage with HMAC
+        keys alone. Refused for any other kind.
+
 `--remove-connection NAME`
 :   Remove a saved connection by name or id, and delete its stored
-    secret.
+    secret. A name two saved connections share is refused and nothing
+    is removed.
+
+### Libraries
+
+A library gives a saved connection, a database, a schema, a table, a
+local folder or file, or a cloud folder or object a name every SQL query
+can use: `--sql`, the MCP `run_sql` tool and the app's SQL editors. A
+single table is written by its bare name, a schema or folder as
+`library.table`, a whole database with schemas as
+`library.schema.table`. Nothing connects until a query names the
+library, or `--test-library` runs. See [Libraries](../usage/libraries.md).
+
+`--list-libraries`
+:   Print the saved libraries: name, kind, what each maps, how a query
+    writes its tables, whether Fetch all is on, and the problem when a
+    library cannot be used. Connects to nothing.
+
+`--add-library SPEC`
+:   Add or update a saved library from a `key=value,key=value` spec.
+    `name=` is required, then `connection=` (a saved database or cloud
+    connection, by name or id) or `path=` (a local folder or file).
+    Narrow a database with `catalog=`, `schema=` and `table=`; pick a
+    cloud object or folder with `key=` (a folder ends in `/`); pick one
+    table of a multi-table file with `table=`. `fetch_all=true` lifts
+    the row limit for tables the library has to copy. `subfolders=` says
+    how a folder library reads the folders below it: `off` (the default,
+    only its own files), `files` (every file, its folder the schema),
+    `folders` (each folder one table, `key=value` folder names as
+    columns), `names` (files of one name one table, with a `folder`
+    column) or `one_table` (the whole folder, also a Delta, Iceberg or
+    Lance table). A library with the
+    same name is replaced, keeping its id. Only the name is checked
+    (letters, digits and underscores, not starting with a digit, not an
+    SQL keyword, unique); nothing connects.
+
+`--remove-library NAME`
+:   Remove a saved library by name or id, and its cached tables.
+
+`--test-library NAME`
+:   Reach a saved library's source. A database is only logged in to and
+    a cloud folder asked for its first object (`Connection OK`); a cloud
+    file is looked up alone; a file or folder on this computer says how many
+    tables it maps, or that its one table is there. Fetches no rows. The exit code is **1**
+    when it cannot be reached.
+
+### Text recognition
+
+`--download-ocr-models`
+:   Download the two text recognition models (about 12 MB) into the
+    settings folder, each checked against its pinned SHA-256. Scanned PDF
+    pages and pictures (PNG, JPEG, WebP, TIFF) are then read by every
+    action and by the MCP server; until then such files are refused with
+    this advice. Downloads nothing when the models are there and load.
+    The exit code is `1` when no address had them.
 
 ### MCP server
 
@@ -1367,13 +1671,20 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
         does not start. This is the lever for an agent's context size:
         the client reads the tool list once and carries it in every
         request to its model, and all of Octa's tools together are
-        roughly 45,000 tokens of description and schema. See
+        roughly 56,000 tokens of description and schema. See
         [Advertising fewer tools](../mcp/setup.md#advertising-fewer-tools).
 
     `--mcp-without LIST`
     :   Advertise everything except these, in the same spelling as
         `--mcp-tools`. Applied after it, so the two combine:
         `--mcp-tools core,write --mcp-without convert`.
+
+    `--mcp-log FILE`
+    :   Append one JSON line per tool call to `FILE`: time, tool, the
+        file names of its sources, duration in milliseconds and outcome.
+        Cell contents, queries and full paths are never written. The
+        server does not start if the file cannot be opened. See
+        [Call log](../mcp/setup.md#call-log).
 
 ## Common options
 
@@ -1469,6 +1780,14 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
     `--cloud-delete` it is the required confirmation that a folder
     delete is meant.
 
+`--versions`
+:   With `--cloud-ls` on one file: list the versions its bucket keeps
+    instead of the folder. Not together with `--recursive`.
+
+`--version-id ID`
+:   With `--cloud-get` or `--cloud-copy`: read the stored version *ID*
+    (from `--cloud-ls --versions`) instead of the current file.
+
 `--ignore-case`
 :   Treat column names differing only in case as the same column
     (`--schema-drift`, `--harmonise-schema`).
@@ -1476,9 +1795,9 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
 `--password-env VAR`
 :   With `--convert`, write only a password-protected AES-256 zip
     (`out.csv` becomes `out.csv.zip`); with `--batch-convert`, write
-    every output as its own zip (`a.csv` becomes `a.csv.zip`). The
-    passphrase is taken from environment variable *VAR*, never from
-    argv.
+    every output as its own zip (`a.csv` becomes `a.csv.zip`); with
+    `--pseudonymize` and `--restore-values`, the passphrase of the key
+    file. It is taken from environment variable *VAR*, never from argv.
 
 `--compression CODEC`
 :   Compression codec for the written file: `uncompressed`, `snappy`,
@@ -1493,12 +1812,59 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
     Larger groups scan faster; smaller groups let readers skip more
     precisely. Omitted means the writer's own default.
 
+`--time-zones WAY`
+:   What `--convert` and `--batch-convert` do with the time zone of a date
+    and time column when the target cannot hold one. Parquet, Arrow, DuckDB
+    and Lance can, every other format cannot. `lose` writes the date and
+    time alone, `text` writes text with the zone in it
+    (`2020-07-01 07:35:48 UTC`), `column` writes the date and time and adds
+    a text column with the zone. Omitted, the answer saved in
+    **Settings -> Saving files** is used; while that is to ask, the date and
+    time is written alone and a note on stderr names the columns.
+
+`--encoding NAME`
+:   Character set of every CSV, TSV, text or fixed-width file written by
+    `--convert`, `--batch-convert`, `--harmonise` and `--db-export`:
+    `utf-8` (the default), `utf-8-bom` (UTF-8 for Excel), `utf-16le`, `utf-16be` (big-endian), `windows-1252`, `iso-8859-15`, `windows-1250`, `windows-1251`, `windows-1253`, `windows-1254`, `windows-1257`, `shift_jis`, `gb18030`, `big5`, `euc-kr`, or any other WHATWG label. Omitted, the character set saved in
+    **Settings -> Saving files -> Write options** is used, or UTF-8 when
+    nothing is saved. Tables printed to standard output stay UTF-8. When
+    a value holds a character the set cannot store, the write stops,
+    lists the characters with their row and column, and writes nothing.
+    Naming a character set for any other target is refused.
+
+`--replace-unstorable`
+:   With `--encoding`, write the closest plain letter for a character the
+    set cannot store instead of stopping: o for ő, a straight quote for
+    a curly one, EUR for the euro sign where it does not fit, and ? for
+    the rest.
+
+`--fwf-widths LIST`
+:   For a fixed-width target (`.fwf`, `.prn`): the width of every column in
+    characters, comma separated, one per column (`--fwf-widths 3,10,6`).
+    Numbers sit at the right edge of their column, everything else at the
+    left. Omitted, each column is as wide as its longest value or name. A
+    list of the wrong length stops the write and names both counts. A value
+    longer than its column stops the write, lists up to 50 of them with
+    their row and column, and writes nothing.
+
+`--fwf-no-header`
+:   For a fixed-width target: leave out the line of column names.
+
+`--fwf-no-gap`
+:   For a fixed-width target: no space between columns, for a layout sheet
+    that gives every position. Without the gap Octa cannot find the
+    columns again when it reads the file back.
+
+`--fwf-cut`
+:   For a fixed-width target: cut a value longer than its column to fit
+    instead of stopping.
+
 `--completions SHELL`
 :   Print a shell completion script for *SHELL* to standard output and
     exit. One of `bash`, `zsh`, `fish`, `powershell`, `elvish`. The
     script is generated from Octa's own argument list, so it completes
     every flag this page documents. Wire it into the running shell with
-    `eval "$(octa --completions zsh)"`, or let `install.sh` write the
+    `eval "$(dbmaster --completions zsh)"`, or let `install.sh` write the
     files under the install prefix. See [`--completions`](completions.md).
 
 `-h`, `--help`
@@ -1514,11 +1880,30 @@ URL, else the ambient chain. See [Cloud CLI](cloud.md).
 `--version`
 :   Print the Octa version and exit.
 
+`--in-db CONNECTION[/SCHEMA]`
+:   A database place `--db-overview`, `--search` and `--pii-map` read,
+    repeatable: a saved connection, one of its schemas, or on Trino,
+    Snowflake, Databricks and BigQuery `CONNECTION/CATALOG` or
+    `CONNECTION/CATALOG/SCHEMA`.
+
+`--in-cloud URL`
+:   A cloud folder `--search` and `--pii-map` read (`s3://`, `az://`,
+    `gs://`), repeatable. Add `--recursive` to read its subfolders too.
+
+`--in-folder PATH`
+:   A folder on this computer `--search` and `--pii-map` read,
+    repeatable. Add `--recursive` to read its subfolders too.
+
+`--yes`
+:   Start `--db-overview`, `--search` or `--pii-map` without asking.
+    Without it and without a terminal, nothing runs and the exit code
+    is 1.
+
 ## Output
 
 Tabular data is written to **stdout**. Status messages, warnings,
 and errors are written to **stderr**. This means
-`octa --sql FILE -q QUERY -f json | jq ...` is safe even when an
+`dbmaster --sql FILE -q QUERY -f json | jq ...` is safe even when an
 error occurs, since the data stream stays clean.
 
 `--batch-convert`, `--harmonise-schema`, `--partition-by`, `--db-copy`
@@ -1551,6 +1936,7 @@ CI logs are unchanged.
     | `--harmonise-schema` | A file was refused.                                           |
     | `--batch-convert`    | An input failed.                                              |
     | `--db-export`        | A table failed.                                               |
+    | `--sepa`             | A row or the paying account has a problem; nothing written.   |
 
 ## Examples
 
@@ -1559,33 +1945,33 @@ CI logs are unchanged.
 Open multiple files in the GUI:
 
 ```bash
-octa file1.csv file2.parquet file3.json
+dbmaster file1.csv file2.parquet file3.json
 ```
 
 Print the schema of a Parquet file:
 
 ```bash
-octa --schema sales.parquet
+dbmaster --schema sales.parquet
 ```
 
 Print the first 5 rows of a CSV as JSON:
 
 ```bash
-octa --head data.csv -n 5 -f json
+dbmaster --head data.csv -n 5 -f json
 ```
 
 Print the last rows / a reproducible random sample:
 
 ```bash
-octa --tail data.csv -n 5
-octa --sample data.parquet -n 20 --seed 1
+dbmaster --tail data.csv -n 5
+dbmaster --sample data.parquet -n 20 --seed 1
 ```
 
 One-shot file snapshot:
 
 ```bash
-octa --describe data.parquet --sample-rows 3
-octa --describe users.sqlite --table customers -f json
+dbmaster --describe data.parquet --sample-rows 3
+dbmaster --describe users.sqlite --table customers -f json
 ```
 
 ### Analyse
@@ -1593,15 +1979,15 @@ octa --describe users.sqlite --table customers -f json
 Find primary-key candidates:
 
 ```bash
-octa --unique-columns users.csv
-octa --unique-columns orders.parquet --max-combo 2 -f json
+dbmaster --unique-columns users.csv
+dbmaster --unique-columns orders.parquet --max-combo 2 -f json
 ```
 
 Did a column's distribution move between two files?
 
 ```bash
-octa --compare-distributions sales.csv --dist-column amount --dist-column-b amount_last_year
-octa --compare-distributions q2.parquet --dist-column price --dist-file-b q3.parquet
+dbmaster --compare-distributions sales.csv --dist-column amount --dist-column-b amount_last_year
+dbmaster --compare-distributions q2.parquet --dist-column price --dist-file-b q3.parquet
 ```
 
 ### Compare and check
@@ -1609,30 +1995,30 @@ octa --compare-distributions q2.parquet --dist-column price --dist-file-b q3.par
 Diff two schemas:
 
 ```bash
-octa --compare-schemas v1.parquet v2.parquet
-octa --compare-schemas a.sqlite b.sqlite --table-a users --table-b users -f json
+dbmaster --compare-schemas v1.parquet v2.parquet
+dbmaster --compare-schemas a.sqlite b.sqlite --table-a users --table-b users -f json
 ```
 
 Diff two files' rows:
 
 ```bash
-octa --diff v1.csv v2.csv
-octa --diff v1.csv v2.csv --diff-mode ordered
-octa --diff v1.csv v2.csv --diff-mode join --diff-on id
-octa --diff a.parquet b.parquet -f json
+dbmaster --diff v1.csv v2.csv
+dbmaster --diff v1.csv v2.csv --diff-mode ordered
+dbmaster --diff v1.csv v2.csv --diff-mode join --diff-on id
+dbmaster --diff a.parquet b.parquet -f json
 ```
 
 Validate a file against a JSON Schema in CI:
 
 ```bash
-octa --export-schema sales.parquet -t json-schema > sales.schema.json
-octa --validate-schema sales.parquet --expect-schema sales.schema.json
+dbmaster --export-schema sales.parquet -t json-schema > sales.schema.json
+dbmaster --validate-schema sales.parquet --expect-schema sales.schema.json
 ```
 
 Find orders whose customer does not exist:
 
 ```bash
-octa --check-references customers.csv --parent-column id \
+dbmaster --check-references customers.csv --parent-column id \
      --child-file orders.csv --child-column customer_id
 ```
 
@@ -1641,8 +2027,15 @@ octa --check-references customers.csv --parent-column id \
 Add a stable key built from several columns:
 
 ```bash
-octa --hash-columns customer_id,order_date orders.parquet -f csv > keyed.csv
-octa --hash-columns first,last,birth --hash-algo sha256 --hash-trim --hash-upper people.csv
+dbmaster --hash-columns customer_id,order_date orders.parquet -f csv > keyed.csv
+dbmaster --hash-columns first,last,birth --hash-algo sha256 --hash-trim --hash-upper people.csv
+```
+
+Send a table away without the names, and put them back afterwards:
+
+```bash
+dbmaster --pseudonymize name,email patients.csv --key-file key.csv.zip --password-env KEY_PW -f csv > to-send.csv
+dbmaster --restore-values name,email results.csv --key-file key.csv.zip --password-env KEY_PW -f csv > named.csv
 ```
 
 ### Combine and split
@@ -1650,13 +2043,19 @@ octa --hash-columns first,last,birth --hash-algo sha256 --hash-trim --hash-upper
 One workbook from several tables:
 
 ```bash
-octa --to-workbook report.xlsx sales.csv returns.parquet stock.json
+dbmaster --to-workbook report.xlsx sales.csv returns.parquet stock.json
+```
+
+An Excel workbook with a pivot of sales by region and month:
+
+```bash
+dbmaster --to-workbook sales.xlsx sales.csv --pivot-on month --pivot-value amount --pivot-group region
 ```
 
 Fold a folder of parts into one file:
 
 ```bash
-octa --harmonise-schema ./parts --combine --out ./all-parts.csv
+dbmaster --harmonise-schema ./parts --combine --out ./all-parts.csv
 ```
 
 ### Convert and SQL
@@ -1664,33 +2063,33 @@ octa --harmonise-schema ./parts --combine --out ./all-parts.csv
 Convert formats:
 
 ```bash
-octa --convert in.csv out.parquet
-octa --convert workbook.xlsx tidy.sqlite
+dbmaster --convert in.csv out.parquet
+dbmaster --convert workbook.xlsx tidy.sqlite
 ```
 
 Group-by aggregation:
 
 ```bash
-octa --sql sales.parquet -q 'SELECT region, SUM(amount) FROM data GROUP BY region'
+dbmaster --sql sales.parquet -q 'SELECT region, SUM(amount) FROM data GROUP BY region'
 ```
 
 Read every row of a huge file:
 
 ```bash
-octa --sql huge.parquet -q 'SELECT count(*) FROM data' --rows all
-octa --head huge.parquet -n 100 --rows 10,000,000
+dbmaster --sql huge.parquet -q 'SELECT count(*) FROM data' --rows all
+dbmaster --head huge.parquet -n 100 --rows 10,000,000
 ```
 
 Pipe a SQL result through `jq`:
 
 ```bash
-octa --sql users.parquet -q 'SELECT email FROM data WHERE active' -f json | jq -r '.[].email'
+dbmaster --sql users.parquet -q 'SELECT email FROM data WHERE active' -f json | jq -r '.[].email'
 ```
 
 JOIN across formats:
 
 ```bash
-octa --sql sales.parquet \
+dbmaster --sql sales.parquet \
      --sql-table customers=customers.csv \
      -q 'SELECT c.name, SUM(d.amount) FROM data d
          JOIN customers c ON d.cid = c.cid GROUP BY c.name'
@@ -1699,7 +2098,7 @@ octa --sql sales.parquet \
 ATTACH a DuckDB warehouse and JOIN against it:
 
 ```bash
-octa --sql sales.parquet \
+dbmaster --sql sales.parquet \
      --sql-attach wh=warehouse.duckdb \
      -q 'SELECT count(*) FROM data d
          JOIN wh.main.products p ON d.cid = p.cid'
@@ -1708,7 +2107,7 @@ octa --sql sales.parquet \
 Write a SQL result back to a DuckDB schema:
 
 ```bash
-octa --sql sales.parquet -q 'SELECT region, SUM(amount) AS total
+dbmaster --sql sales.parquet -q 'SELECT region, SUM(amount) AS total
                              FROM data GROUP BY region' \
      --sql-write-to analytics.duckdb \
      --sql-write-schema reports --sql-write-table q4_summary
@@ -1717,8 +2116,8 @@ octa --sql sales.parquet -q 'SELECT region, SUM(amount) AS total
 Export a schema as Snowflake DDL:
 
 ```bash
-octa --export-schema sales.parquet -t snowflake
-octa -e users.parquet -t pydantic > users_model.py
+dbmaster --export-schema sales.parquet -t snowflake
+dbmaster -e users.parquet -t pydantic > users_model.py
 ```
 
 ### Databases
@@ -1726,56 +2125,63 @@ octa -e users.parquet -t pydantic > users_model.py
 Browse a live database connection:
 
 ```bash
-octa --db-tables --db warehouse
-octa --db-tables --db warehouse --db-catalog sales_prod
-octa --db-query "SELECT * FROM public.users LIMIT 10" --db prod
+dbmaster --db-tables --db warehouse
+dbmaster --db-tables --db warehouse --db-catalog sales_prod
+dbmaster --db-overview --in-db shop --in-db warehouse/SALES/RAW
+dbmaster --db-overview --in-db shop/public --yes --overview-columns -f csv
+dbmaster --search "Lovelace" --in-db crm --in-folder ~/exports --recursive
+dbmaster --pii-map --in-db crm/public --in-cloud s3://data-lake/raw/ --yes -f csv
+dbmaster --db-query "SELECT * FROM public.users LIMIT 10" --db prod
 ```
 
 Review a change as SQL before it touches the server:
 
 ```bash
-octa --sync-sql users.csv --db prod --sync-table public.users --sync-on id > change.sql
+dbmaster --sync-sql users.csv --db prod --sync-table public.users --sync-on id > change.sql
 ```
 
 Copy a table between two servers, replacing the target:
 
 ```bash
-octa --db prod --db-copy analytics.orders \
+dbmaster --db prod --db-copy analytics.orders \
      --db-copy-to warehouse --db-write-mode replace
 ```
 
 ### Cloud and web
 
 ```bash
-octa --cloud-ls s3://bucket/prefix/
-octa --cloud-ls s3://bucket/ --recursive
+dbmaster --cloud-ls s3://bucket/prefix/
+dbmaster --cloud-ls s3://bucket/ --recursive
 
-octa --cloud-get s3://bucket/data.parquet --out ./data.parquet
-octa --cloud-put ./data.parquet --to s3://bucket/data.parquet
+dbmaster --cloud-get s3://bucket/data.parquet --out ./data.parquet
+dbmaster --cloud-put ./data.parquet --to s3://bucket/data.parquet
 
-octa --cloud-copy s3://a/data/ --to gs://b/backup/
-octa --cloud-move s3://a/old.csv --to s3://a/archive/old.csv
-octa --cloud-delete s3://a/old.csv
-octa --cloud-delete s3://a/scratch/ --recursive
+dbmaster --cloud-copy s3://a/data/ --to gs://b/backup/
+dbmaster --cloud-move s3://a/old.csv --to s3://a/archive/old.csv
+dbmaster --cloud-delete s3://a/old.csv
+dbmaster --cloud-delete s3://a/scratch/ --recursive
 
 # A saved REST/JSON endpoint, every page of it
-octa --api Orders
-octa --api Orders --api-path /customers -f csv > customers.csv
+dbmaster --api Orders
+dbmaster --api Orders --api-path /customers -f csv > customers.csv
 ```
 
 ### Connections
 
 ```bash
-octa --list-connections
+dbmaster --list-connections
 
 export S3_KEY='AKIAEXAMPLE:wJalrXUtnFEMI'
-octa --add-connection 'kind=s3,name=prod,bucket=my-bucket,region=eu-central-1,allow_writes=true' \
+dbmaster --add-connection 'kind=s3,name=prod,bucket=my-bucket,region=eu-central-1,allow_writes=true' \
      --secret-env S3_KEY
 
-octa --add-connection 'kind=postgres,name=warehouse,host=db.internal,database=analytics,user=reader' \
+dbmaster --add-connection 'kind=postgres,name=warehouse,host=db.internal,database=analytics,user=reader' \
      --secret-env PGPASSWORD
 
-octa --remove-connection warehouse
+dbmaster --remove-connection warehouse
+dbmaster --add-library 'name=sales,connection=warehouse,schema=sales'
+dbmaster --add-library "name=raw,path=$HOME/exports"
+dbmaster --sql -q 'SELECT r.*, s.region FROM raw.orders r JOIN sales.customers s USING (customer_id)'
 ```
 
 ### MCP server
@@ -1783,25 +2189,25 @@ octa --remove-connection warehouse
 Start the MCP server:
 
 ```bash
-octa --mcp
-octa --mcp --mcp-read-only --mcp-tools core,quality
+dbmaster --mcp
+dbmaster --mcp --mcp-read-only --mcp-tools core,quality
 ```
 
 ### Pipelines
 
 `-` stands for standard input as a *FILE*, and for standard output as
-the `--convert` target, so octa fits in the middle of a shell
+the `--convert` target, so dbmaster fits in the middle of a shell
 pipeline.
 
 ```bash
 # Read a table from a pipe: the format is sniffed from the bytes
-curl -s https://example.org/sales.csv | octa --schema -
+curl -s https://example.org/sales.csv | dbmaster --schema -
 
 # Query it without ever writing a file
-cat sales.csv | octa --sql - -q "SELECT city, SUM(amount) FROM data GROUP BY city"
+cat sales.csv | dbmaster --sql - -q "SELECT city, SUM(amount) FROM data GROUP BY city"
 
 # Convert on the way through; --to says what to write, since a pipe has no name
-cat sales.csv | octa --convert - - --to json | jq '.[0]'
+cat sales.csv | dbmaster --convert - - --to json | jq '.[0]'
 ```
 
 Reports and counts go to stderr, so what reaches the next command in
@@ -1816,11 +2222,11 @@ Anywhere a *FILE* is accepted, a URL works too.
 
 ```bash
 # A plain web address: downloaded to a temp file, no configuration needed
-octa --schema https://example.org/exports/sales.csv
-octa --sql https://example.org/exports/sales.csv -q "SELECT * FROM data LIMIT 5"
+dbmaster --schema https://example.org/exports/sales.csv
+dbmaster --sql https://example.org/exports/sales.csv -q "SELECT * FROM data LIMIT 5"
 
 # Cloud object storage resolves through the saved connections instead
-octa --schema s3://bucket/sales.parquet
+dbmaster --schema s3://bucket/sales.parquet
 ```
 
 The format comes from the URL's path, ignoring any query string, so a
@@ -1849,6 +2255,11 @@ for.
     Required in containers, which usually set none of those; without it
     Octa reports that it has no config directory rather than silently
     running without settings.
+
+`OCTA_OCR_BASE_URL`
+:   Fetch the text recognition models from this address in place of
+    Octa's release and the model author's bucket, for a mirror. The file
+    names are appended.
 
 `OCTA_DEBUG`
 :   Set to 1 to force debug mode on for one run without changing the
@@ -1880,7 +2291,7 @@ for.
 
 ## Files
 
-`$XDG_CONFIG_HOME/octa/settings.toml`
+`$XDG_CONFIG_HOME/dbmaster/settings.toml`
 :   Linux. User settings. Created on first launch with defaults.
     See [Settings reference](../reference/settings.md) for every
     key.
@@ -1891,13 +2302,19 @@ for.
 `%APPDATA%\Octa\settings.toml`
 :   Windows. Same purpose.
 
+`<settings folder>/cache/ocr/`
+:   The text recognition models, once downloaded.
+
+`<settings folder>/backups/`
+:   Copies of a settings.toml that could not be read, the newest five.
+
 ## See Also
 
 `man(1)`, `jq(1)`, `duckdb(1)`, `parquet-tools(1)`
 
-- `octa --help-all` for worked examples of every action.
+- `dbmaster --help-all` for worked examples of every action.
 - Project homepage: <https://github.com/thorstenfoltz/octa>
-- Online documentation: <https://thorstenfoltz.github.io/octa/>
+- Online documentation: <https://thorstenfoltz.github.io/dbmaster/>
 - [Common tasks](../tips/workflows.md) covers worked CLI
   workflows (CSV to Parquet pipelines, JSON-line filtering, etc.).
 

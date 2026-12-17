@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use octa::data::transform::classify::{Answer, ClassifyMode, ClassifySpec, Progress, RunReport};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::transform::classify::{Answer, ClassifyMode, ClassifySpec, Progress, RunReport};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::Run;
 use crate::app::state::OctaApp;
@@ -16,8 +16,8 @@ fn s(v: &str) -> CellValue {
 fn app() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let mut t = DataTable::empty();
     t.columns = vec![ColumnInfo {
@@ -110,7 +110,7 @@ fn a_saved_classifier_comes_back_and_names_the_columns_it_misses() {
     st.to_saved(&names(&["msg", "subject"]))
         .save(&path)
         .unwrap();
-    let saved = octa::data::transform::classify::SavedClassifier::load(&path).unwrap();
+    let saved = dbmaster::data::transform::classify::SavedClassifier::load(&path).unwrap();
 
     // Another table: `subject` sits elsewhere, `msg` is gone.
     let mut back = super::ClassifyState::default();
@@ -124,5 +124,5 @@ fn a_saved_classifier_comes_back_and_names_the_columns_it_misses() {
     assert_eq!(back.spec.levels.len(), 2);
 
     std::fs::write(&path, "not json").unwrap();
-    assert!(octa::data::transform::classify::SavedClassifier::load(&path).is_err());
+    assert!(dbmaster::data::transform::classify::SavedClassifier::load(&path).is_err());
 }

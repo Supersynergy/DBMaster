@@ -122,7 +122,7 @@ fn only_the_programs_that_report_are_ever_asked() {
 }
 
 /// Asks the real programs (no model call, nothing is spent):
-/// `OCTA_TEST_PLAN_USAGE=1 cargo test --bin octa plan_usage -- --ignored`.
+/// `OCTA_TEST_PLAN_USAGE=1 cargo test --bin dbmaster plan_usage -- --ignored`.
 #[test]
 #[ignore = "needs signed-in Claude Code and Codex CLIs"]
 fn the_real_programs_name_a_plan() {
@@ -138,7 +138,7 @@ fn the_real_programs_name_a_plan() {
 /// The whole way for Claude, as the panel does it on first show: nothing but
 /// `ensure`, and the line holds plan and limits without the user asking
 /// anything.
-/// `OCTA_TEST_CLAUDE_CLI=1 cargo test --bin octa plan_usage -- --ignored`.
+/// `OCTA_TEST_CLAUDE_CLI=1 cargo test --bin dbmaster plan_usage -- --ignored`.
 #[test]
 #[ignore = "needs a signed-in Claude Code CLI and spends plan allowance"]
 fn showing_a_claude_profile_fills_the_whole_line() {

@@ -1,4 +1,4 @@
-# `octa --unique-columns`
+# `dbmaster --unique-columns`
 
 Find columns, and optional small combinations, whose values are
 unique across a file. Useful for spotting primary-key candidates in
@@ -7,7 +7,7 @@ undocumented data.
 ## Synopsis
 
 ```bash
-octa --unique-columns FILE [--table NAME] [--max-combo N] [-f FORMAT]
+dbmaster --unique-columns FILE [--table NAME] [--max-combo N] [-f FORMAT]
 ```
 
 | Flag                    | Required | Meaning                                           |
@@ -53,7 +53,7 @@ A five-column table:
 ### Single columns
 
 ```bash
-$ octa --unique-columns users.csv
+$ dbmaster --unique-columns users.csv
 scope   columns       distinct_count  null_count  is_unique
 single  id            10000           0           true
 single  email         9998            2           false
@@ -66,7 +66,7 @@ not a PK candidate.
 ### Test pairs too
 
 ```bash
-$ octa --unique-columns orders.parquet --max-combo 2
+$ dbmaster --unique-columns orders.parquet --max-combo 2
 scope   columns                distinct_count  null_count  is_unique
 single  user_id                4231            0           false
 single  ordered_at             9874            0           false
@@ -79,7 +79,7 @@ The `(user_id, ordered_at)` pair is unique → that's the composite key.
 ### JSON for downstream tooling
 
 ```bash
-octa --unique-columns data.csv -f json | jq '.[] | select(.is_unique)'
+dbmaster --unique-columns data.csv -f json | jq '.[] | select(.is_unique)'
 ```
 
 ## Performance notes
@@ -92,7 +92,7 @@ if no pair turns out to be unique.
 
 - [MCP `unique_columns`](../mcp/tools/unique_columns.md): same
   feature over MCP.
-- [`octa --sql`](sql.md): `SELECT COUNT(*), COUNT(DISTINCT col) FROM
+- [`dbmaster --sql`](sql.md): `SELECT COUNT(*), COUNT(DISTINCT col) FROM
   data` is the manual equivalent for one column.
 - In the app: [Join Key Finder](../usage/join-key-finder.md)
 - MCP: [`suggest_join_keys`](../mcp/tools/suggest_join_keys.md)

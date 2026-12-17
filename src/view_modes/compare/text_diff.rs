@@ -484,21 +484,21 @@ fn render_pane(
                     out.response.context_menu(|ui| {
                         let stashed: Option<String> = ui.ctx().data(|d| d.get_temp(stash_id));
                         if let Some(sel) = stashed.filter(|s| !s.is_empty()) {
-                            if ui.button(octa::i18n::t("compare.copy_selection")).clicked() {
+                            if ui.button(dbmaster::i18n::t("compare.copy_selection")).clicked() {
                                 ui.ctx().copy_text(sel);
                                 ui.close();
                             }
                             ui.separator();
                         }
-                        if ui.button(octa::i18n::t("compare.copy_left")).clicked() {
+                        if ui.button(dbmaster::i18n::t("compare.copy_left")).clicked() {
                             ui.ctx().copy_text(copies.left.clone());
                             ui.close();
                         }
-                        if ui.button(octa::i18n::t("compare.copy_right")).clicked() {
+                        if ui.button(dbmaster::i18n::t("compare.copy_right")).clicked() {
                             ui.ctx().copy_text(copies.right.clone());
                             ui.close();
                         }
-                        if ui.button(octa::i18n::t("compare.copy_unified")).clicked() {
+                        if ui.button(dbmaster::i18n::t("compare.copy_unified")).clicked() {
                             ui.ctx().copy_text(copies.unified.clone());
                             ui.close();
                         }

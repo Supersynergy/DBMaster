@@ -1,9 +1,10 @@
 mod cell_filter;
 mod focus_guides;
-pub use cell_filter::cell_filter_value;
+pub use cell_filter::{cell_filter_colour, cell_filter_value};
 mod header;
 mod input;
 mod layout;
+mod mark_picker;
 mod rows;
 mod scrollbars;
 mod split;
@@ -20,6 +21,8 @@ use crate::data::{BinaryDisplayMode, DataTable, MarkColor, MarkKey};
 
 use layout::*;
 pub use rows::commit_cell_text;
+#[doc(hidden)]
+pub use rows::{RowLinkChoice, row_link_choices};
 pub use split::draw_table_split;
 
 /// Count only live column indices, since a structural edit can leave stale
@@ -72,12 +75,6 @@ pub struct TableViewState {
     resizing_col: Option<usize>,
     /// Vertical scroll offset in pixels (persisted across frames).
     scroll_y: f32,
-    /// Last drawn font and base row height, before any zoom invalidation.
-    row_scale: Option<(f32, f32)>,
-    /// Row position to restore when the changed scale has been laid out.
-    zoom_row_anchor: Option<RowAnchor>,
-    /// Same one-shot position for each additional split pane.
-    pane_zoom_anchors: [Option<RowAnchor>; MAX_SPLIT_PANES - 1],
     /// Whether the table is scrolled above its end. Written every frame
     /// where the offset is final (wheel, keys, scrollbar and programmatic
     /// scrolls all land before it). Follow file reads it to scroll new rows
@@ -197,6 +194,11 @@ pub struct TableViewState {
     /// The external values come from a large-file tab's file rather than a
     /// database, which only changes how the popup words where it counts.
     pub facet_from_file: bool,
+    /// Local colour filters must not present a loaded page as the whole table.
+    pub colour_filter_incomplete: bool,
+    /// Row-label columns of a pivot computed in DBMaster. `Some` enables
+    /// **Show source rows** on the other (value) columns.
+    pub pivot_row_labels: Option<Vec<String>>,
     /// Under the popup's title while `facet_external`: where the counts came
     /// from (`Ok`), or why there are none (`Err`, shown as a copyable error).
     pub facet_external_note: Option<Result<String, String>>,
@@ -316,7 +318,6 @@ impl TableViewState {
     /// Park every extra pane where the first one is.
     fn reset_pane_scroll(&mut self) {
         self.pane_scroll.fill((0.0, 0.0));
-        self.pane_zoom_anchors.fill(None);
     }
 
     /// Keep the per-pane vectors the length the pane count implies, and the
@@ -452,6 +453,9 @@ pub(crate) struct NumFmtCtx<'a> {
     pub formats: &'a std::collections::HashMap<usize, crate::data::num_format::NumberFormat>,
 }
 
+/// See [`TableCtx::rows_behind_unavailable`].
+pub type RowsBehindWhy<'a> = &'a dyn Fn(&DataTable, usize, usize) -> Option<String>;
+
 /// Everything `draw_table` needs beyond the table and its view state.
 ///
 /// The old signature took these as 25 positional parameters, ten of them bare
@@ -508,6 +512,10 @@ pub struct TableCtx<'a> {
     pub header_row_unavailable: Option<&'a str>,
     /// `None` when the row menus' **Hide row** is enabled, else why not.
     pub hide_rows_unavailable: Option<&'a str>,
+    /// Why the cell menu's **Show rows behind this number** is greyed for a
+    /// cell (row of the table, column), `None` when it can run. A question, not
+    /// a value: the answer differs per cell and only one menu is ever open.
+    pub rows_behind_unavailable: RowsBehindWhy<'a>,
     /// Column indices that currently have an active per-column filter. Used
     /// only to paint the header dot marker; the actual row filtering is
     /// already applied in `filtered_rows`.
@@ -590,6 +598,10 @@ pub(super) struct PaintCtx<'a> {
     pub header_row_unavailable: Option<&'a str>,
     /// `None` when the row menus' **Hide row** is enabled, else why not.
     pub hide_rows_unavailable: Option<&'a str>,
+    /// Why the cell menu's **Show rows behind this number** is greyed for a
+    /// cell (row of the table, column), `None` when it can run. A question, not
+    /// a value: the answer differs per cell and only one menu is ever open.
+    pub rows_behind_unavailable: RowsBehindWhy<'a>,
     pub is_rainbow_theme: bool,
     pub search_matches: &'a HashSet<(usize, usize)>,
     pub current_match: Option<(usize, usize)>,
@@ -634,7 +646,10 @@ fn compute_optimal_col_width(
         let small = egui::FontId::new((font_size * 0.7).round(), egui::FontFamily::Monospace);
         let title = egui::FontId::new(font_size, egui::FontFamily::Proportional);
         let name_w = width_of(col.name.clone(), title) + HEADER_FILTER_DOT_WIDTH;
-        let type_w = width_of(col.data_type.clone(), small.clone());
+        let type_w = width_of(
+            crate::data::type_label(&col.data_type).into_owned(),
+            small.clone(),
+        );
         max_w = max_w.max(HEADER_TEXT_LEFT + name_w.max(type_w) + HEADER_CONTROLS_WIDTH);
         let index = format!("{} ({})", col_index_letter(col_idx), col_idx + 1);
         max_w = max_w.max(HEADER_TEXT_LEFT + width_of(index, small) + 4.0);
@@ -814,6 +829,37 @@ pub fn facet_request_key(state: &TableViewState, col_idx: usize) -> (usize, Stri
     (col_idx, search.to_string())
 }
 
+/// Why **Show source rows** cannot open for `col`, as an i18n key.
+pub fn pivot_source_unavailable(
+    state: &TableViewState,
+    table: &DataTable,
+    col: usize,
+) -> Option<&'static str> {
+    let Some(labels) = state.pivot_row_labels.as_ref() else {
+        return Some("greyed.pivot_only");
+    };
+    let name = &table.columns.get(col)?.name;
+    labels
+        .iter()
+        .any(|label| label == name)
+        .then_some("greyed.pivot_row_label")
+}
+
+/// What the cell menu's **File** entries ask for, done to the file the cell
+/// names (`data::links::cell_file_path`). The matching shortcuts act on the
+/// selected cell the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellFileAction {
+    /// Hand it to its default app (a folder to the file manager).
+    Open,
+    /// Show it in the file manager.
+    Reveal,
+    /// Read it into a new tab, as File > Open does.
+    OpenInTab,
+    /// Put the full path on the clipboard.
+    CopyPath,
+}
+
 /// Signals from the table back to the app.
 #[derive(Default)]
 pub struct TableInteraction {
@@ -855,8 +901,9 @@ pub struct TableInteraction {
     pub paste_text: Option<String>,
     /// Column rename: (col_idx, new_name).
     pub rename_column: Option<(usize, String)>,
-    /// Change column data type: (col_idx, new_type).
-    pub change_col_type: Option<(usize, crate::data::retype::TargetType)>,
+    /// Change column data type: (columns, new_type). The right-clicked
+    /// column, or the whole column selection when it is part of one.
+    pub change_col_type: Option<(Vec<usize>, crate::data::retype::TargetType)>,
     /// Copy just the selected cell's value (not row/column selection).
     pub ctx_copy_cell: bool,
     /// Add a session bookmark for the right-clicked cell (its row + column).
@@ -871,6 +918,9 @@ pub struct TableInteraction {
     pub fit_rows_wants_wrap: bool,
     /// Signal that more rows should be loaded (scroll near bottom with truncated data).
     pub needs_more_rows: bool,
+    /// Signal that a virtual page should move backwards.
+    #[doc(hidden)]
+    pub needs_previous_rows: bool,
     /// Set a color mark on one or more keys. The list lets the right-click
     /// "Mark" submenu honour the current multi-selection (cells / rows /
     /// columns) instead of always colouring just the clicked target - the
@@ -883,6 +933,8 @@ pub struct TableInteraction {
     /// Open Cell history for this (row, col); the row indexes the table, not
     /// the filtered view. Fired by the cell menu's **Cell history...**.
     pub ctx_cell_history: Option<(usize, usize)>,
+    /// Show the source rows behind the figure in this (row, col).
+    pub ctx_rows_behind: Option<(usize, usize)>,
     /// **Compare these files...** on a Compare folders result tab: (table
     /// row, folder a, folder b), folders as indices into the tab's labels.
     pub ctx_compare_files: Option<(usize, usize, usize)>,
@@ -898,9 +950,13 @@ pub struct TableInteraction {
     /// (absolute, `~/`, `file://` or relative to the table's source file):
     /// open with the OS default app, reveal in the file manager, or open as
     /// a new tab when a table reader claims it.
-    pub ctx_open_file: Option<std::path::PathBuf>,
-    pub ctx_reveal_file: Option<std::path::PathBuf>,
-    pub ctx_open_file_in_tab: Option<std::path::PathBuf>,
+    /// Explicitly selected contact URI; never set by plain cell selection.
+    pub open_contact: Option<String>,
+    /// Local worksheet reference, never a URL or external document.
+    pub open_sheet_cell: Option<String>,
+    /// A cell menu **File** entry on this (row, col); the row indexes the
+    /// table.
+    pub ctx_cell_file: Option<(CellFileAction, usize, usize)>,
     /// **Use as header row** from a row menu: table rows `(first, last)`,
     /// 0-based, the clicked row or the selected block around it.
     pub ctx_use_header_rows: Option<(usize, usize)>,
@@ -909,6 +965,10 @@ pub struct TableInteraction {
     /// modal writes it: this is a second door onto that state, never a second
     /// filter mechanism.
     pub facet_result: Option<FacetPopupResult>,
+    /// Filter the sampled column to the configured fill of the clicked cell.
+    pub colour_filter: Option<(usize, MarkColor)>,
+    /// **Show source rows** on a pivot value: table `(row, column)`.
+    pub pivot_source: Option<(usize, usize)>,
     /// The facet popup's Words / Exact switch was flipped; the app keeps the
     /// choice in Settings.
     pub shape_detail: Option<crate::data::shapes::ShapeDetail>,
@@ -964,6 +1024,7 @@ impl TableInteraction {
             ctx_insert_row: false,
             ctx_delete_row: false,
             ctx_hide_row: None,
+            ctx_rows_behind: None,
             ctx_insert_column: false,
             ctx_delete_columns: Vec::new(),
             row_drag_move: None,
@@ -1049,6 +1110,7 @@ pub fn draw_table(
         folder_compare_labels,
         header_row_unavailable,
         hide_rows_unavailable,
+        rows_behind_unavailable,
         takes_wheel,
         column_filters,
         hidden_columns,
@@ -1154,7 +1216,11 @@ pub fn draw_table(
                 interaction.welcome_logo_rect = Some(resp.rect);
             }
             ui.add_space(16.0);
-            ui.label(RichText::new("DBviewy").size(28.0).color(colors.text_muted));
+            ui.label(
+                RichText::new("DBMaster")
+                    .size(28.0)
+                    .color(colors.text_muted),
+            );
         });
         return interaction;
     }
@@ -1203,8 +1269,6 @@ pub fn draw_table(
     // Either one needs the prefix-sum path.
     let image_thumb_px = image_thumbs.map(|t| t.px).unwrap_or(0);
     let variable_heights = cell_line_breaks || !state.row_heights.is_empty() || image_thumb_px > 0;
-    anchor_zoomed_rows(state, font_size, row_height);
-    let restoring_zoom = state.zoom_row_anchor.is_some();
     let total_data_height = if variable_heights {
         ensure_row_y_offsets(
             ui,
@@ -1224,9 +1288,6 @@ pub fn draw_table(
     } else {
         state.row_y_offsets.clear();
         state.measured_heights = Vec::new();
-        if let Some(anchor) = state.zoom_row_anchor.take() {
-            state.scroll_y = anchor.offset(&[], row_height);
-        }
         row_count as f32 * row_height
     };
 
@@ -1248,13 +1309,6 @@ pub fn draw_table(
         0.0
     };
     let total_content_height = header_h + 1.0 + total_data_height + horizontal_scrollbar_height;
-    if restoring_zoom {
-        // A shorter table can show more rows at once. Let its bottom
-        // edge take precedence, even in a split pane without the wheel.
-        state.scroll_y = state
-            .scroll_y
-            .clamp(0.0, (total_content_height - view_height).max(0.0));
-    }
 
     // A row someone else asked us to scroll onto, honoured now that the real
     // row height and viewport are known. Deliberately outside the keyboard
@@ -1396,6 +1450,7 @@ pub fn draw_table(
         folder_compare_labels,
         header_row_unavailable,
         hide_rows_unavailable,
+        rows_behind_unavailable,
         is_rainbow_theme: theme_mode.is_rainbow(),
         search_matches,
         current_match,
@@ -1604,14 +1659,67 @@ pub fn draw_table(
         scrollbars::draw_horizontal_scrollbar(ui, &painter, state, &colors, &scroll_geometry);
     }
 
-    // Signal that more rows should be loaded when scrolled near the bottom
-    if table.total_rows.is_some()
-        && state.scroll_y + view_height >= total_content_height - row_height * 100.0
-    {
-        interaction.needs_more_rows = true;
-    }
+    // An ordinary growing table preloads the next chunk. A virtual page
+    // replaces the rows on screen, so only turn it at the actual bottom.
+    // In particular a 100-row page is already inside the preload margin
+    // on its first frame, even when the user has not scrolled.
+    let near_bottom = if let Some((offset, _)) = state.virtual_rows {
+        let wheel = if takes_wheel {
+            ui.input(|input| input.smooth_scroll_delta.y)
+        } else {
+            0.0
+        };
+        // At zero scroll range, an idle page is at both edges. Wait for
+        // direction from the user rather than bouncing between pages.
+        interaction.needs_previous_rows =
+            offset > 0 && state.scroll_y <= 0.0 && (vscroll_visible || wheel > 0.0);
+        (vscroll_visible && !state.scrolled_up) || (!vscroll_visible && wheel < 0.0)
+    } else {
+        state.scroll_y + view_height >= total_content_height - row_height * 100.0
+    };
+    interaction.needs_more_rows = table.total_rows.is_some() && near_bottom;
 
     interaction
+}
+
+pub(crate) fn custom_mark(ui: &mut Ui, current: Option<MarkColor>) -> Option<MarkColor> {
+    let mark = current.unwrap_or(MarkColor::Blue);
+    let text = match mark {
+        MarkColor::Custom { text, .. } => Some(text),
+        _ => None,
+    };
+    fn path() -> Result<std::path::PathBuf, String> {
+        crate::ui::settings::AppSettings::config_dir()
+            .map(|dir| dir.join("state").join("mark-pairs.txt"))
+            .ok_or_else(|| "DBMASTER_CONFIG_DIR".to_owned())
+    }
+    fn load() -> Result<String, String> {
+        use std::io::Read;
+        let file = match std::fs::File::open(path()?) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut contents = String::new();
+        file.take(4097)
+            .read_to_string(&mut contents)
+            .map_err(|e| e.to_string())?;
+        if contents.len() > 4096 {
+            return Err("mark-pairs.txt > 4 KiB".into());
+        }
+        Ok(contents)
+    }
+    fn write(contents: &str) -> Result<(), String> {
+        let file = path()?;
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        crate::formats::write_atomically(&file, |tmp| Ok(std::fs::write(tmp, contents)?))
+            .map_err(|e| e.to_string())
+    }
+    let picked = mark_picker::show(ui, mark.rgb().into(), text, crate::i18n::t, load, write);
+    ui.separator();
+    picked.map(|[fill, text]| MarkColor::Custom { fill, text })
 }
 
 /// Render the right-click "Mark" submenu.
@@ -1630,6 +1738,10 @@ fn mark_submenu(
 ) {
     let current_mark = table.marks.get(anchor).copied();
     ui.menu_button(crate::i18n::t("edit_menu.mark"), |ui| {
+        if let Some(color) = custom_mark(ui, current_mark) {
+            interaction.set_mark = Some((keys.clone(), color));
+            ui.close();
+        }
         for &color in MarkColor::ALL {
             let swatch = ThemeColors::mark_swatch(color);
             let label = if current_mark == Some(color) {

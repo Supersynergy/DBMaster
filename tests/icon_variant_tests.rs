@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use octa::ui::settings::IconVariant;
+use dbmaster::ui::settings::IconVariant;
 
 #[test]
 fn random_resolves_to_a_concrete_variant() {

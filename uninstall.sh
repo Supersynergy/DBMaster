@@ -32,7 +32,7 @@ fi
 
 echo "Uninstalling Octa from prefix: $PREFIX"
 
-for file in "$BIN_DIR/octa" "$ICON_DIR/octa.svg" "$DESKTOP_DIR/octa.desktop" "$MAN_DIR/octa.1" "$MAN_DIR/octa.1.gz"; do
+for file in "$BIN_DIR/dbmaster" "$ICON_DIR/dbmaster.svg" "$DESKTOP_DIR/dbmaster.desktop" "$MAN_DIR/dbmaster.1" "$MAN_DIR/dbmaster.1.gz"; do
 	if [[ -f "$file" ]]; then
 		rm -v "$file"
 	else

@@ -75,6 +75,7 @@ impl CaseCond {
                 value: value.to_string(),
                 color: MarkColor::Yellow,
                 case_sensitive: self.case_sensitive,
+                ..CondRule::new()
             })
             .collect();
         Some((preds, matches!(self.op, CondOp::Ne | CondOp::NotContains)))

@@ -337,6 +337,7 @@ pub fn overlays(
             TrendKind::Straight => out.series.push(ChartSeries {
                 name: format!("{} (trend)", s.name),
                 points: straight_trend(&s.points),
+                gaps: Vec::new(),
             }),
             TrendKind::MovingAverage => {
                 let xs: Vec<f64> = s.points.iter().map(|p| p[0]).collect();
@@ -345,6 +346,7 @@ pub fn overlays(
                 out.series.push(ChartSeries {
                     name: format!("{} (trend)", s.name),
                     points: moving_average(&s.points, window),
+                    gaps: Vec::new(),
                 });
             }
         }
@@ -366,14 +368,17 @@ pub fn overlays(
         out.series.push(ChartSeries {
             name: format!("{} (forecast)", s.name),
             points: line(|p| p.value),
+            gaps: Vec::new(),
         });
         out.series.push(ChartSeries {
             name: format!("{} (95% low)", s.name),
             points: line(|p| p.lo95),
+            gaps: Vec::new(),
         });
         out.series.push(ChartSeries {
             name: format!("{} (95% high)", s.name),
             points: line(|p| p.hi95),
+            gaps: Vec::new(),
         });
         out.bands.push(Band {
             lo: line(|p| p.lo95),

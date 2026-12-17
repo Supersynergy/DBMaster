@@ -9,17 +9,18 @@
 //! - **Duration between** two times or dates, **Add a duration** to one, and
 //!   **Duration to a number** / **Number to a duration**.
 //!
-//! The compute lives in `octa::data::time_calc`; this file is the UI plus the
+//! The compute lives in `dbmaster::data::time_calc`; this file is the UI plus the
 //! materialisation loop (mirrors `add_column.rs`).
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::time_calc::{DateComponent, TimeCalcOp, TimeUnit, UnixDirection, UnixUnit};
-use octa::data::{self, CellValue};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::time_calc::{DateComponent, TimeCalcOp, TimeUnit, UnixDirection, UnixUnit};
+use dbmaster::data::{self, CellValue};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::super::state::{OctaApp, TimeCalcDialog, TimeCalcKind};
+use super::widgets::{tz_filter_row, zone_combo, zones_matching};
 
 const KINDS: &[TimeCalcKind] = &[
     TimeCalcKind::Difference,
@@ -157,7 +158,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "time_calc_header",
-            RichText::new(octa::i18n::t("dialog.tc_title")),
+            RichText::new(dbmaster::i18n::t("dialog.tc_title")),
             &mut size,
         ) {
             close = true;
@@ -178,19 +179,19 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     };
 
                     // Operation kind.
-                    octa::ui::control_row::control_line(ui, |ui| {
-                        ui.label(octa::i18n::t("dialog.tc_operation"));
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
+                        ui.label(dbmaster::i18n::t("dialog.tc_operation"));
                         let shown = state.kind;
                         egui::ComboBox::from_id_salt("time_calc_kind")
                             .selected_text(kind_label(shown))
                             .show_ui(ui, |ui| {
                                 for kind in KINDS {
                                     ui.selectable_value(&mut state.kind, *kind, kind_label(*kind))
-                                        .on_hover_text(octa::i18n::t(kind_hint(*kind)));
+                                        .on_hover_text(dbmaster::i18n::t(kind_hint(*kind)));
                                 }
                             })
                             .response
-                            .on_hover_text(octa::i18n::t(kind_hint(shown)));
+                            .on_hover_text(dbmaster::i18n::t(kind_hint(shown)));
                     });
                     ui.separator();
 
@@ -198,7 +199,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         TimeCalcKind::Difference => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_first_date"),
+                                &dbmaster::i18n::t("dialog.tc_first_date"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
@@ -206,7 +207,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             );
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_second_date"),
+                                &dbmaster::i18n::t("dialog.tc_second_date"),
                                 "tc_col_b",
                                 &mut state.col_b,
                                 &col_names,
@@ -214,13 +215,13 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             );
                             unit_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_result_unit"),
+                                &dbmaster::i18n::t("dialog.tc_result_unit"),
                                 "tc_diff_unit",
                                 &mut state.unit,
                                 DIFF_UNITS,
                             );
                             ui.label(
-                                RichText::new(octa::i18n::t("dialog.tc_computed_as"))
+                                RichText::new(dbmaster::i18n::t("dialog.tc_computed_as"))
                                     .size(10.0)
                                     .color(ui.visuals().weak_text_color()),
                             );
@@ -228,7 +229,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         TimeCalcKind::WorkingDays => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_start_column"),
+                                &dbmaster::i18n::t("dialog.tc_start_column"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
@@ -236,25 +237,25 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             );
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_end_column"),
+                                &dbmaster::i18n::t("dialog.tc_end_column"),
                                 "tc_col_b",
                                 &mut state.col_b,
                                 &col_names,
                                 Some(&mut state.b_today),
                             );
-                            ui.checkbox(&mut state.both_ends, octa::i18n::t("dialog.tc_both_ends"))
-                                .on_hover_text(octa::i18n::t("dialog.tc_both_ends_hint"));
-                            octa::ui::control_row::control_row(ui, |ui| {
-                                ui.label(octa::i18n::t("dialog.tc_days_off"))
-                                    .on_hover_text(octa::i18n::t("dialog.tc_days_off_hint"));
-                                let names = octa::i18n::t("chart.weekdays");
+                            ui.checkbox(&mut state.both_ends, dbmaster::i18n::t("dialog.tc_both_ends"))
+                                .on_hover_text(dbmaster::i18n::t("dialog.tc_both_ends_hint"));
+                            dbmaster::ui::control_row::control_row(ui, |ui| {
+                                ui.label(dbmaster::i18n::t("dialog.tc_days_off"))
+                                    .on_hover_text(dbmaster::i18n::t("dialog.tc_days_off_hint"));
+                                let names = dbmaster::i18n::t("chart.weekdays");
                                 for (off, name) in state.days_off.iter_mut().zip(names.split(',')) {
                                     ui.checkbox(off, name)
-                                        .on_hover_text(octa::i18n::t("dialog.tc_days_off_hint"));
+                                        .on_hover_text(dbmaster::i18n::t("dialog.tc_days_off_hint"));
                                 }
                             });
-                            ui.label(octa::i18n::t("dialog.tc_holidays"))
-                                .on_hover_text(octa::i18n::t("dialog.tc_holidays_hint"));
+                            ui.label(dbmaster::i18n::t("dialog.tc_holidays"))
+                                .on_hover_text(dbmaster::i18n::t("dialog.tc_holidays_hint"));
                             ui.add(
                                 egui::TextEdit::multiline(&mut state.holidays_buf)
                                     .id_salt("tc_holidays")
@@ -262,19 +263,19 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                     .desired_width(f32::INFINITY)
                                     .hint_text("2026-01-01\n2026-12-25"),
                             )
-                            .on_hover_text(octa::i18n::t("dialog.tc_holidays_hint"));
+                            .on_hover_text(dbmaster::i18n::t("dialog.tc_holidays_hint"));
                             if let Err(entry) =
                                 data::time_calc::parse_date_list(&state.holidays_buf)
                             {
                                 block = Some(
-                                    octa::i18n::t("dialog.tc_holiday_error")
+                                    dbmaster::i18n::t("dialog.tc_holiday_error")
                                         .replace("{text}", &entry),
                                 );
                             } else if state.days_off.iter().all(|off| *off) {
-                                block = Some(octa::i18n::t("dialog.tc_all_days_off"));
+                                block = Some(dbmaster::i18n::t("dialog.tc_all_days_off"));
                             }
                             if let Some(why) = &block {
-                                octa::ui::message::selectable_message(
+                                dbmaster::ui::message::selectable_message(
                                     ui,
                                     ui.visuals().warn_fg_color,
                                     why,
@@ -284,30 +285,30 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         TimeCalcKind::AddSubtract => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_date_column"),
+                                &dbmaster::i18n::t("dialog.tc_date_column"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
                                 None,
                             );
-                            octa::ui::control_row::control_line(ui, |ui| {
-                                ui.label(octa::i18n::t("dialog.tc_amount"));
+                            dbmaster::ui::control_row::control_line(ui, |ui| {
+                                ui.label(dbmaster::i18n::t("dialog.tc_amount"));
                                 ui.add(
                                     egui::TextEdit::singleline(&mut state.amount_buf)
                                         .desired_width(80.0)
-                                        .hint_text(octa::i18n::t("dialog.tc_amount_hint")),
+                                        .hint_text(dbmaster::i18n::t("dialog.tc_amount_hint")),
                                 )
-                                .on_hover_text(octa::i18n::t("dialog.tc_addsub_note"));
+                                .on_hover_text(dbmaster::i18n::t("dialog.tc_addsub_note"));
                             });
                             unit_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_unit"),
+                                &dbmaster::i18n::t("dialog.tc_unit"),
                                 "tc_add_unit",
                                 &mut state.unit,
                                 DIFF_UNITS,
                             );
                             ui.label(
-                                RichText::new(octa::i18n::t("dialog.tc_addsub_note"))
+                                RichText::new(dbmaster::i18n::t("dialog.tc_addsub_note"))
                                     .size(10.0)
                                     .color(ui.visuals().weak_text_color()),
                             );
@@ -315,7 +316,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         TimeCalcKind::ConvertDuration => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_number_column"),
+                                &dbmaster::i18n::t("dialog.tc_number_column"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
@@ -323,14 +324,14 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             );
                             unit_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_from"),
+                                &dbmaster::i18n::t("dialog.tc_from"),
                                 "tc_from_unit",
                                 &mut state.from_unit,
                                 CONVERT_UNITS,
                             );
                             unit_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_to"),
+                                &dbmaster::i18n::t("dialog.tc_to"),
                                 "tc_to_unit",
                                 &mut state.to_unit,
                                 CONVERT_UNITS,
@@ -339,7 +340,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         TimeCalcKind::DurationBetween => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_start_column"),
+                                &dbmaster::i18n::t("dialog.tc_start_column"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
@@ -347,19 +348,19 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             );
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_end_column"),
+                                &dbmaster::i18n::t("dialog.tc_end_column"),
                                 "tc_col_b",
                                 &mut state.col_b,
                                 &col_names,
                                 Some(&mut state.b_today),
                             );
-                            ui.checkbox(&mut state.next_day, octa::i18n::t("dialog.tc_next_day"))
-                                .on_hover_text(octa::i18n::t("dialog.tc_next_day_hint"));
+                            ui.checkbox(&mut state.next_day, dbmaster::i18n::t("dialog.tc_next_day"))
+                                .on_hover_text(dbmaster::i18n::t("dialog.tc_next_day_hint"));
                         }
                         TimeCalcKind::AddDuration => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_start_column"),
+                                &dbmaster::i18n::t("dialog.tc_start_column"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
@@ -367,22 +368,22 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             );
                             ui.checkbox(
                                 &mut state.fixed_amount,
-                                octa::i18n::t("dialog.tc_fixed_amount"),
+                                dbmaster::i18n::t("dialog.tc_fixed_amount"),
                             )
-                            .on_hover_text(octa::i18n::t("dialog.tc_fixed_amount_hint"));
+                            .on_hover_text(dbmaster::i18n::t("dialog.tc_fixed_amount_hint"));
                             if state.fixed_amount {
-                                octa::ui::control_row::control_line(ui, |ui| {
-                                    ui.label(octa::i18n::t("dialog.tc_amount"));
+                                dbmaster::ui::control_row::control_line(ui, |ui| {
+                                    ui.label(dbmaster::i18n::t("dialog.tc_amount"));
                                     ui.add(
                                         egui::TextEdit::singleline(&mut state.duration_buf)
                                             .desired_width(120.0),
                                     )
-                                    .on_hover_text(octa::i18n::t("dialog.tc_fixed_amount_hint"));
+                                    .on_hover_text(dbmaster::i18n::t("dialog.tc_fixed_amount_hint"));
                                 });
                             } else {
                                 column_picker(
                                     ui,
-                                    &octa::i18n::t("dialog.tc_duration_column"),
+                                    &dbmaster::i18n::t("dialog.tc_duration_column"),
                                     "tc_col_b",
                                     &mut state.col_b,
                                     &col_names,
@@ -393,7 +394,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         TimeCalcKind::DurationToNumber => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_duration_column"),
+                                &dbmaster::i18n::t("dialog.tc_duration_column"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
@@ -401,7 +402,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             );
                             unit_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_to"),
+                                &dbmaster::i18n::t("dialog.tc_to"),
                                 "tc_to_unit",
                                 &mut state.to_unit,
                                 CONVERT_UNITS,
@@ -410,7 +411,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         TimeCalcKind::NumberToDuration => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_number_column"),
+                                &dbmaster::i18n::t("dialog.tc_number_column"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
@@ -418,7 +419,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             );
                             unit_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_from"),
+                                &dbmaster::i18n::t("dialog.tc_from"),
                                 "tc_from_unit",
                                 &mut state.from_unit,
                                 CONVERT_UNITS,
@@ -427,14 +428,14 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         TimeCalcKind::Extract => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_date_column"),
+                                &dbmaster::i18n::t("dialog.tc_date_column"),
                                 "tc_col_a",
                                 &mut state.col_a,
                                 &col_names,
                                 None,
                             );
-                            octa::ui::control_row::control_line(ui, |ui| {
-                                ui.label(octa::i18n::t("dialog.tc_component"));
+                            dbmaster::ui::control_row::control_line(ui, |ui| {
+                                ui.label(dbmaster::i18n::t("dialog.tc_component"));
                                 egui::ComboBox::from_id_salt("tc_component")
                                     .selected_text(state.component.label_t())
                                     .show_ui(ui, |ui| {
@@ -447,72 +448,45 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                         }
                                     })
                                     .response
-                                    .on_hover_text(octa::i18n::t("dialog.tc_kind_extract_hint"));
+                                    .on_hover_text(dbmaster::i18n::t("dialog.tc_kind_extract_hint"));
                             });
                         }
                         TimeCalcKind::ConvertTimezone => {
                             column_picker(
                                 ui,
-                                &octa::i18n::t("dialog.tc_date_column"),
+                                &dbmaster::i18n::t("dialog.tc_date_column"),
                                 "tc_tz_col",
                                 &mut state.col_a,
                                 &col_names,
                                 None,
                             );
-                            ui.horizontal(|ui| {
-                                ui.label(octa::i18n::t("dialog.tc_tz_filter"))
-                                    .on_hover_text(octa::i18n::t("dialog.tc_tz_filter_hint"));
-                                ui.text_edit_singleline(&mut state.tz_filter)
-                                    .on_hover_text(octa::i18n::t("dialog.tc_tz_filter_hint"));
-                            });
-                            // 597 IANA zones is far too many to scroll, so both
-                            // pickers narrow together from one filter box.
-                            let needle = state.tz_filter.to_ascii_lowercase();
-                            let zones: Vec<chrono_tz::Tz> = chrono_tz::TZ_VARIANTS
-                                .iter()
-                                .copied()
-                                .filter(|z| {
-                                    needle.is_empty()
-                                        || z.name().to_ascii_lowercase().contains(&needle)
-                                })
-                                .collect();
-                            for (label, hint, id, target) in [
-                                (
-                                    octa::i18n::t("dialog.tc_tz_from"),
-                                    octa::i18n::t("dialog.tc_tz_from_hint"),
-                                    "tc_tz_from",
-                                    &mut state.tz_from,
-                                ),
-                                (
-                                    octa::i18n::t("dialog.tc_tz_to"),
-                                    octa::i18n::t("dialog.tc_tz_to_hint"),
-                                    "tc_tz_to",
-                                    &mut state.tz_to,
-                                ),
-                            ] {
-                                octa::ui::control_row::control_line(ui, |ui| {
-                                    ui.label(&label).on_hover_text(&hint);
-                                    egui::ComboBox::from_id_salt(id)
-                                        .selected_text(target.name())
-                                        .height(420.0)
-                                        .show_ui(ui, |ui| {
-                                            for z in &zones {
-                                                ui.selectable_value(target, *z, z.name());
-                                            }
-                                        })
-                                        .response
-                                        .on_hover_text(&hint);
-                                });
-                            }
+                            tz_filter_row(ui, &mut state.tz_filter);
+                            let zones = zones_matching(&state.tz_filter);
+                            zone_combo(
+                                ui,
+                                "tc_tz_from",
+                                &dbmaster::i18n::t("dialog.tc_tz_from"),
+                                &dbmaster::i18n::t("dialog.tc_tz_from_hint"),
+                                &zones,
+                                &mut state.tz_from,
+                            );
+                            zone_combo(
+                                ui,
+                                "tc_tz_to",
+                                &dbmaster::i18n::t("dialog.tc_tz_to"),
+                                &dbmaster::i18n::t("dialog.tc_tz_to_hint"),
+                                &zones,
+                                &mut state.tz_to,
+                            );
                             ui.label(
-                                RichText::new(octa::i18n::t("dialog.tc_tz_note"))
+                                RichText::new(dbmaster::i18n::t("dialog.tc_tz_note"))
                                     .italics()
                                     .weak(),
                             );
                         }
                         TimeCalcKind::UnixConvert => {
-                            octa::ui::control_row::control_line(ui, |ui| {
-                                ui.label(octa::i18n::t("dialog.tc_unix_direction"));
+                            dbmaster::ui::control_row::control_line(ui, |ui| {
+                                ui.label(dbmaster::i18n::t("dialog.tc_unix_direction"));
                                 egui::ComboBox::from_id_salt("tc_unix_dir")
                                     .selected_text(unix_direction_label(state.unix_direction))
                                     .show_ui(ui, |ui| {
@@ -527,16 +501,16 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                         }
                                     })
                                     .response
-                                    .on_hover_text(octa::i18n::t("dialog.tc_kind_unix_hint"));
+                                    .on_hover_text(dbmaster::i18n::t("dialog.tc_kind_unix_hint"));
                             });
                             // Column label tracks the direction: a number column feeds
                             // ToDateTime, a date column feeds FromDateTime.
                             let col_label = match state.unix_direction {
                                 UnixDirection::ToDateTime => {
-                                    octa::i18n::t("dialog.tc_number_column")
+                                    dbmaster::i18n::t("dialog.tc_number_column")
                                 }
                                 UnixDirection::FromDateTime => {
-                                    octa::i18n::t("dialog.tc_date_column")
+                                    dbmaster::i18n::t("dialog.tc_date_column")
                                 }
                             };
                             column_picker(
@@ -547,8 +521,8 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                 &col_names,
                                 None,
                             );
-                            octa::ui::control_row::control_line(ui, |ui| {
-                                ui.label(octa::i18n::t("dialog.tc_unix_unit"));
+                            dbmaster::ui::control_row::control_line(ui, |ui| {
+                                ui.label(dbmaster::i18n::t("dialog.tc_unix_unit"));
                                 egui::ComboBox::from_id_salt("tc_unix_unit")
                                     .selected_text(state.unix_unit.label_t())
                                     .show_ui(ui, |ui| {
@@ -561,41 +535,41 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                         }
                                     })
                                     .response
-                                    .on_hover_text(octa::i18n::t("dialog.tc_kind_unix_hint"));
+                                    .on_hover_text(dbmaster::i18n::t("dialog.tc_kind_unix_hint"));
                             });
                         }
                     }
 
                     ui.separator();
                     ui.horizontal(|ui| {
-                        ui.label(octa::i18n::t("dialog.tc_new_name"));
+                        ui.label(dbmaster::i18n::t("dialog.tc_new_name"));
                         ui.text_edit_singleline(&mut state.new_name)
-                            .on_hover_text(octa::i18n::t("dialog.tc_new_name_hint"));
+                            .on_hover_text(dbmaster::i18n::t("dialog.tc_new_name_hint"));
                     });
-                    octa::ui::control_row::control_line(ui, |ui| {
-                        ui.label(octa::i18n::t("dialog.insert_at_position"));
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
+                        ui.label(dbmaster::i18n::t("dialog.insert_at_position"));
                         ui.add(
                             egui::TextEdit::singleline(&mut state.insert_at_text)
                                 .desired_width(48.0),
                         )
-                        .on_hover_text(octa::i18n::t("dialog.tc_position_hint"));
+                        .on_hover_text(dbmaster::i18n::t("dialog.tc_position_hint"));
                         ui.label(format!("/ {}", col_count + 1));
                     });
 
                     ui.add_space(8.0);
-                    octa::ui::control_row::control_line(ui, |ui| {
-                        if octa::ui::menu_entry::menu_entry(
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
+                        if dbmaster::ui::menu_entry::menu_entry(
                             ui,
-                            &octa::i18n::t("dialog.tc_add_column"),
-                            &octa::i18n::t("dialog.tc_add_column_hint"),
+                            &dbmaster::i18n::t("dialog.tc_add_column"),
+                            &dbmaster::i18n::t("dialog.tc_add_column_hint"),
                             block.as_deref(),
                         ) && !state.new_name.trim().is_empty()
                         {
                             apply = true;
                         }
                         if ui
-                            .button(octa::i18n::t("common.cancel"))
-                            .on_hover_text(octa::i18n::t("calc.cancel_hint"))
+                            .button(dbmaster::i18n::t("common.cancel"))
+                            .on_hover_text(dbmaster::i18n::t("calc.cancel_hint"))
                             .clicked()
                         {
                             close = true;
@@ -629,7 +603,7 @@ pub(crate) fn render_time_calc_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 }
 
 fn kind_label(kind: TimeCalcKind) -> String {
-    octa::i18n::t(match kind {
+    dbmaster::i18n::t(match kind {
         TimeCalcKind::Difference => "dialog.tc_kind_difference",
         TimeCalcKind::WorkingDays => "dialog.tc_kind_working_days",
         TimeCalcKind::DurationBetween => "dialog.tc_kind_duration_between",
@@ -691,7 +665,7 @@ fn inputs(
 }
 
 fn unix_direction_label(dir: UnixDirection) -> String {
-    octa::i18n::t(match dir {
+    dbmaster::i18n::t(match dir {
         UnixDirection::ToDateTime => "dialog.tc_unix_to_dt",
         UnixDirection::FromDateTime => "dialog.tc_unix_from_dt",
     })
@@ -707,10 +681,10 @@ fn column_picker(
     names: &[String],
     mut today: Option<&mut bool>,
 ) {
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         ui.label(label);
         let is_today = today.as_deref().copied().unwrap_or(false);
-        let today_label = octa::i18n::t("dialog.tc_today");
+        let today_label = dbmaster::i18n::t("dialog.tc_today");
         let current = if is_today {
             today_label.as_str()
         } else {
@@ -725,7 +699,7 @@ fn column_picker(
                 if let Some(today) = today.as_deref_mut() {
                     if ui
                         .selectable_label(*today, &today_label)
-                        .on_hover_text(octa::i18n::t("dialog.tc_today_hint"))
+                        .on_hover_text(dbmaster::i18n::t("dialog.tc_today_hint"))
                         .clicked()
                     {
                         *today = true;
@@ -745,7 +719,7 @@ fn column_picker(
                 }
             })
             .response
-            .on_hover_text(octa::i18n::t(if is_today {
+            .on_hover_text(dbmaster::i18n::t(if is_today {
                 "dialog.tc_today_hint"
             } else {
                 "dialog.tc_column_hint"
@@ -760,7 +734,7 @@ fn unit_picker(
     selected: &mut TimeUnit,
     units: &[TimeUnit],
 ) {
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         ui.label(label);
         egui::ComboBox::from_id_salt(id)
             .selected_text(selected.label_t())
@@ -770,7 +744,7 @@ fn unit_picker(
                 }
             })
             .response
-            .on_hover_text(octa::i18n::t("dialog.tc_unit_hint"));
+            .on_hover_text(dbmaster::i18n::t("dialog.tc_unit_hint"));
     });
 }
 
@@ -808,7 +782,7 @@ fn apply_time_calc_column(app: &mut OctaApp) {
                 Ok(n) => n,
                 Err(_) => {
                     app.tabs[app.active_tab].parse_error_banner =
-                        Some(octa::i18n::t("dialog.tc_amount_error"));
+                        Some(dbmaster::i18n::t("dialog.tc_amount_error"));
                     return;
                 }
             };
@@ -828,11 +802,11 @@ fn apply_time_calc_column(app: &mut OctaApp) {
             TimeCalcOp::AddDuration { amount: None }
         }
         TimeCalcKind::AddDuration => {
-            match octa::data::times::TimeKind::Duration.parse(&state.duration_buf) {
+            match dbmaster::data::times::TimeKind::Duration.parse(&state.duration_buf) {
                 Some(ns) => TimeCalcOp::AddDuration { amount: Some(ns) },
                 None => {
                     app.tabs[app.active_tab].parse_error_banner =
-                        Some(octa::i18n::t("dialog.tc_duration_error"));
+                        Some(dbmaster::i18n::t("dialog.tc_duration_error"));
                     return;
                 }
             }
@@ -861,6 +835,20 @@ fn apply_time_calc_column(app: &mut OctaApp) {
 
     let row_count = tab.table.row_count();
     let type_hint = data::time_calc::result_type_name(op);
+    // Adding to a clock keeps its zone: the result is a clock in the same
+    // one. Read before the insert, which can shift the source column.
+    let source_zone = matches!(
+        op,
+        TimeCalcOp::AddSubtract { .. } | TimeCalcOp::AddDuration { .. }
+    )
+    .then(|| {
+        tab.table
+            .columns
+            .get(state.col_a)
+            .and_then(|c| dbmaster::data::timestamp_timezone(&c.data_type))
+            .map(String::from)
+    })
+    .flatten();
 
     // ConvertTimezone goes through the column helper rather than the generic
     // per-row loop below: `evaluate_cell` collapses "DST-ambiguous" and "not a
@@ -901,7 +889,7 @@ fn apply_time_calc_column(app: &mut OctaApp) {
         if ambiguous > 0 {
             tab.parse_error_banner = Some(format!(
                 "{ambiguous} {}",
-                octa::i18n::t("dialog.tc_tz_ambiguous")
+                dbmaster::i18n::t("dialog.tc_tz_ambiguous")
             ));
         }
         tab.table_state.widths_initialized = false;
@@ -934,15 +922,20 @@ fn apply_time_calc_column(app: &mut OctaApp) {
     if let Some(t) = produced_type
         && let Some(col) = tab.table.columns.get_mut(idx)
     {
-        col.data_type = t.to_string();
+        col.data_type = match &source_zone {
+            Some(zone) if t == data::date_infer::DATETIME_TYPE => {
+                data::date_infer::datetime_type(Some(zone))
+            }
+            _ => t.to_string(),
+        };
     }
 
     if skipped > 0 {
         tab.parse_error_banner = Some(format!(
             "{} {skipped}/{row_count} {} {}",
-            octa::i18n::t("dialog.tc_skipped"),
-            octa::i18n::t("dialog.formula_rows"),
-            octa::i18n::t("dialog.tc_skipped_suffix")
+            dbmaster::i18n::t("dialog.tc_skipped"),
+            dbmaster::i18n::t("dialog.formula_rows"),
+            dbmaster::i18n::t("dialog.tc_skipped_suffix")
         ));
     }
 
@@ -993,9 +986,9 @@ fn apply_working_days(app: &mut OctaApp, state: &TimeCalcDialog) {
     if skipped > 0 {
         tab.parse_error_banner = Some(format!(
             "{} {skipped}/{row_count} {} {}",
-            octa::i18n::t("dialog.tc_skipped"),
-            octa::i18n::t("dialog.formula_rows"),
-            octa::i18n::t("dialog.tc_skipped_suffix")
+            dbmaster::i18n::t("dialog.tc_skipped"),
+            dbmaster::i18n::t("dialog.formula_rows"),
+            dbmaster::i18n::t("dialog.tc_skipped_suffix")
         ));
     }
     tab.table_state.widths_initialized = false;

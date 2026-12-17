@@ -3,8 +3,8 @@
 Check a file's values against a rules file, and exit 1 if they fail.
 
 ```bash
-octa --check orders.parquet --rules quality.toml
-octa --check orders.csv --rules quality.toml -f json
+dbmaster --check orders.parquet --rules quality.toml
+dbmaster --check orders.csv --rules quality.toml -f json
 ```
 
 ## The rules file

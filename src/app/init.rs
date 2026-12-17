@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
-use octa::ui::settings::{AppSettings, IconVariant, SettingsDialog};
+use dbmaster::ui::settings::{AppSettings, IconVariant, SettingsDialog};
 
 use super::state::{OctaApp, TabState, UpdateState};
 
@@ -63,21 +63,25 @@ impl OctaApp {
         } else {
             settings.initial_load_rows
         };
-        octa::formats::set_initial_load_rows(initial_cap);
-        octa::formats::compression::set_max_decompressed(settings.max_decompressed());
+        dbmaster::formats::set_initial_load_rows(initial_cap);
+        // The app loads the rest of a file later and saves all of it back,
+        // so its CSV/TSV reads check the whole file's character set first.
+        // The CLI and `--mcp` never set this.
+        dbmaster::data::encoding::set_check_whole_file(true);
+        dbmaster::formats::compression::set_max_decompressed(settings.max_decompressed());
         settings.apply_time_settings();
         // Same shape for the date-layout vote in Change type: the numeric
         // value unless the Unlimited box overrides it.
-        octa::data::retype::set_layout_sample(if settings.retype_layout_sample_unlimited {
+        dbmaster::data::retype::set_layout_sample(if settings.retype_layout_sample_unlimited {
             usize::MAX
         } else {
             settings.retype_layout_sample
         });
         // Apply the persisted UI language before any frame renders.
-        octa::i18n::set_language(&settings.language);
+        dbmaster::i18n::set_language(&settings.language);
         // Plain copies of protected files that a crashed session left behind.
         // A running Octa's folders hold their lock and are left alone.
-        octa::formats::encrypt::sweep_stale_protected_dirs(&std::env::temp_dir());
+        dbmaster::formats::encrypt::sweep_stale_protected_dirs(&std::env::temp_dir());
         // Warn once at startup if the chat audit logs have grown past the
         // configured limit (so they don't accumulate unnoticed).
         let audit_warning = if settings.chat_audit_log_warn_enabled {
@@ -86,7 +90,7 @@ impl OctaApp {
                 Some((
                     format!(
                         "{} ({:.1} MB)",
-                        octa::i18n::t("chat.audit_size_warning"),
+                        dbmaster::i18n::t("chat.audit_size_warning"),
                         total as f64 / (1024.0 * 1024.0),
                     ),
                     std::time::Instant::now(),
@@ -105,7 +109,7 @@ impl OctaApp {
             audit_warning
         } else {
             Some((
-                octa::i18n::t("status_bar.no_file_dialog"),
+                dbmaster::i18n::t("status_bar.no_file_dialog"),
                 std::time::Instant::now(),
             ))
         };
@@ -115,7 +119,7 @@ impl OctaApp {
         let show_release_notes = super::dialogs::release_notes::should_show(
             settings.show_release_notes,
             &settings.last_release_notes_version,
-            env!("CARGO_PKG_VERSION"),
+            crate::product::notes_revision(),
         );
         // Build the chat panel state from settings before `settings` is moved.
         let chat = super::chat_panel::ChatPanelState::new(&settings);
@@ -127,14 +131,23 @@ impl OctaApp {
             tabs: vec![TabState::new(search_mode)],
             active_tab: 0,
             pending_close_tab: None,
-            registry: octa::formats::FormatRegistry::new(),
+            registry: dbmaster::formats::FormatRegistry::new(),
             theme_mode,
             search_result_mode,
             search_history: super::search_history::load(),
+            ask_history: super::ask_history::AskHistory::load(),
             sql_snippets: super::sql_snippets::load(),
             sql_snippet_save: None,
             sql_snippets_window_open: false,
-            sql_snippets_window_size: octa::ui::settings::DialogSize::default(),
+            pending_snippet_delete: None,
+            pending_same_source: None,
+            tab_groups: Vec::new(),
+            tile_sets: Vec::new(),
+            tile_drawing: None,
+            tab_group_dialog: None,
+            close_queue: Vec::new(),
+            exit_queue: None,
+            sql_snippets_window_size: dbmaster::ui::settings::DialogSize::default(),
             chat_prompts: super::chat_prompts::load(),
             chat_prompt_save: None,
             settings,
@@ -155,9 +168,9 @@ impl OctaApp {
             show_open_confirm: false,
             show_about_dialog: false,
             show_ai_report_dialog: false,
-            cloud_ws_picker: None,
+            last_work_calendar: None,
             show_documentation_dialog: false,
-            documentation_size: octa::ui::settings::DialogSize::Normal,
+            documentation_size: dbmaster::ui::settings::DialogSize::Normal,
             docs_active_section: 0,
             docs_search_query: String::new(),
             show_update_dialog: false,
@@ -182,9 +195,10 @@ impl OctaApp {
             partial_save_acknowledged: false,
             pending_table_picker: None,
             pending_sheet_picker: None,
-            pending_compressed_origin: None,
+            pending_compressed_origins: Vec::new(),
             pending_protected_origins: Vec::new(),
-            pending_load: None,
+            pending_loads: Vec::new(),
+            open_order: Default::default(),
             union_prep: None,
             union_progress: None,
             pending_open_queue: std::collections::VecDeque::new(),
@@ -204,7 +218,10 @@ impl OctaApp {
             pending_number_pickers: std::collections::VecDeque::new(),
             pending_file_repair: None,
             pending_round_save: None,
+            write_refusal: None,
             pending_xlsx_style_save: None,
+            pending_zone_save: None,
+            pending_workbook_prompt: None,
             pending_save_as: None,
             password_save: None,
             saving_automatically: false,
@@ -225,6 +242,8 @@ impl OctaApp {
             db_compare_dialog: None,
             folder_compare: None,
             pending_pair_compare: None,
+            pending_hit: None,
+            pending_db_search: None,
             drift_dialog: None,
             merge_versions_dialog: None,
             test_data_dialog: None,
@@ -233,6 +252,9 @@ impl OctaApp {
             large_open_job: None,
             large_check_bypass: None,
             rel_map_dialog: None,
+            temporal_relationship_dialog: None,
+
+            run_flow: None,
             db_copy_dialog: None,
             db_export_dialog: None,
             cloud_transfer_dialog: None,
@@ -260,7 +282,7 @@ impl OctaApp {
             image_viewer: None,
             gallery_table_picker: false,
             image_import: None,
-            image_cache: octa::ui::images::ImageCache::new(),
+            image_cache: dbmaster::ui::images::ImageCache::new(),
             dist_compare_dialog: None,
             referential_dialog: None,
             units_dialog: None,
@@ -269,6 +291,25 @@ impl OctaApp {
             rename_columns_state: None,
             random_sample_dialog: None,
             hash_columns_dialog: None,
+            calculated_column_dialog: None,
+            classify_dialog: None,
+            fill_series_dialog: None,
+            command_search: None,
+            cohort_dialog: None,
+            funnel_dialog: None,
+            rfm_dialog: None,
+            bands_dialog: None,
+            pseudonymise_dialog: None,
+            restore_values_dialog: None,
+            convert_units_dialog: None,
+            sepa_dialog: None,
+            reference_jobs: Default::default(),
+            reference_started: false,
+            reference_errors: Vec::new(),
+            ocr_work: Default::default(),
+            pending_ocr_prompt: None,
+            ocr_declined: Default::default(),
+            reference_dialog: None,
             new_table_dialog: None,
             tidy_up_dialog: None,
             pdf_export_dialog: None,
@@ -313,43 +354,25 @@ impl OctaApp {
             db_conn_cache: super::db_conn_cache::DbConnCache::default(),
             sql_server_job: None,
             pushdown_job: None,
+            rows_behind_job: None,
             pushdown_error: None,
-            sql_history: octa::sql::history::load(),
+            sql_history: dbmaster::sql::history::load(),
             server_columns: Default::default(),
             db_load_job: None,
-            pending_snippet_delete: None,
-            tab_groups: Vec::new(),
-            tile_sets: Vec::new(),
-            tile_drawing: None,
-            tab_group_dialog: None,
-            close_queue: Vec::new(),
-            exit_queue: None,
             replace_review: None,
             duplicate_review: None,
             zoom_percent,
-            last_work_calendar: None,
             pending_layout: None,
             pending_editors: Vec::new(),
-            calculated_column_dialog: None,
-            classify_dialog: None,
+            full_table_formula_dialog: None,
             value_fill: None,
-            fill_series_dialog: None,
-            command_search: None,
-            cohort_dialog: None,
-            funnel_dialog: None,
-            rfm_dialog: None,
-            bands_dialog: None,
-            reference_jobs: Default::default(),
-            reference_started: false,
-            reference_errors: Vec::new(),
-            reference_dialog: None,
             auto_refresh_dialog: None,
             billed_warned: std::collections::HashSet::new(),
         }
     }
 
     pub(crate) fn recent_files_path() -> Option<std::path::PathBuf> {
-        AppSettings::config_dir().map(|d| d.join("recent.toml"))
+        dbmaster::config_paths::RECENT.path()
     }
 
     /// `recent.toml`: the files list plus the database objects list. Both
@@ -368,11 +391,11 @@ impl OctaApp {
             .unwrap_or_default()
     }
 
-    pub(crate) fn load_recent_dbs() -> Vec<octa::recent::RecentDbEntry> {
+    pub(crate) fn load_recent_dbs() -> Vec<dbmaster::recent::RecentDbEntry> {
         #[derive(serde::Deserialize)]
         struct RecentData {
             #[serde(default)]
-            databases: Vec<octa::recent::RecentDbEntry>,
+            databases: Vec<dbmaster::recent::RecentDbEntry>,
         }
         Self::recent_files_path()
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -385,7 +408,7 @@ impl OctaApp {
         #[derive(serde::Serialize)]
         struct RecentData<'a> {
             files: &'a [String],
-            databases: &'a [octa::recent::RecentDbEntry],
+            databases: &'a [dbmaster::recent::RecentDbEntry],
         }
         if let Some(path) = Self::recent_files_path() {
             if let Some(parent) = path.parent() {
@@ -414,7 +437,7 @@ impl OctaApp {
     /// Record a database object the user just opened, most-recent-first.
     /// The `max_recent_files` cap is shared on purpose: it is the user's
     /// "how much history clutters my File menu" answer, not a per-kind one.
-    pub(crate) fn add_recent_db(&mut self, entry: octa::recent::RecentDbEntry) {
+    pub(crate) fn add_recent_db(&mut self, entry: dbmaster::recent::RecentDbEntry) {
         self.recent_dbs.retain(|e| !e.same_object(&entry));
         self.recent_dbs.insert(0, entry);
         let max = self.settings.max_recent_files;

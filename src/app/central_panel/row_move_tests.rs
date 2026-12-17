@@ -1,6 +1,6 @@
 use crate::app::OctaApp;
-use octa::data::{CellValue, ColumnInfo, TextOrder};
-use octa::ui::settings::{AppSettings, IconVariant};
+use dbmaster::data::{CellValue, ColumnInfo, TextOrder};
+use dbmaster::ui::settings::{AppSettings, IconVariant};
 
 #[test]
 fn row_move_uses_visible_neighbour_after_filtering_and_keeps_formula() {

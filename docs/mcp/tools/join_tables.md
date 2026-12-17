@@ -17,10 +17,14 @@ like a SQL JOIN or a spreadsheet VLOOKUP. Runs through DuckDB.
 | `how`       | string   | no        | `left`         | `left`, `inner`, `right`, `full`, `semi`, `anti`, or `asof` (last `on` key = nearest earlier value)         |
 | `limit`     | integer  | no        | server default | Max rows to return. `0` = unlimited                                                                         |
 | `unlimited` | bool     | no        | `false`        | Lift the 2,000,000-row file-loader cap so every source row is read                                          |
+| `dry_run` | bool | no | `false` | Count inputs and each equality-join step without returning joined rows. |
 
 The key types may differ between sources. Numbers match by value, dates by
 date, and a number against text is compared as text, so text that is no number
 finds no partner instead of failing the call.
+
+The key columns appear once. Any other column name several sources carry
+appears once per source, numbered after the first (`city`, `city_2`).
 
 ## Response shape
 
@@ -36,6 +40,37 @@ Returns the joined table:
   "cell_truncated": false
 }
 ```
+
+### Dry run
+
+With `dry_run: true`, the tool returns the same JSON as
+[CLI `--join-dry-run`](../../cli/join.md#preview-a-join):
+
+```json
+{
+  "dry_run": true,
+  "how": "left",
+  "keys": ["customer_id"],
+  "inputs": [
+    {"rows": "5", "null_key_rows": "1", "repeated_keys": "1"},
+    {"rows": "7", "null_key_rows": "0", "repeated_keys": "2"}
+  ],
+  "steps": [
+    {"right_input": 2, "left_rows": "5", "right_rows": "7", "left_unmatched": "3", "right_unmatched": "4", "result_rows": "9"}
+  ],
+  "result_rows": "9"
+}
+```
+
+Input order matches `sources`. `right_input` starts at 2; each step joins
+the preceding result with that input. Repeated keys are distinct tuples
+with no null parts that occur more than once. Counts are exact decimal
+strings and are independent of `limit`.
+
+Dry run works in read-only sessions and neither writes a file nor returns
+joined payload rows. It rejects `asof` and incomplete inputs, including an
+open database tab that holds only a page. Use `unlimited: true` for capped
+file reads or supply complete query results instead of a database page.
 
 ## Example call
 

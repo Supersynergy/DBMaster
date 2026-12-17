@@ -67,7 +67,7 @@ fn page_requests_queue_behind_the_running_fetch_newest_first() {
         key: key(1900),
         landing: Landing::Forward,
         carried: None,
-        task: crate::app::pushdown::spawn_local_task(|| (octa::data::DataTable::empty(), None)),
+        task: crate::app::pushdown::spawn_local_task(|| (dbmaster::data::DataTable::empty(), None)),
         next: None,
     };
     for offset in [3800, 5700, 9000] {

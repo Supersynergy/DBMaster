@@ -3,9 +3,9 @@
 Compare two versions of the same dataset and report how it moved.
 
 ```bash
-octa --drift-report yesterday.parquet today.parquet
-octa --drift-report a.csv b.csv --fail-on null_rate:0.05,rows:0.1
-octa --drift-report a.csv b.csv -f json
+dbmaster --drift-report yesterday.parquet today.parquet
+dbmaster --drift-report a.csv b.csv --fail-on null_rate:0.05,rows:0.1
+dbmaster --drift-report a.csv b.csv -f json
 ```
 
 Columns are matched by name. One present on a single side is reported as
@@ -32,7 +32,7 @@ so a pipe stays parseable.
 ## Gating a pipeline
 
 ```bash
-octa --drift-report baseline.parquet daily.parquet --fail-on null_rate:0.05
+dbmaster --drift-report baseline.parquet daily.parquet --fail-on null_rate:0.05
 ```
 
 `--fail-on` takes a comma-separated list of `metric:change` pairs, where

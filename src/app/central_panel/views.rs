@@ -3,8 +3,8 @@
 
 use eframe::egui;
 
-use octa::data::ViewMode;
-use octa::ui;
+use dbmaster::data::ViewMode;
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 use crate::view_modes;
@@ -36,9 +36,16 @@ impl OctaApp {
                 readonly,
                 self.settings.tab_size,
             );
+            if let Some(table) = action.open_table {
+                let tab = &self.tabs[self.active_tab];
+                let what = format!("{} / {}", tab.name(), tab.compare_right_name());
+                self.open_compare_table(table, &what, Vec::new());
+                return true;
+            }
             if action.close {
                 let tab = &mut self.tabs[self.active_tab];
                 tab.compare_right_path = None;
+                tab.compare_right_label = None;
                 tab.compare_right_raw = None;
                 tab.compare_right_table = None;
                 tab.compare_cache = None;
@@ -101,7 +108,7 @@ impl OctaApp {
                 ui,
                 &mut self.tabs[self.active_tab],
                 self.theme_mode,
-                octa::data::chart::ChartLimits {
+                dbmaster::data::chart::ChartLimits {
                     max_points: self.settings.chart_max_points,
                     max_categories: self.settings.chart_max_categories,
                 },
@@ -121,8 +128,8 @@ impl OctaApp {
                     chart.chart_tab_label = Some(label);
                     chart.tab_hint = Some(new.hint.clone());
                     chart.view_mode = ViewMode::Chart;
-                    chart.chart_config = octa::data::chart::ChartConfig {
-                        kind: octa::data::chart::ChartKind::Line,
+                    chart.chart_config = dbmaster::data::chart::ChartConfig {
+                        kind: dbmaster::data::chart::ChartKind::Line,
                         x_col: Some(0),
                         y_cols: (1..new.table.col_count()).collect(),
                         ..Default::default()
@@ -148,7 +155,7 @@ impl OctaApp {
                 tab.table = table;
                 tab.table_state.header_tooltips = hints;
                 tab.custom_tab_label =
-                    Some(octa::i18n::t("timeline.tab_label").replace("{name}", &name));
+                    Some(dbmaster::i18n::t("timeline.tab_label").replace("{name}", &name));
                 tab.filter_dirty = true;
                 self.tabs.push(tab);
                 self.active_tab = self.tabs.len() - 1;
@@ -223,7 +230,7 @@ impl OctaApp {
             match self.tabs[self.active_tab].git_location_or_why() {
                 Ok(_) => None,
                 Err(why) => {
-                    let generic = octa::i18n::t("context_menu.cell_history_disabled");
+                    let generic = dbmaster::i18n::t("context_menu.cell_history_disabled");
                     Some(if why.is_empty() || why == generic {
                         generic
                     } else {
@@ -240,13 +247,16 @@ impl OctaApp {
         )
         .is_some()
             || self.tabs[self.active_tab].large.is_some();
+        let drill = self.tabs[self.active_tab].drill.as_ref();
+        let drill_columns = drill.and_then(|d| self.drill_columns(d));
+        let rows_behind_busy = self.rows_behind_job.is_some();
         let tab = &mut self.tabs[self.active_tab];
         if !tab.hidden_columns.is_empty() {
             egui::ScrollArea::horizontal()
                 .id_salt(("hidden-columns", self.active_tab))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.weak(octa::i18n::t("edit_menu.show_hidden_columns"));
+                        ui.weak(dbmaster::i18n::t("edit_menu.show_hidden_columns"));
                         let mut hidden: Vec<_> = tab.hidden_columns.iter().copied().collect();
                         hidden.sort_unstable();
                         for index in hidden {
@@ -266,6 +276,7 @@ impl OctaApp {
         }
         tab.table_state.facet_external = facet_external;
         tab.table_state.facet_from_file = tab.large.is_some();
+        tab.table_state.colour_filter_incomplete = tab.colour_filter_needs_full_table();
         // Large-file mode: the vertical scrollbar addresses the file, not
         // the loaded page. Off for every other tab.
         let virtual_rows = match (&tab.large, tab.table.total_rows) {
@@ -286,6 +297,7 @@ impl OctaApp {
             || !tab.predicate_filters.is_empty()
             || tab.duplicate_filter.is_some()
             || tab.mark_filter_active
+            || !tab.colour_filters.is_empty()
             || !tab.table.hidden_rows.is_empty();
         let show_sequential = self.settings.show_sequential_row_numbers && filter_active;
         let folder_labels = tab.folder_compare.as_ref().map(|o| o.labels.clone());
@@ -302,6 +314,17 @@ impl OctaApp {
                     .position(|col| col.name == key.column)?;
                 Some((column, key.ascending))
             });
+
+        // Asked only for the cell whose menu is open.
+        let drill = tab.drill.as_ref();
+        let rows_behind_why = |table: &dbmaster::data::DataTable, row: usize, col: usize| {
+            use crate::app::rows_behind::{NoRows, figure_at};
+            let why = match rows_behind_busy && drill.is_some() {
+                true => Some(NoRows::Busy),
+                false => figure_at(drill, drill_columns.as_deref(), table, row, col).err(),
+            };
+            why.map(|w| dbmaster::i18n::t(w.key()))
+        };
         let table_cx = ui::table_view::TableCtx {
             source_sort,
             theme_mode: self.theme_mode,
@@ -330,6 +353,7 @@ impl OctaApp {
             folder_compare_labels: folder_labels.as_deref(),
             header_row_unavailable: header_row_unavailable.as_deref(),
             hide_rows_unavailable: hide_rows_unavailable.as_deref(),
+            rows_behind_unavailable: &rows_behind_why,
             column_filters: &tab.column_filters,
             hidden_columns: &tab.hidden_columns,
             thousands_separators: self.settings.thousands_separators_in_cells,
@@ -345,6 +369,7 @@ impl OctaApp {
             // one under the pointer; outside tiles both are this table's.
             // The split view narrows them further, per pane.
             handles_input: self.pending_table_picker.is_none()
+                && !crate::app::lead_row_links::picker_open(ctx)
                 && self.replace_review.is_none()
                 && self.value_fill.is_none()
                 && self.duplicate_review.is_none()
@@ -424,7 +449,7 @@ impl OctaApp {
             .map(std::path::Path::new)
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| octa::i18n::t("gui.this_file"));
+            .unwrap_or_else(|| dbmaster::i18n::t("gui.this_file"));
         self.pending_raw_perf_prompt = Some(crate::app::state::RawPerfPrompt {
             tab_idx: self.active_tab,
             file_size,
@@ -447,7 +472,7 @@ fn render_empty_file_placeholder(ui: &mut egui::Ui, theme_mode: ui::theme::Theme
         );
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new(octa::i18n::t("gui.empty_file"))
+            egui::RichText::new(dbmaster::i18n::t("gui.empty_file"))
                 .italics()
                 .size(13.0)
                 .color(colors.text_secondary),

@@ -1,4 +1,4 @@
-//! `octa --join [FILE ...] [--join-file FILE ...] --join-on COL[,COL,...] [--join-type TYPE]`
+//! `dbmaster --join [FILE ...] [--join-file FILE ...] --join-on COL[,COL,...] [--join-type TYPE]`
 //!
 //! Joins two or more tabular files left-to-right on shared key column(s).
 //! The positional file(s) and any `--join-file` paths together form the
@@ -11,7 +11,7 @@
 
 use std::path::PathBuf;
 
-use octa::data::join::{JoinType, join_tables};
+use dbmaster::data::join::{JoinType, join_tables, preflight_join_tables};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -21,6 +21,7 @@ pub fn run(
     join_file: Vec<PathBuf>,
     join_on: Vec<String>,
     join_type: Option<String>,
+    dry_run: bool,
     format: OutputFormat,
 ) -> anyhow::Result<()> {
     let all_paths: Vec<PathBuf> = files.into_iter().chain(join_file).collect();
@@ -34,20 +35,29 @@ pub fn run(
         anyhow::bail!("--join requires --join-on COL[,COL,...] with at least one key column");
     }
 
-    let tables: Vec<octa::data::DataTable> = all_paths
+    let how = JoinType::parse(join_type.as_deref().unwrap_or("left"))?;
+    if dry_run && how == JoinType::AsOf {
+        anyhow::bail!("--join-dry-run supports equality joins, not asof");
+    }
+
+    let tables: Vec<dbmaster::data::DataTable> = all_paths
         .iter()
         .map(|p| super::read_table(p))
         .collect::<anyhow::Result<_>>()?;
 
     // Build owned names first so the borrows below outlive this scope.
     let names: Vec<String> = (0..tables.len()).map(|i| format!("t{i}")).collect();
-    let named: Vec<(&str, &octa::data::DataTable)> = names
+    let named: Vec<(&str, &dbmaster::data::DataTable)> = names
         .iter()
         .map(String::as_str)
         .zip(tables.iter())
         .collect();
 
-    let how = JoinType::parse(join_type.as_deref().unwrap_or("left"))?;
+    if dry_run {
+        let report = preflight_join_tables(&named, &join_on, how)?;
+        println!("{}", serde_json::to_string(&report)?);
+        return Ok(());
+    }
     let out = join_tables(&named, &join_on, how)?;
 
     eprintln!(

@@ -1,17 +1,17 @@
 //! A chart opened from a database tab that does not hold every row: it
 //! remembers where its rows came from and asks the database for each chart
-//! (`octa::db::pushdown::chart`). A change to the chart's data settings goes
+//! (`dbmaster::db::pushdown::chart`). A change to the chart's data settings goes
 //! out after the typing pause; the previous answer stays on screen until
 //! the new one arrives.
 
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use octa::data::chart::{ChartError, ChartLimits, ChartPrep};
-use octa::db::DbConnection;
-use octa::db::pushdown::chart::{ChartKey, ChartRequest, ColumnRead, ServerChart, column_reads};
-use octa::db::pushdown::{LocalParts, ServerSource};
-use octa::i18n::t;
+use dbmaster::data::chart::{ChartError, ChartLimits, ChartPrep};
+use dbmaster::db::DbConnection;
+use dbmaster::db::pushdown::chart::{ChartKey, ChartRequest, ColumnRead, ServerChart, column_reads};
+use dbmaster::db::pushdown::{LocalParts, ServerSource};
+use dbmaster::i18n::t;
 
 use super::db_view::SETTLE;
 use super::pushdown::{PushdownNote, ServerTask, SourceKey, TaskPoll, server_source_for};
@@ -55,7 +55,7 @@ pub(crate) fn chart_server_for(
     let src = server_source_for(tab, pushdown_on, conns)?;
     let origin = tab.db_origin.as_ref()?;
     let tie = match &origin.identity {
-        Some(octa::db::write_back::RowIdentity::Key(k)) => k.clone(),
+        Some(dbmaster::db::write_back::RowIdentity::Key(k)) => k.clone(),
         _ => Vec::new(),
     };
     Some(ChartServer {
@@ -251,7 +251,7 @@ impl OctaApp {
         let hint = self.tabs[idx].chart_tab_label.clone().unwrap_or_default();
         let conn = src.conn.clone();
         let task = self.spawn_server_task(conn, hint, move |c, stop| {
-            octa::db::pushdown::chart::run(c, &src, &req, stop)
+            dbmaster::db::pushdown::chart::run(c, &src, &req, stop)
         });
         if let Some(cs) = self.tabs[idx].chart_server.as_mut() {
             cs.pending = Some(key);

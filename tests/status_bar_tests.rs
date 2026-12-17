@@ -1,5 +1,5 @@
-use octa::data::{ColumnInfo, DataTable};
-use octa::ui::status_bar::{format_number, parse_nav_input};
+use dbmaster::data::{ColumnInfo, DataTable};
+use dbmaster::ui::status_bar::{format_number, parse_nav_input};
 
 #[test]
 fn test_format_number_zero() {
@@ -48,19 +48,19 @@ fn nav_table() -> DataTable {
         ],
         rows: vec![
             vec![
-                octa::data::CellValue::Int(1),
-                octa::data::CellValue::String("a".into()),
-                octa::data::CellValue::Float(1.0),
+                dbmaster::data::CellValue::Int(1),
+                dbmaster::data::CellValue::String("a".into()),
+                dbmaster::data::CellValue::Float(1.0),
             ],
             vec![
-                octa::data::CellValue::Int(2),
-                octa::data::CellValue::String("b".into()),
-                octa::data::CellValue::Float(2.0),
+                dbmaster::data::CellValue::Int(2),
+                dbmaster::data::CellValue::String("b".into()),
+                dbmaster::data::CellValue::Float(2.0),
             ],
             vec![
-                octa::data::CellValue::Int(3),
-                octa::data::CellValue::String("c".into()),
-                octa::data::CellValue::Float(3.0),
+                dbmaster::data::CellValue::Int(3),
+                dbmaster::data::CellValue::String("c".into()),
+                dbmaster::data::CellValue::Float(3.0),
             ],
         ],
         ..DataTable::empty()

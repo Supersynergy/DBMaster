@@ -117,7 +117,7 @@ its job.
 Both rows are exactly what Octa prints for those two files:
 
 ```console
-$ octa --relationships ./example
+$ dbmaster --relationships ./example
 left_table     left_column  right_table  right_column  score  overlap  left_orphans  left_values  right_orphans  right_values
 customers.csv  id           orders.csv   cust_id       1      1        1             4            0              3
 customers.csv  status       orders.csv   status        0.5    1        0             2            0              2
@@ -181,7 +181,7 @@ both ways round**, because only one of the two directions can settle this
 and nothing in the arithmetic knows which of your tables is the child:
 
 ```console
-$ octa --relationships ./tiebreak
+$ dbmaster --relationships ./tiebreak
 left_table     left_column  right_table  right_column  score  overlap  left_orphans  left_values  right_orphans  right_values
 customers.csv  id           orders.csv   id            1      1        0             4            996           1000
 customers.csv  id           orders.csv   customer_id   1      1        0             4            0             4

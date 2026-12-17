@@ -1,4 +1,4 @@
-# `octa --schema-drift`
+# `dbmaster --schema-drift`
 
 Scan a folder and report which files disagree about their columns. Exit
 code is `0` when every file agrees and `1` when they do not, so it slots
@@ -8,7 +8,7 @@ straight into a CI pipeline the same way
 ## Synopsis
 
 ```bash
-octa --schema-drift DIR [--recursive] [--ignore-case] [-f FORMAT]
+dbmaster --schema-drift DIR [--recursive] [--ignore-case] [-f FORMAT]
 ```
 
 | Flag                    | Required | Meaning                                           |
@@ -57,7 +57,7 @@ as skipped and the other files are still compared.
 ### A folder that agrees
 
 ```bash
-$ octa --schema-drift data/parts/
+$ dbmaster --schema-drift data/parts/
 status      column  variant_1 (12 files)
 consistent  id      Int64
 consistent  amount  Float64
@@ -68,7 +68,7 @@ $ echo $?
 ### One part drifted
 
 ```bash
-$ octa --schema-drift data/parts/
+$ dbmaster --schema-drift data/parts/
 status        column  variant_1 (11 files)  variant_2 (1 file)
 type varies   amount  Float64               Utf8
 consistent    id      Int64                 Int64
@@ -91,7 +91,7 @@ drifting columns: amount
 
 ```yaml
 - name: Check the landing zone for schema drift
-  run: octa --schema-drift data/landing/ --recursive
+  run: dbmaster --schema-drift data/landing/ --recursive
 ```
 
 ## Ceilings
@@ -104,11 +104,11 @@ drifting columns: amount
 
 ## See also
 
-- [`octa --validate-schema`](validate-schema.md): one file against an
+- [`dbmaster --validate-schema`](validate-schema.md): one file against an
   expected JSON Schema, same exit-code contract.
-- [`octa --compare-schemas`](compare-schemas.md): symmetric two-file
+- [`dbmaster --compare-schemas`](compare-schemas.md): symmetric two-file
   diff.
-- [`octa --union`](union.md): reconcile differing schemas into one
+- [`dbmaster --union`](union.md): reconcile differing schemas into one
   table instead of only reporting them.
 - In the app: [Schema drift](../usage/schema-drift.md)
 - MCP: [`schema_drift`](../mcp/tools/schema_drift.md)

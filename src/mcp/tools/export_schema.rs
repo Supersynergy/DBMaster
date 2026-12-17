@@ -8,7 +8,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::schema_export::SchemaTarget;
+use dbmaster::data::schema_export::SchemaTarget;
 
 use crate::mcp::OctaMcpServer;
 
@@ -19,7 +19,7 @@ sqlite, databricks, snowflake, mssql) or a Pydantic v2 model, TypeScript interfa
 Rust struct. Pick the output with `target`. Returns `target`, `table_name`, `column_count`, and \
 `code`.";
 
-/// Output target. Mirrors `octa::data::schema_export::SchemaTarget`; kept
+/// Output target. Mirrors `dbmaster::data::schema_export::SchemaTarget`; kept
 /// as a separate enum so the library type stays free of a `schemars`
 /// derive. Serde renders the variants kebab-case (`json-schema`, ...).
 #[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
@@ -83,7 +83,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let table_name = source_name(ctx, &source);
     let dt = ctx.resolve(&source)?;
     // The columns are the same however many rows were read.
-    octa::formats::partial_reads::take();
+    dbmaster::formats::partial_reads::take();
     let target = p.target.to_schema_target();
     let code = target.export(&dt.columns, &table_name);
 

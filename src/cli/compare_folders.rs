@@ -1,21 +1,21 @@
-//! `octa --compare-folders A B [C ...]`: N folders, file by file.
+//! `dbmaster --compare-folders A B [C ...]`: N folders, file by file.
 //!
-//! Engine: `octa::data::folder_compare`. Exit 1 when anything differs, is
+//! Engine: `dbmaster::data::folder_compare`. Exit 1 when anything differs, is
 //! missing, or a folder hit the file limit (an incomplete comparison is not
 //! a pass); 0 when every file is the same everywhere.
 
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
-use octa::data::folder_compare::any_difference;
-use octa::data::folder_compare::scan::{ScanProgress, compare_sources, source_for};
+use dbmaster::data::folder_compare::any_difference;
+use dbmaster::data::folder_compare::scan::{ScanProgress, compare_sources, source_for};
 
 use super::OutputFormat;
 use super::output::write_table;
 use super::progress::Progress;
 
 pub fn run(roots: Vec<String>, recursive: bool, format: OutputFormat) -> anyhow::Result<ExitCode> {
-    let settings = octa::ui::settings::AppSettings::load();
+    let settings = dbmaster::ui::settings::AppSettings::load();
     let cap = settings.folder_compare_cap();
     let sources = roots
         .iter()

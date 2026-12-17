@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 
 /// Long enough for a slow reader on a slow CI machine, short enough that a
 /// loop shows up.
@@ -63,7 +63,7 @@ fn damaged(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
 /// the first few. Errors are fine; only a panic or a hang
 /// is a finding.
 fn open_like_the_gui(path: &Path) {
-    let _ = octa::formats::sniff::sniff_format(path);
+    let _ = dbmaster::formats::sniff::sniff_format(path);
     let registry = FormatRegistry::new();
     let Some(reader) = registry.reader_for_path(path) else {
         return;

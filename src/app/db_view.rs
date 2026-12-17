@@ -1,6 +1,6 @@
 //! A partial database tab sorts and filters on the server: its sort, value
 //! filters, comparison chips and search box become the `ORDER BY` and
-//! `WHERE` of the query that pages it (`octa::db::pushdown::view`). This
+//! `WHERE` of the query that pages it (`dbmaster::db::pushdown::view`). This
 //! file decides which parts go there and which stay on the loaded rows,
 //! keeps the tab in step, and asks before a re-query drops unsaved edits.
 
@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use octa::data::SearchMode;
-use octa::data::predicate_filter::PredicateFilter;
-use octa::data::value_frequency::ValueFrequency;
-use octa::db::DbConnection;
-use octa::db::pushdown::ServerSource;
-use octa::db::pushdown::view::{ServerView, SortKey, ViewFilter};
-use octa::i18n::t;
+use dbmaster::data::predicate_filter::PredicateFilter;
+use dbmaster::data::value_frequency::ValueFrequency;
+use dbmaster::data::{SearchMode, SortSpec};
+use dbmaster::db::DbConnection;
+use dbmaster::db::pushdown::ServerSource;
+use dbmaster::db::pushdown::view::{ServerView, SortKey, ViewFilter};
+use dbmaster::i18n::t;
 
 use super::pushdown::{ServerTask, TaskPoll};
 use super::state::{DbOrigin, OctaApp, TabState};
@@ -67,7 +67,7 @@ pub(crate) fn server_conn<'a>(
 }
 
 /// The search box hides rows: there is text and the tab is in Filter mode.
-pub(crate) fn search_hides_rows(tab: &TabState, mode: octa::data::SearchResultMode) -> bool {
+pub(crate) fn search_hides_rows(tab: &TabState, mode: dbmaster::data::SearchResultMode) -> bool {
     !tab.search_text.is_empty() && !super::state::effective_highlight(tab.view_mode, mode)
 }
 
@@ -147,7 +147,7 @@ pub(crate) fn server_leftovers(
     tab: &TabState,
     pushdown_on: bool,
     conns: &[DbConnection],
-    mode: octa::data::SearchResultMode,
+    mode: dbmaster::data::SearchResultMode,
 ) -> Option<LocalLeftovers> {
     // A refusal on show: the chips say filtered, so the loaded rows are, until
     // the user picks Try again.
@@ -176,7 +176,7 @@ pub(crate) struct ViewUiSnapshot {
     pub(crate) column_filters: HashMap<usize, HashSet<String>>,
     pub(crate) predicate_filters: Vec<PredicateFilter>,
     pub(crate) search_text: String,
-    pub(crate) search_mode: octa::data::SearchMode,
+    pub(crate) search_mode: dbmaster::data::SearchMode,
     pub(crate) search_case_sensitive: bool,
     pub(crate) search_whole_word: bool,
     pub(crate) search_scope_col: Option<usize>,
@@ -233,9 +233,9 @@ impl ViewUiSnapshot {
 /// server answers `SELECT *` in its own column order, while a column moved in
 /// the tab keeps its place there. A column the page lacks reads as Null.
 pub(crate) fn rows_in_column_order(
-    page: octa::data::DataTable,
+    page: dbmaster::data::DataTable,
     columns: &[String],
-) -> Vec<Vec<octa::data::CellValue>> {
+) -> Vec<Vec<dbmaster::data::CellValue>> {
     let at: Vec<Option<usize>> = columns
         .iter()
         .map(|n| page.columns.iter().position(|c| &c.name == n))
@@ -249,8 +249,8 @@ pub(crate) fn rows_in_column_order(
             at.iter()
                 .map(|j| {
                     j.and_then(|j| row.get_mut(j))
-                        .map(|c| std::mem::replace(c, octa::data::CellValue::Null))
-                        .unwrap_or(octa::data::CellValue::Null)
+                        .map(|c| std::mem::replace(c, dbmaster::data::CellValue::Null))
+                        .unwrap_or(dbmaster::data::CellValue::Null)
                 })
                 .collect()
         })
@@ -266,17 +266,17 @@ pub(crate) fn column_names(tab: &TabState) -> Vec<String> {
 /// one, breaks ties so a row cannot move from one page to the next.
 pub(crate) fn view_page_sql(
     src: &ServerSource,
-    identity: Option<&octa::db::write_back::RowIdentity>,
+    identity: Option<&dbmaster::db::write_back::RowIdentity>,
     view: &ServerView,
     limit: usize,
     offset: usize,
 ) -> String {
     let tie: Vec<String> = match identity {
-        Some(octa::db::write_back::RowIdentity::Key(cols)) => cols.clone(),
+        Some(dbmaster::db::write_back::RowIdentity::Key(cols)) => cols.clone(),
         _ => Vec::new(),
     };
     let from = view.from_item(src.engine(), &src.table_sql());
-    octa::db::pushdown::view::page_sql(src.engine(), view, &from, &tie, limit, offset)
+    dbmaster::db::pushdown::view::page_sql(src.engine(), view, &from, &tie, limit, offset)
 }
 
 impl TabState {
@@ -290,7 +290,7 @@ impl TabState {
     pub(crate) fn apply_view_page(
         &mut self,
         view: ServerView,
-        page: octa::data::DataTable,
+        page: dbmaster::data::DataTable,
         page_rows: usize,
     ) {
         let writable = self.table.db_meta.is_some();
@@ -306,7 +306,7 @@ impl TabState {
         self.loading_all = false;
         self.table
             .marks
-            .retain(|k, _| matches!(k, octa::data::MarkKey::Column(_)));
+            .retain(|k, _| matches!(k, dbmaster::data::MarkKey::Column(_)));
         self.table.clear_modified();
         // A full page may have more behind it: the "more may exist" flag the
         // status bar and the scroll path read.
@@ -482,7 +482,7 @@ impl TabState {
                 .collect();
             // Letters on purpose: this stands in for the server's ORDER BY, which sorts letter by letter.
             self.table
-                .sort_rows_by_columns(&keys, octa::data::TextOrder::Letters);
+                .sort_rows_by_columns(&keys, dbmaster::data::TextOrder::Letters);
         }
         self.view_hold = Some(ViewHold::LoadedRows(wanted));
         self.view_error = None;
@@ -540,7 +540,7 @@ impl OctaApp {
         if let Some(msg) = self
             .tabs
             .get_mut(self.active_tab)
-            .and_then(TabState::close_hash_editor)
+            .and_then(TabState::close_locked_editor)
         {
             self.status_message = Some((msg, Instant::now()));
         }
@@ -679,7 +679,7 @@ pub(crate) fn render_view_edit_prompt(app: &mut OctaApp, ctx: &egui::Context) {
         app.view_edit_prompt = None;
         return;
     }
-    let loaded = octa::ui::status_bar::format_number(app.tabs[idx].table.rows.len());
+    let loaded = dbmaster::ui::status_bar::format_number(app.tabs[idx].table.rows.len());
     let can_save = prompt.can_save;
     #[derive(Clone, Copy)]
     enum Answer {
@@ -694,7 +694,7 @@ pub(crate) fn render_view_edit_prompt(app: &mut OctaApp, ctx: &egui::Context) {
         .collapsible(false)
         .resizable(false)
         .order(egui::Order::Foreground)
-        .default_pos(octa::ui::settings::center_on_first_show(
+        .default_pos(dbmaster::ui::settings::center_on_first_show(
             ctx,
             egui::vec2(440.0, 180.0),
         ))
@@ -708,7 +708,7 @@ pub(crate) fn render_view_edit_prompt(app: &mut OctaApp, ctx: &egui::Context) {
             ui.add_space(6.0);
             ui.label(t("dbview.edits_body"));
             ui.add_space(8.0);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 let save = ui
                     .add_enabled(can_save, egui::Button::new(t("dbview.save_first")))
                     .on_hover_text(t("dbview.save_first_hint"))
@@ -792,9 +792,9 @@ impl OctaApp {
             ClearSort,
         }
         let mut act: Option<Act> = None;
-        let colors = octa::ui::theme::ThemeColors::for_mode(self.theme_mode);
+        let colors = dbmaster::ui::theme::ThemeColors::for_mode(self.theme_mode);
         if tab.view_task.is_some() {
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 ui.add_space(8.0);
                 ui.spinner();
                 ui.label(egui::RichText::new(t("dbview.running")).color(colors.text_muted));
@@ -813,8 +813,8 @@ impl OctaApp {
             } else {
                 format!("{} {e}", t("dbview.failed"))
             };
-            octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, &msg);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, &msg);
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 ui.add_space(8.0);
                 if ui
                     .small_button(t("dbview.retry"))
@@ -847,7 +847,7 @@ impl OctaApp {
                 _ => t("dbview.note_both"),
             }
             .replace("{columns}", &columns);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 ui.add_space(8.0);
                 ui.label(
                     egui::RichText::new(line)
@@ -913,7 +913,7 @@ impl OctaApp {
         for note in &notes {
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(8.0);
-                octa::ui::message::partial_note_label(ui, note);
+                dbmaster::ui::message::partial_note_label(ui, note);
             });
         }
         let Some(act) = act else {
@@ -942,15 +942,19 @@ impl OctaApp {
 }
 
 impl TabState {
-    /// Close a cell editor opened on a hash column the database computes
-    /// (typing, F2, the record view all open one), with the message why.
-    pub(crate) fn close_hash_editor(&mut self) -> Option<String> {
-        let (_, c, _) = self.table_state.editing_cell.as_ref()?;
-        let name = &self.table.columns.get(*c)?.name;
-        if !self.server_columns.iter().any(|h| h.name() == name) {
+    /// Close a cell editor (typing, F2, the record view all open one) on a
+    /// column that takes no edits: a hash the database computes, or a
+    /// `VARIANT`. With the message why.
+    pub(crate) fn close_locked_editor(&mut self) -> Option<String> {
+        let col = self.table_state.editing_cell.as_ref()?.1;
+        let name = &self.table.columns.get(col)?.name;
+        let msg = if self.server_columns.iter().any(|h| h.name() == name) {
+            t("hashcols.locked").replace("{name}", name)
+        } else if self.table.column_is_locked(col) || self.variant_columns.contains(name) {
+            t("greyed.column_variant")
+        } else {
             return None;
-        }
-        let msg = t("hashcols.locked").replace("{name}", name);
+        };
         self.table_state.editing_cell = None;
         Some(msg)
     }
@@ -964,7 +968,7 @@ impl TabState {
                 self.table.columns.get(c).map(|ci| SortKey {
                     column: ci.name.clone(),
                     ascending,
-                    text: octa::db::pushdown::view::is_text_type(&ci.data_type),
+                    text: dbmaster::db::pushdown::view::is_text_type(&ci.data_type),
                 })
             })
             .collect();
@@ -977,6 +981,13 @@ impl OctaApp {
     /// loaded rows, as before. The header, the Edit menu, Multi-sort and Ask
     /// all come through here.
     pub(crate) fn sort_tab_rows(&mut self, idx: usize, keys: &[(usize, bool)]) {
+        let keys: Vec<SortSpec> = keys.iter().map(|&(c, a)| SortSpec::new(c, a)).collect();
+        self.sort_tab_by(idx, &keys);
+    }
+
+    /// [`Self::sort_tab_rows`] where a key may carry its own order of values.
+    /// A server sort cannot follow one; Multi-sort greys it there.
+    pub(crate) fn sort_tab_by(&mut self, idx: usize, keys: &[SortSpec]) {
         let natural = self.settings.natural_sort;
         let server = self.tabs.get(idx).is_some_and(|t| {
             view_source_for(t, self.settings.db_pushdown, &self.settings.db_connections).is_some()
@@ -988,7 +999,7 @@ impl OctaApp {
         // back by row number.
         if tab.date_detect.is_some() {
             self.status_message = Some((
-                octa::i18n::t("detect_dates.busy"),
+                dbmaster::i18n::t("detect_dates.busy"),
                 std::time::Instant::now(),
             ));
             return;
@@ -996,7 +1007,7 @@ impl OctaApp {
         // A background save is still reading the rows in this order.
         if let Some(job) = &tab.saving {
             self.status_message = Some((
-                octa::i18n::t("saving.busy").replace("{name}", &job.file_name()),
+                dbmaster::i18n::t("saving.busy").replace("{name}", &job.file_name()),
                 std::time::Instant::now(),
             ));
             return;
@@ -1004,17 +1015,19 @@ impl OctaApp {
         // A picker answer puts its column back by row number; SQL is copying
         // the rows in this order or writing over them.
         if tab.holds_rows() {
-            self.status_message = Some((octa::i18n::t("busy.rows"), std::time::Instant::now()));
+            self.status_message = Some((dbmaster::i18n::t("busy.rows"), std::time::Instant::now()));
             return;
         }
+        tab.named_view_sort = None;
         if server {
-            tab.sort_on_server(keys);
+            let keys: Vec<(usize, bool)> = keys.iter().map(|k| (k.col, k.ascending)).collect();
+            tab.sort_on_server(&keys);
         } else {
             if keys.is_empty() {
                 tab.table.clear_local_sort();
             } else {
                 tab.table
-                    .sort_rows_by_columns(keys, octa::data::TextOrder::from_natural(natural));
+                    .sort_rows_by(keys, dbmaster::data::TextOrder::from_natural(natural));
             }
             // A local sort replaces a server one left from before the setting
             // was switched off, which would otherwise return with it.
@@ -1025,7 +1038,7 @@ impl OctaApp {
         // rather than leave a different order unexplained.
         if server && natural {
             self.status_message = Some((
-                octa::i18n::t("natsort.server_note"),
+                dbmaster::i18n::t("natsort.server_note"),
                 std::time::Instant::now(),
             ));
         }
@@ -1163,7 +1176,7 @@ impl OctaApp {
         }
         let search = key.1.trim().to_string();
         let task = self.spawn_server_task(src.conn.clone(), col.name.clone(), move |c, stop| {
-            octa::db::pushdown::facets::run(c, &src, &col, &search, top_n, stop)
+            dbmaster::db::pushdown::facets::run(c, &src, &col, &search, top_n, stop)
         });
         *self.tabs[idx].values_slot(which) = Some(ServerValues {
             key,
@@ -1221,7 +1234,7 @@ impl TabState {
         };
         let current = st
             .facet_col
-            .map(|c| octa::ui::table_view::facet_request_key(st, c));
+            .map(|c| dbmaster::ui::table_view::facet_request_key(st, c));
         if current.as_ref() != Some(&v.key) {
             self.facet_values = None;
             return;
@@ -1248,7 +1261,7 @@ impl TabState {
                     st.facet_unique = vf.unique_count;
                     st.facet_external_note = Some(Ok(t(counted).replace(
                         "{total}",
-                        &octa::ui::status_bar::format_number(vf.nulls + vf.total_non_null),
+                        &dbmaster::ui::status_bar::format_number(vf.nulls + vf.total_non_null),
                     )));
                 }
             }
