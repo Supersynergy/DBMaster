@@ -171,7 +171,7 @@ impl Recipe {
         let r: Recipe = toml::from_str(text)?;
         if r.version > VERSION {
             anyhow::bail!(
-                "this recipe was written by a newer Octa (format {}, this one reads up to {VERSION})",
+                "this recipe was written by a newer DBMaster (format {}, this one reads up to {VERSION})",
                 r.version
             );
         }

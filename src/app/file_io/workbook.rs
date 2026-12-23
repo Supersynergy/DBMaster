@@ -616,7 +616,7 @@ pub(super) fn save(path: &Path, sheet: Option<&str>, table: &DataTable) -> Resul
             return Ok(());
         }
         return dbmaster::formats::write_atomically(&destination_path, |tmp| {
-            let mut copy = File::create_new(tmp)?;
+            let mut copy = File::create(tmp)?;
             std::io::copy(&mut File::open(source)?, &mut copy)?;
             commit(copy)
         });
@@ -643,7 +643,7 @@ pub(super) fn save(path: &Path, sheet: Option<&str>, table: &DataTable) -> Resul
     }) && dates::uses_1904_epoch(&workbook)?;
     let xml = patch(&part(&mut archive, &member)?, changes, &types)?;
     dbmaster::formats::write_atomically(&destination_path, |tmp| {
-        let mut output = zip::ZipWriter::new(File::create_new(tmp)?);
+        let mut output = zip::ZipWriter::new(File::create(tmp)?);
         output.set_raw_comment(archive.comment().into())?;
         for i in 0..archive.len() {
             let entry = archive.by_index_raw(i)?;

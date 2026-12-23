@@ -66,7 +66,7 @@ fn merge_priority_ties_stay_open_and_only_the_current_preview_can_be_applied() {
     let a = table(&[("001", value("A"))]);
     let b = table(&[("001", value("B"))]);
     let c = table(&[("001", value("B"))]);
-    let mut merge = merge_impl::merge::<true>(None, &[&a, &b, &c], &key()).unwrap();
+    let mut merge = merge_impl::merge::<true>(None, &[&a, &b, &c], &key(), |_| false).unwrap();
     let mut review = Review::default();
     review.reset(3);
     review.set_rank(0, Some(1));
@@ -96,7 +96,7 @@ fn merge_priority_evidence_keeps_typed_alternatives_and_manual_decisions() {
     let a = table(&[("001", CellValue::Null)]);
     let b = table(&[("001", value(""))]);
     let c = table(&[("001", value("Other"))]);
-    let mut merge = merge_impl::merge::<true>(None, &[&a, &b, &c], &key()).unwrap();
+    let mut merge = merge_impl::merge::<true>(None, &[&a, &b, &c], &key(), |_| false).unwrap();
     assert_eq!(merge.conflicts.len(), 1);
     let mut review = Review::default();
     review.reset(3);
@@ -130,7 +130,8 @@ fn merge_priority_whole_row_deletion_is_never_approved_by_rank() {
     let base = table(&[("001", value("Original"))]);
     let removed = table(&[]);
     let edited = table(&[("001", value("Edited"))]);
-    let mut merge = merge_impl::merge::<true>(Some(&base), &[&removed, &edited], &key()).unwrap();
+    let mut merge =
+        merge_impl::merge::<true>(Some(&base), &[&removed, &edited], &key(), |_| false).unwrap();
     let mut review = Review::default();
     review.reset(2);
     review.set_rank(0, Some(1));
@@ -340,7 +341,7 @@ fn benchmark_merge_priority_real_lead_keys() {
     let b = source("Reference B");
     let c = source("Reference C");
     let now = std::time::Instant::now();
-    let mut merge = merge_impl::merge::<true>(None, &[&a, &b, &c], &key()).unwrap();
+    let mut merge = merge_impl::merge::<true>(None, &[&a, &b, &c], &key(), |_| false).unwrap();
     let merge_ms = now.elapsed().as_millis();
     let mut review = Review::default();
     review.reset(3);
@@ -385,7 +386,7 @@ fn benchmark_merge_priority_real_lead_keys() {
 fn merge_priority_never_uses_a_suggestion_hidden_by_a_manual_choice() {
     let a = table(&[("1", value("A")), ("2", value("A")), ("3", value("A"))]);
     let b = table(&[("1", value("B")), ("2", value("B")), ("3", value("B"))]);
-    let mut merge = merge_impl::merge::<true>(None, &[&a, &b], &key()).unwrap();
+    let mut merge = merge_impl::merge::<true>(None, &[&a, &b], &key(), |_| false).unwrap();
     let mut review = Review::default();
     review.reset(2);
     review.set_rank(1, Some(1));

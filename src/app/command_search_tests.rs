@@ -520,6 +520,7 @@ fn a_feature_inside_a_dialog_is_listed_under_its_own_name() {
         ("hide", SA::ToggleCloudBrowser),
         ("hide", SA::ToggleSqlPanel),
         ("billing project", SA::OpenSettings),
+        ("password over plain http", SA::OpenSettings),
     ] {
         let rows = app.command_rows(query);
         let row = rows
@@ -584,6 +585,8 @@ fn fit_columns_and_tab_colour_are_found_by_name() {
         ("fit columns", SA::FitSqlResultColumns),
         ("tab colour", SA::NextTabColour),
         ("clear recent files", SA::ClearRecentFiles),
+        ("kev", SA::OpenSettings),
+        ("laya", SA::OpenSettings),
     ] {
         assert!(
             app.command_rows(query).iter().any(|r| r.action == action),
@@ -2237,4 +2240,54 @@ fn start_search_plan(app: &mut OctaApp) -> std::sync::Arc<std::sync::atomic::Ato
     };
     app.run_flow = Some(flow);
     cancel
+}
+
+/// The two switches for dates in two time zones, under Settings > SQL.
+#[test]
+fn comparing_dates_by_the_moment_is_found_by_name() {
+    let (app, _) = opened("");
+    for query in ["sql moment", "joins moment"] {
+        assert!(
+            app.command_rows(query)
+                .iter()
+                .any(|r| r.action == SA::OpenSettings),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn the_json_graph_is_found_and_greyed_without_a_document() {
+    let (mut app, _) = opened("");
+    for query in ["graph", "json graph", "yaml"] {
+        let rows = app.command_rows(query);
+        assert!(
+            rows.iter().any(|r| r.action == SA::OpenJsonGraph),
+            "{query} does not find it"
+        );
+    }
+    assert_eq!(
+        app.command_unavailable(SA::OpenJsonGraph),
+        Some(t("greyed.view_graph"))
+    );
+    app.tabs[0].show_documents(serde_json::json!({"a": 1}));
+    assert_eq!(app.command_unavailable(SA::OpenJsonGraph), None);
+}
+
+/// What the graph does inside its own view is found by the name it shows.
+#[test]
+fn the_graphs_own_tools_are_found_by_their_names() {
+    let (app, _) = opened("");
+    for query in [
+        "only this branch",
+        "hide this branch",
+        "zoom to area",
+        "reset layout",
+    ] {
+        let rows = app.command_rows(query);
+        assert!(
+            rows.iter().any(|r| r.action == SA::OpenJsonGraph),
+            "{query} does not find the graph"
+        );
+    }
 }

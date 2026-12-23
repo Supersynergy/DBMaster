@@ -1,8 +1,8 @@
 # DBMaster · Funktionskatalog
 
-Stand: **0.23.0**. Diese Übersicht gruppiert den Produktumfang nach Aufgabe. Sie verspricht nicht, dass jede Funktion für alle Formate und Plattformen unterstützt wird.
+Stand: **0.23.1**. Diese Übersicht gruppiert den Produktumfang nach Aufgabe. Sie verspricht nicht, dass jede Funktion für alle Formate und Plattformen unterstützt wird.
 
-[Start](README.md) · [Download](https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.0)
+[Start](README.md) · [Download](https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.1)
 
 ## Leads finden und prüfen
 
@@ -17,7 +17,7 @@ Stand: **0.23.0**. Diese Übersicht gruppiert den Produktumfang nach Aufgabe. Si
 | **Prüfen und exportieren** | Datensparsamen Prüfbericht als separaten Tab ansehen. Export und alternative Schreibweisen vorab prüfen. Belegte Entscheidungen bleiben rückgängig machbar. Kontaktaktionen fragen nach Bestätigung und öffnen die System-App; sie versenden nichts selbst. |
 | **Quelldatei finden** | Nach einer Suche eine lokale Trefferquelle direkt im Dateimanager anzeigen. Gleichnamige Dateien sind anhand des Pfades unterscheidbar. |
 
-[Handbuch: Suche und Quellbelege](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.0/docs/usage/table-view.md#search-unopened-files-for-leads)
+[Handbuch: Suche und Quellbelege](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.1/docs/usage/table-view.md#search-unopened-files-for-leads)
 
 ## Dateien und Tabellen öffnen
 
@@ -25,16 +25,16 @@ Stand: **0.23.0**. Diese Übersicht gruppiert den Produktumfang nach Aufgabe. Si
 | --- | --- |
 | **Dateidialog** | Dateien und Arbeitsordner öffnen; Verlauf für zuletzt verwendete Dateien; Tippfehlersuche im Verlauf und in der Tabellenauswahl; Dateispeicherort im nativen Dateimanager. |
 | **Direkte Lead-Quellen** | CSV/TSV/TAB, DuckDB, SQLite, Excel im OOXML-Format (XLSX/XLSM), Parquet, JSONL/NDJSON. CSV/TSV/TAB auch mit gzip oder Zstandard und UTF-16 mit BOM (LE/BE). Dateien als Suchquellen hinzufügen, ohne sie als Tabellen-Tabs zu laden. |
-| **Tabellen und Spaltenformate** | Excel, ODS, CSV/TSV/TAB, Parquet/PQ/PARQ, Arrow IPC/Feather, Vortex, ORC, Avro, JSON/JSONL und weitere Reader. Bei CSV werden unterstützte `sep=`-Deklarationen berücksichtigt. Unkomprimierte UTF-16-Dateien mit BOM lassen sich im Editor und über den normalen SQL-Dateiimport öffnen. Beim Speichern in eine bestehende UTF-16-Datei bleibt die Byte-Reihenfolge erhalten. |
+| **Tabellen und Spaltenformate** | Excel, ODS, CSV/TSV/TAB, Parquet/PQ/PARQ, Arrow IPC/Feather, Vortex, ORC, Avro, JSON/JSONL und weitere Reader. Bei CSV werden unterstützte `sep=`-Deklarationen berücksichtigt. Unkomprimierte UTF-16-Dateien mit BOM lassen sich im Editor und über den normalen SQL-Dateiimport öffnen. Beim Speichern in eine bestehende UTF-16-Datei bleibt die Byte-Reihenfolge erhalten. CSV-Zeilen mit mehr Werten als die Kopfzeile behalten sie in eigenen Spalten. HDF5-Dateien zeigen jeden Datensatz. |
 | **Datenbankdateien und Spezialformate** | DuckDB, SQLite, Access, dBASE, statistische Formate, Geodaten, Logs, Mail- und Archivformate entsprechend der jeweiligen Reader-Unterstützung. |
 | **Dateigröße** | Unterstützte Dateien und native Tabellen seitenweise ansehen; gezielt filtern und exportieren. Beide Betriebsarten unterscheiden sich vom vollständigen Laden aller Tabellen in den Speicher. |
 | **Verbindungen** | Datenbankverbindungen sowie Zugriff auf Cloud-Speicher und APIs aus dem Octa-Unterbau. Manche Connectoren brauchen Zugangsdaten und eine Netzverbindung. |
 
-[Format- und Verbindungsreferenz](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide)
+[Format- und Verbindungsreferenz](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide)
 
 ## Bearbeiten, bereinigen, auswerten
 
-- Raster und Ansicht: Tabs, Auswahl, Tastaturnavigation, Zellen- und Formelleiste, Suche mit Filter oder Hervorhebung, Sortierung, sichtbare und ausgeblendete Spalten, benannte Ansichten und Farbmarkierungen.
+- Raster und Ansicht: Tabs, Auswahl, Tastaturnavigation, Zellen- und Formelleiste, Suche mit Filter oder Hervorhebung, Sortierung, sichtbare und ausgeblendete Spalten, benannte Ansichten und Farbmarkierungen. JSON und YAML lassen sich als Baum oder als Graph ansehen, der Graph auch als PDF, PNG oder SVG speichern.
 - Bearbeiten: Zellwerte und Formeln, Datentypen, Kopfzeilen, Rückgängig-Verlauf und separate Exportdateien. In bestehenden XLSX-Dateien werden nur unterstützte Zelländerungen schonend gespeichert.
 - Bereinigen: Spaltennamen bereinigen, Fehlwerte bearbeiten, Duplikate und ähnliche Datensätze untersuchen, Werte validieren und ausgewählte Spalten anonymisieren.
 - Auswerten: Diagramme, Pivot und Zusammenfassungen; Korrelationen, Ausreißer, Vergleiche von Verteilungen und Qualitätsberichte.
@@ -51,7 +51,7 @@ Stand: **0.23.0**. Diese Übersicht gruppiert den Produktumfang nach Aufgabe. Si
 - Formeln nachvollziehen: Herkunft und Abhängigkeiten prüfen. Eingaben kontrollieren und Formelgruppen versionieren und wiederherstellen.
 - Modelle und Rezepte: Portable Lead- und Beziehungsmodelle zunächst in einer Vorschau prüfen. Wiederholte Arbeitsschritte mit Rezepten abbilden.
 
-[Formeln](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.0/docs/usage/formulas.md) · [Beziehungsansicht](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.0/docs/usage/relationship-map.md) · [SQL](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.0/docs/usage/sql.md)
+[Formeln](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.1/docs/usage/formulas.md) · [Beziehungsansicht](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.1/docs/usage/relationship-map.md) · [SQL](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.1/docs/usage/sql.md)
 
 ## Automatisieren und Datenschutz
 
@@ -67,13 +67,13 @@ Stand: **0.23.0**. Diese Übersicht gruppiert den Produktumfang nach Aufgabe. Si
 
 ## Detailhandbuch
 
-Der Quellstand dieses Releases enthält die Anleitungen zum [Öffnen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/open)
-und [Anzeigen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/view).
-Für [Bearbeiten](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/edit),
-[Bereinigen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/clean),
-[Kombinieren](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/combine)
-und [Vergleichen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/compare) gibt es getrennte Kapitel.
-Weiter: [Auswertung](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/analyse) ·
-[Speichern](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/save) ·
-[Verbindungen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/connect) ·
-[Automatisierung](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.0/docs/guide/automate).
+Der Quellstand dieses Releases enthält die Anleitungen zum [Öffnen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/open)
+und [Anzeigen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/view).
+Für [Bearbeiten](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/edit),
+[Bereinigen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/clean),
+[Kombinieren](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/combine)
+und [Vergleichen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/compare) gibt es getrennte Kapitel.
+Weiter: [Auswertung](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/analyse) ·
+[Speichern](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/save) ·
+[Verbindungen](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/connect) ·
+[Automatisierung](https://github.com/Supersynergy/DBMaster/tree/dbmaster-v0.23.1/docs/guide/automate).

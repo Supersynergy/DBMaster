@@ -536,7 +536,7 @@ async fn options(conn: &DbConnection, password: Option<String>) -> Result<Client
     options.tls = tls(conn);
     options.server_selection_timeout = Some(std::time::Duration::from_secs(15));
     options.connect_timeout = Some(std::time::Duration::from_secs(10));
-    options.app_name = Some("Octa".to_string());
+    options.app_name = Some("DBMaster".to_string());
     // Azure Cosmos DB for MongoDB (RU) and Amazon DocumentDB refuse a write
     // that asks to be retried, and a connection string cannot be given here
     // to switch it off. MongoDB itself loses only the one automatic retry

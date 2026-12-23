@@ -2,6 +2,16 @@
 
 use super::merge_versions_impl::merge;
 use super::*;
+use crate::data::value_text;
+
+/// The verified merge of the interactive workflow.
+fn exact(
+    original: Option<&DataTable>,
+    versions: &[&DataTable],
+    keys: &[String],
+) -> anyhow::Result<MergeResult> {
+    merge::<true>(original, versions, keys, |_| false)
+}
 
 fn table(headers: &[&str], rows: &[&[&str]]) -> DataTable {
     let mut t = DataTable::empty();
@@ -236,7 +246,7 @@ fn verified_merge_pairs_only_identical_composite_keys() {
             &["x", "new", "1"],
         ],
     );
-    let r = merge::<true>(None, &[&a, &b], &["id".into(), "slot".into()]).unwrap();
+    let r = exact(None, &[&a, &b], &["id".into(), "slot".into()]).unwrap();
     assert_eq!(
         r.status,
         [
@@ -256,7 +266,7 @@ fn verified_merge_keys_keep_types_and_the_full_integer_range() {
     let mut b = a.clone();
     b.rows[0][0] = CellValue::Int(7);
     assert_eq!(
-        merge::<true>(None, &[&a, &b], &id()).unwrap().status,
+        exact(None, &[&a, &b], &id()).unwrap().status,
         [RowStatus::Added; 2]
     );
 
@@ -268,7 +278,7 @@ fn verified_merge_keys_keep_types_and_the_full_integer_range() {
     b = a.clone();
     b.rows.reverse();
     assert_eq!(
-        merge::<true>(None, &[&a, &b], &id()).unwrap().status,
+        exact(None, &[&a, &b], &id()).unwrap().status,
         [RowStatus::Unchanged; 2]
     );
 
@@ -279,7 +289,7 @@ fn verified_merge_keys_keep_types_and_the_full_integer_range() {
     ];
     b = a.clone();
     b.rows.reverse();
-    let r = merge::<true>(None, &[&a, &b], &id()).unwrap();
+    let r = exact(None, &[&a, &b], &id()).unwrap();
     assert_eq!(r.status, [RowStatus::Unchanged; 2]);
     assert_eq!(r.finish().unwrap().rows, a.rows);
     for invalid in [
@@ -288,7 +298,7 @@ fn verified_merge_keys_keep_types_and_the_full_integer_range() {
         CellValue::String("18446744073709551616".into()),
     ] {
         b.rows[0][0] = invalid;
-        assert!(merge::<true>(None, &[&a, &b], &id()).is_err());
+        assert!(exact(None, &[&a, &b], &id()).is_err());
     }
 }
 
@@ -308,7 +318,7 @@ fn verified_merge_keeps_all_typed_value_options_and_uses_float_bits() {
     right.rows[0][2] = CellValue::Float(f64::from_bits(nan.to_bits() + 1));
     right.columns.pop();
     right.rows[0].pop();
-    let mut merged = merge::<true>(Some(&base), &[&left, &right, &base], &id()).unwrap();
+    let mut merged = exact(Some(&base), &[&left, &right, &base], &id()).unwrap();
     assert_eq!(merged.status, [RowStatus::Conflict]);
     assert_eq!(merged.table.columns.len(), 3); // original-column deletion still wins
     assert_eq!(merged.unresolved(), 1);
@@ -337,22 +347,22 @@ fn verified_merge_rejects_bad_identity_and_incomplete_or_incompatible_sources() 
     let input = table(&["id", "v"], &[&["1", "a"], &["2", "b"]]);
     let mut other = input.clone();
     other.columns[0].data_type = "LargeUtf8".into();
-    assert!(merge::<true>(None, &[&input, &other], &id()).is_ok());
-    assert!(merge::<true>(None, &[&input, &other], &[]).is_err());
-    assert!(merge::<true>(None, &[&input, &other], &["id".into(), "id".into()]).is_err());
-    assert!(merge::<true>(None, &[&input, &other], &["ID".into()]).is_err());
+    assert!(exact(None, &[&input, &other], &id()).is_ok());
+    assert!(exact(None, &[&input, &other], &[]).is_err());
+    assert!(exact(None, &[&input, &other], &["id".into(), "id".into()]).is_err());
+    assert!(exact(None, &[&input, &other], &["ID".into()]).is_err());
 
     other.total_rows = Some(3);
-    assert!(merge::<true>(Some(&other), &[&input], &id()).is_err());
+    assert!(exact(Some(&other), &[&input], &id()).is_err());
     other.total_rows = None;
     other.row_offset = 1;
-    assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+    assert!(exact(None, &[&input, &other], &id()).is_err());
     other.row_offset = 0;
 
     other.columns[1].data_type = "Int64".into();
-    assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+    assert!(exact(None, &[&input, &other], &id()).is_err());
     other.columns[1] = other.columns[0].clone();
-    assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+    assert!(exact(None, &[&input, &other], &id()).is_err());
     other.columns[1].clone_from(&input.columns[1]);
 
     for invalid in [
@@ -361,10 +371,10 @@ fn verified_merge_rejects_bad_identity_and_incomplete_or_incompatible_sources() 
         CellValue::String(" \t".into()),
     ] {
         other.rows[1][0] = invalid;
-        assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+        assert!(exact(None, &[&input, &other], &id()).is_err());
     }
     other.rows[1][0] = other.rows[0][0].clone();
-    assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+    assert!(exact(None, &[&input, &other], &id()).is_err());
 }
 
 #[test]
@@ -385,7 +395,7 @@ fn verified_merge_distinguishes_a_missing_column_from_null() {
     let empty = table(&["id", "v"], &[&["1", ""]]);
     let mut null = empty.clone();
     null.rows[0][1] = CellValue::Null;
-    let r = merge::<true>(Some(&absent), &[&empty, &null, &absent], &id()).unwrap();
+    let r = exact(Some(&absent), &[&empty, &null, &absent], &id()).unwrap();
     let ConflictKind::Cell {
         original,
         values,
@@ -414,6 +424,137 @@ fn verified_merge_boolean_identity_is_not_text_identity() {
     let text = table(&["id"], &[&["true"], &["false"]]);
     let mut typed = text.clone();
     typed.rows = vec![vec![CellValue::Bool(true)], vec![CellValue::Bool(false)]];
-    let r = merge::<true>(None, &[&text, &typed], &id()).unwrap();
+    let r = exact(None, &[&text, &typed], &id()).unwrap();
     assert_eq!(r.status, [RowStatus::Added; 4]);
+}
+
+/// Version 1 deleted the row, 2 and 3 edited it differently: preferring 1
+/// settles the row, and left the two edits as a conflict nobody could answer.
+#[test]
+fn a_deleted_row_needs_no_answer_about_its_cells() {
+    let base = table(&["id", "v"], &[&["1", "x"], &["2", "y"]]);
+    let gone = table(&["id", "v"], &[&["2", "y"]]);
+    let a = table(&["id", "v"], &[&["1", "a"], &["2", "y"]]);
+    let b = table(&["id", "v"], &[&["1", "b"], &["2", "y"]]);
+    let mut r = merge_versions(Some(&base), &[&gone, &a, &b], &id()).unwrap();
+    assert_eq!(r.unresolved(), 2);
+    r.prefer_all(0);
+    assert_eq!(r.unresolved(), 0);
+    assert_eq!(rows(&r.finish().unwrap()), [["2", "y"]]);
+}
+
+fn clocks(data_type: &str, rows: &[(i64, &str)]) -> DataTable {
+    let mut t = DataTable::empty();
+    t.columns = [("id", "Int64"), ("at", data_type)]
+        .map(|(name, ty)| ColumnInfo {
+            name: name.into(),
+            data_type: ty.into(),
+        })
+        .into();
+    t.rows = rows
+        .iter()
+        .map(|(id, at)| vec![CellValue::Int(*id), CellValue::DateTime((*at).into())])
+        .collect();
+    t
+}
+
+const UTC: &str = "Timestamp(Microsecond, Some(\"UTC\"))";
+const BERLIN: &str = "Timestamp(µs, \"Europe/Berlin\")";
+const PLAIN: &str = "Timestamp(Microsecond, None)";
+
+#[test]
+fn versions_in_two_zones_merge_by_the_moment() {
+    let utc = clocks(
+        UTC,
+        &[(1, "2024-07-01 07:00:00"), (2, "2024-07-01 07:00:00")],
+    );
+    let berlin = clocks(
+        BERLIN,
+        &[
+            (1, "2024-07-01 09:00:00.000"),
+            (2, "2024-07-01 10:00:00.000"),
+        ],
+    );
+    let r = merge_versions(Some(&utc), &[&utc, &berlin], &id()).unwrap();
+    assert!(r.conflicts.is_empty());
+    assert_eq!(r.status, [RowStatus::Unchanged, RowStatus::Changed]);
+    // The changed cell is written on the clock its column names.
+    assert_eq!(r.table.columns[1].data_type, UTC);
+    assert_eq!(value_text(&r.table.rows[1][1]), "2024-07-01 08:00:00");
+
+    // A spelling is no change either.
+    let plain = clocks(PLAIN, &[(1, "2024-07-01 07:00:00")]);
+    let parquet = clocks(PLAIN, &[(1, "2024-07-01 07:00:00.000")]);
+    let r = merge_versions(None, &[&plain, &parquet], &id()).unwrap();
+    assert!(r.conflicts.is_empty());
+}
+
+/// A version saved with `10.0` for `10` changed nothing, as a key or a value.
+#[test]
+fn the_same_number_written_differently_is_no_change() {
+    let numbers = |ty: &str, rows: &[(CellValue, CellValue)]| {
+        let mut t = table(&["id", "qty"], &[]);
+        for c in &mut t.columns {
+            c.data_type = ty.to_string();
+        }
+        t.rows = rows
+            .iter()
+            .map(|(a, b)| vec![a.clone(), b.clone()])
+            .collect();
+        t
+    };
+    let int = |a, b| (CellValue::Int(a), CellValue::Int(b));
+    let float = |a, b| (CellValue::Float(a), CellValue::Float(b));
+    let base = numbers("Int64", &[int(1, 10), int(2, 20)]);
+    let v1 = numbers("Float64", &[float(1.0, 10.0), float(2.0, 20.0)]);
+    let v2 = numbers("Int64", &[int(1, 11), int(2, 20)]);
+    let r = merge_versions(Some(&base), &[&v1, &v2], &id()).unwrap();
+    assert!(r.conflicts.is_empty(), "{:?}", r.conflicts);
+    assert_eq!(rows(&r.table), [["1", "11"], ["2", "20"]]);
+    // Without an original the first spelling stands.
+    let r = merge_versions(None, &[&v1, &base], &id()).unwrap();
+    assert!(r.conflicts.is_empty(), "{:?}", r.conflicts);
+    assert_eq!(rows(&r.table), [["1.0", "10.0"], ["2.0", "20.0"]]);
+}
+
+/// The original kept `amount` whole, both versions wrote 2.5: the merge took
+/// 2.5 into an `Int64` column, and a typed save left it empty.
+#[test]
+fn a_merged_column_takes_the_type_that_holds_every_version() {
+    let typed = |data_type: &str, cells: Vec<CellValue>| {
+        let mut t = DataTable::empty();
+        t.columns = vec![
+            ColumnInfo {
+                name: "id".into(),
+                data_type: "Int64".into(),
+            },
+            ColumnInfo {
+                name: "amount".into(),
+                data_type: data_type.into(),
+            },
+        ];
+        t.rows = cells
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| vec![CellValue::Int(i as i64 + 1), c])
+            .collect();
+        t
+    };
+    let original = typed("Int64", vec![CellValue::Int(1), CellValue::Int(2)]);
+    let a = typed(
+        "Decimal128(2, 1)",
+        vec![CellValue::Int(1), CellValue::Float(2.5)],
+    );
+    let b = typed(
+        "Decimal128(2, 1)",
+        vec![CellValue::Int(1), CellValue::Float(2.5)],
+    );
+    let merged = merge_versions(Some(&original), &[&a, &b], &id()).unwrap();
+    let ty = &merged.table.columns[1].data_type;
+    assert!(
+        crate::data::decimal::holds(ty, &CellValue::Float(2.5)),
+        "{ty} must hold 2.5"
+    );
+    assert_eq!(merged.table.rows[1][1], CellValue::Float(2.5));
+    assert_eq!(merged.table.columns[0].data_type, "Int64", "one type stays");
 }

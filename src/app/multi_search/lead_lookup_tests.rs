@@ -548,7 +548,7 @@ fn direct_duckdb_mixes_multiple_tables_and_other_files_without_opening_tabs() {
             assert_eq!(table.get(0, *col).unwrap().to_string(), "Marhta");
             break;
         }
-        assert!(start.elapsed() < Duration::from_secs(8));
+        assert!(start.elapsed() < Duration::from_secs(120));
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(app.tabs.iter().all(|tab| tab.table.col_count() == 0));
@@ -664,7 +664,7 @@ fn direct_duckdb_alias_change_withdraws_single_and_batch_evidence() {
                 break event;
             }
         }
-        assert!(begin.elapsed() < Duration::from_secs(8));
+        assert!(begin.elapsed() < Duration::from_secs(120));
     };
     let Event::Batch(before, bindings) = event else {
         unreachable!()
@@ -735,7 +735,7 @@ fn utf16_lead_sources_keep_original_names_and_exact_ids() {
     lead.batch.mode = batch::Mode::Mixed;
     lead.start_batch_request(inputs.clone(), vec![], FieldScope::default(),
         paths.into_iter().map(SourceKey::Native).collect(), &app.tabs, ctx.clone()).unwrap();
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(8));
+    wait_lead(&mut app, &ctx);
     let out = app.multi_search.lead.batch.result.as_ref().unwrap();
     assert_eq!(out.summary(0).hits[0].role, Role::Email);
     assert_eq!(out.summary(1).hits[0].value, "Märtha Corp");
@@ -822,7 +822,7 @@ fn compressed_direct_leads_rank_and_reopen_from_the_selected_archive() {
     lead.batch.mode = batch::Mode::Mixed;
     lead.start_batch_request(NativeInputs { paths: paths.clone(), native_aliases },
         vec![], FieldScope::default(), paths.into_iter().map(SourceKey::Native).collect(), &app.tabs, ctx.clone()).unwrap();
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(8));
+    wait_lead(&mut app, &ctx);
     let out = app.multi_search.lead.batch.result.as_ref().unwrap();
     assert_eq!(out.summary(0).hits[0].role, Role::Email);
     assert_eq!(out.summary(1).hits[0].role, Role::Id);
@@ -2020,7 +2020,7 @@ fn lead_worker_cancels_and_does_not_reuse_prior_state() {
     lookup.cancel();
     assert!(lookup.rx.is_none());
     lookup.start(vec![one], "599".into(), ctx).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while lookup.rx.is_some() && Instant::now() < deadline {
         lookup.poll();
         std::thread::sleep(Duration::from_millis(5));
@@ -2262,7 +2262,7 @@ fn lead_panel_enter_searches_all_tables_of_the_open_database() {
     )
     .textures_delta
     .clear();
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while app.multi_search.lead.rx.is_some() && Instant::now() < deadline {
         app.multi_search.lead.poll();
         std::thread::sleep(Duration::from_millis(5));
@@ -2288,7 +2288,8 @@ fn lead_panel_enter_searches_all_tables_of_the_open_database() {
 }
 
 pub(super) fn wait_lead(app: &mut OctaApp, ctx: &egui::Context) {
-    wait_lead_for(app, ctx, Duration::from_secs(12));
+    // Catches a hang, not a slow machine.
+    wait_lead_for(app, ctx, Duration::from_secs(120));
 }
 
 fn wait_lead_for(app: &mut OctaApp, ctx: &egui::Context, timeout: Duration) {
@@ -2659,7 +2660,7 @@ fn native_original_row_opens_real_page_after_deletions_and_checks_provenance() {
     );
     let ctx = egui::Context::default();
     let wait = |app: &mut OctaApp| {
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + Duration::from_secs(120);
         while app.large_open_job.is_some() && Instant::now() < deadline {
             app.poll_large_open(&ctx);
             std::thread::sleep(Duration::from_millis(5));
@@ -3804,7 +3805,7 @@ fn saved_lead_paged_csv_keeps_original_source_after_link_changes() {
     let open = app.begin_open(&alias.to_string_lossy());
     app.finish_large_open(alias.clone(), None, open);
     let ctx = egui::Context::default();
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while app.large_open_job.is_some() && Instant::now() < deadline {
         app.poll_large_open(&ctx);
         std::thread::sleep(Duration::from_millis(5));
@@ -3924,7 +3925,7 @@ fn nested_lead_rules_apply_before_top_n_across_both_backends() {
     app.multi_search.lead.scope.criteria.rule = Some(tree.clone());
     let ctx = egui::Context::default();
     submit_from_panel(&mut app, &ctx);
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(32));
+    wait_lead(&mut app, &ctx);
     let out = &app.multi_search.lead.snapshot;
     assert!(out.finished && out.errors.is_empty(), "{:?}", out.errors);
     assert_eq!(out.hits.len(), 8);
@@ -3961,14 +3962,14 @@ fn nested_lead_rules_apply_before_top_n_across_both_backends() {
     // Flat details stay mandatory, even if a different advanced branch passes.
     app.multi_search.lead.scope.criteria.city = "Berlin".into();
     submit_from_panel(&mut app, &ctx);
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(32));
+    wait_lead(&mut app, &ctx);
     let out = &app.multi_search.lead.snapshot;
     assert!(out.finished && out.errors.is_empty());
     assert_eq!(out.hits.len(), 2);
     assert!(out.hits.iter().all(|h| h.rule_mask == 3));
     app.multi_search.query = "Marhta Corp".into();
     submit_from_panel(&mut app, &ctx);
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(32));
+    wait_lead(&mut app, &ctx);
     let out = &app.multi_search.lead.snapshot;
     assert!(out.finished && out.errors.is_empty(), "{:?}", out.errors);
     assert_eq!(out.hits.len(), 2);
@@ -6277,7 +6278,7 @@ fn bench_delimited_body(reference_path: &Path, path: &Path, direct: bool, compar
     } else {
         start_delimited_batch(&mut app, &ctx, &draft, batch::Mode::Exact);
     }
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(60));
+    wait_lead(&mut app, &ctx);
     let search_us = start.elapsed().as_micros();
     let result = app
         .multi_search
@@ -7091,7 +7092,7 @@ fn benchmark_real_native_sqlite_leads() {
     let draft = terms.join("\n");
     let start = Instant::now();
     start_native_sqlite_batch(&mut app, &ctx, &path, &draft, batch::Mode::Exact, scope);
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(60));
+    wait_lead(&mut app, &ctx);
     let search_us = start.elapsed().as_micros();
     let result = app
         .multi_search
@@ -7644,7 +7645,7 @@ fn benchmark_real_native_xlsx_leads() {
         .join("\n");
     let start = Instant::now();
     start_native_xlsx_batch(&mut app, &ctx, &path, &draft, batch::Mode::Exact, scope);
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(85));
+    wait_lead(&mut app, &ctx);
     let search_us = start.elapsed().as_micros();
 
     let result = app
@@ -8283,7 +8284,7 @@ fn benchmark_real_native_parquet_leads() {
         batch::Mode::Exact,
         FieldScope::default(),
     );
-    wait_lead_for(&mut app, &ctx, Duration::from_secs(85));
+    wait_lead(&mut app, &ctx);
     let search_us = begin.elapsed().as_micros();
     let result = app
         .multi_search
@@ -9290,7 +9291,7 @@ fn verified_contact_rejects_same_size_same_mtime_replacement_before_search() {
 
 #[cfg(unix)]
 fn wait_parquet_record(app: &mut OctaApp, ctx: &egui::Context) {
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(120);
     while Instant::now() < deadline {
         ctx.run_ui(Default::default(), |ui| app.poll_lead_origin(ui.ctx()))
             .textures_delta
@@ -9548,7 +9549,7 @@ fn delimited_original_keyboard_reads_the_parser_record_and_fences_old_sources() 
         }],
     );
 
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         ctx.run_ui(Default::default(), |ui| app.poll_lead_origin(ui.ctx()))
             .textures_delta
@@ -9632,7 +9633,7 @@ fn delimited_contact_verifies_the_raw_beyond_page_address_without_dispatch() {
     assert!(lead.contact_scope_current(&selected, &app.tabs));
     lead.begin_contact(offer.clone(), &selected, &app.tabs);
 
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         let mut out = ctx.run_ui(Default::default(), |ui| {
             assert!(
@@ -9745,7 +9746,7 @@ fn xlsx_original_keyboard_reopens_an_unopened_sheet_and_fences_old_sources() {
         }],
     );
 
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         ctx.run_ui(Default::default(), |ui| app.poll_lead_origin(ui.ctx()))
             .textures_delta
@@ -9857,7 +9858,7 @@ fn xlsx_contact_accepts_only_verified_literals_and_never_opens_cached_formula() 
     assert!(lead.contact_scope_current(&selected, &app.tabs));
     lead.begin_contact(contact.clone(), &selected, &app.tabs);
 
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         let mut out = ctx.run_ui(Default::default(), |ui| {
             assert!(
@@ -12392,7 +12393,7 @@ fn email_lists_keep_exact_tokens_order_originals_and_batch_rules() {
         let target = loaded::Target::from_tab(app.tabs.last().unwrap(), &lead.field_editor.mappings);
         lead.start_batch_request(inputs.clone(), vec![target], scope,
             selected.clone(), &app.tabs, ctx.clone()).unwrap();
-        wait_lead_for(&mut app, &ctx, Duration::from_secs(8));
+        wait_lead(&mut app, &ctx);
         let result = app.multi_search.lead.batch.result.as_ref().unwrap();
         let needle = result.summary(0);
         assert!(!needle.partial);

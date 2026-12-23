@@ -122,9 +122,13 @@ pub(crate) struct HarmoniseState {
     pub(crate) size: ui::settings::DialogSize,
 }
 
-pub(crate) type HarmoniseResultSlot = std::sync::Arc<
-    std::sync::Mutex<Option<Result<dbmaster::data::harmonise::HarmoniseReport, String>>>,
->;
+/// The report of a run, and the values its files have no place for.
+pub(crate) type HarmoniseDone = (
+    dbmaster::data::harmonise::HarmoniseReport,
+    Vec<dbmaster::formats::emptied::Emptied>,
+);
+pub(crate) type HarmoniseResultSlot =
+    std::sync::Arc<std::sync::Mutex<Option<Result<HarmoniseDone, String>>>>;
 
 pub(crate) type HarmonisePlanSlot =
     std::sync::Arc<std::sync::Mutex<Option<Result<dbmaster::data::harmonise::HarmonisePlan, String>>>>;

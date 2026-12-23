@@ -290,7 +290,7 @@ fn relationship_delta_reads_exact_excel_integer_ids_and_counts_null_separately()
     assert_eq!(report.table.rows[1][5], CellValue::Int(1));
     let mixed = ExcelReader.read_table(&path, "mixed").unwrap();
     assert_eq!(mixed.columns[0].data_type, "Utf8");
-    assert_eq!(mixed.get(0, 0), Some(&CellValue::Float(42.0)));
+    assert_eq!(mixed.get(0, 0), Some(&CellValue::Int(42)));
     let report = compare([(&before_parent, 0), (&child, 0), (&mixed, 0), (&child, 0)])
         .ok()
         .unwrap();

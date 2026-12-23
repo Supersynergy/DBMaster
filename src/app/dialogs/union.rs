@@ -17,7 +17,14 @@ use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, si
 use crate::app::state::{OctaApp, TabState, UnionPrep, UnionProgress, UnionState};
 
 /// Arrow type names the reconciliation dropdown offers.
-const TYPE_OPTIONS: &[&str] = &["Int64", "Float64", "Utf8", "Date", "DateTime", "Bool"];
+const TYPE_OPTIONS: &[&str] = &[
+    "Int64",
+    "Float64",
+    "Utf8",
+    dbmaster::data::date_infer::DATE_TYPE,
+    dbmaster::data::date_infer::DATETIME_TYPE,
+    "Boolean",
+];
 
 pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     if app.union_dialog.is_none() {
@@ -192,7 +199,7 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                         egui::ComboBox::from_id_salt(
                                             egui::Id::new("union_type").with(ci),
                                         )
-                                        .selected_text(col.target_type.as_str())
+                                        .selected_text(dbmaster::data::type_label(&col.target_type))
                                         .width(90.0)
                                         .show_ui(
                                             ui,
@@ -201,7 +208,7 @@ pub(crate) fn render_union_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                                                     ui.selectable_value(
                                                         &mut col.target_type,
                                                         ty.to_string(),
-                                                        ty,
+                                                        dbmaster::data::type_label(ty),
                                                     );
                                                 }
                                             },

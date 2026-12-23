@@ -380,6 +380,9 @@ pub enum ShortcutAction {
     /// SQL DML). Persists for the current session only - every launch
     /// starts editable.
     ToggleReadOnly,
+    /// Show the active tab's JSON or YAML as a graph. Also
+    /// **View -> Graph**.
+    OpenJsonGraph,
     /// Follow the active tab's growing file, like `tail -f`. Also
     /// **View -> Follow file**.
     ToggleFollow,
@@ -823,6 +826,7 @@ impl ShortcutAction {
             Self::ShowPivotSource => "Show pivot source rows",
             Self::CycleViewMode => "Cycle view mode",
             Self::ToggleReadOnly => "Toggle read-only mode",
+            Self::OpenJsonGraph => "Graph view (JSON, YAML)",
             Self::ToggleFollow => "Follow file",
             Self::OpenAutoRefresh => "Auto-refresh...",
             Self::FitAllColumns => "Auto-fit all columns",
@@ -1044,6 +1048,7 @@ impl ShortcutAction {
             | Self::ShowPivotSource => KeyCombo::UNBOUND,
             Self::CycleViewMode => KeyCombo::plain(Key::F4),
             Self::ToggleReadOnly => KeyCombo::plain(Key::F8),
+            Self::OpenJsonGraph => KeyCombo::UNBOUND,
             Self::ToggleFollow => KeyCombo::UNBOUND,
             Self::OpenAutoRefresh => KeyCombo::UNBOUND,
             Self::FitAllColumns => KeyCombo::ctrl_shift(Key::W),
@@ -1391,6 +1396,7 @@ impl ShortcutAction {
             Self::ZoomIn | Self::ZoomOut | Self::ZoomReset => G::Zoom,
             Self::CycleViewMode
             | Self::ToggleReadOnly
+            | Self::OpenJsonGraph
             | Self::ToggleFollow
             | Self::ToggleSqlPanel
             | Self::ToggleChatPanel
@@ -1610,6 +1616,7 @@ impl ShortcutAction {
             Self::ShowPivotSource => "pivot.show_source",
             Self::CycleViewMode => "command.cycle_view_mode",
             Self::ToggleReadOnly => "view_menu.readonly",
+            Self::OpenJsonGraph => "view_menu.graph",
             Self::ToggleFollow => "live.follow",
             Self::OpenAutoRefresh => "live.auto_refresh",
             Self::FitAllColumns => "edit_menu.fit_all_columns",
@@ -1920,6 +1927,7 @@ impl ShortcutAction {
             | Self::ZoomReset
             | Self::CycleViewMode
             | Self::ToggleReadOnly
+            | Self::OpenJsonGraph
             | Self::ToggleFollow
             | Self::OpenAutoRefresh
             | Self::OpenGitCompare

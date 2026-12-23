@@ -2810,7 +2810,11 @@ fn index_match_turns_month_and_region_into_a_saved_xlsx_value() {
     ExcelReader.write_file(&report, &table).unwrap();
     let reopened = ExcelReader.read_file(&report).unwrap();
     assert_eq!(reopened.get(0, 4), Some(&CellValue::Float(20.5)));
-    assert_eq!(reopened.get(2, 2), Some(&CellValue::Float(20.5)));
+    // The column holds month names too, so its fields stay as the file writes them.
+    assert_eq!(
+        reopened.get(2, 2),
+        Some(&CellValue::String("20.5".into()))
+    );
     assert_eq!(reopened.get(2, 0), Some(&CellValue::String("West".into())));
 }
 

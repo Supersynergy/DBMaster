@@ -344,7 +344,9 @@ impl OctaApp {
                     source_has_more,
                     load_all_why: load_all_why.as_deref(),
                     hash_on_server,
-                    jev_off: !dbmaster::api::jev::enabled(&self.settings),
+                    jev_blocked: dbmaster::api::jev::blocked(&self.settings),
+                    jev_own_server: dbmaster::api::jev::destination(&self.settings)
+                        != dbmaster::api::jev::Destination::TypeSafe,
                     selected_cell: tab.table_state.selected_cell,
                     visible_rows: &tab.filtered_rows,
                     selected_rows: &tab.table_state.selected_rows,

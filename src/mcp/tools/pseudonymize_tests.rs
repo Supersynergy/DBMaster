@@ -110,6 +110,6 @@ fn the_assistant_reads_only_open_files() {
         ),
     )
     .unwrap_err();
-    assert!(format!("{e:#}").contains("open in Octa"), "{e:#}");
+    assert!(format!("{e:#}").contains("open in DBMaster"), "{e:#}");
     assert!(!key.exists());
 }

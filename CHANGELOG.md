@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.23.1 – DBMaster (2026-12-23)
+
+- Integrate upstream 0.23.1. Most of it stops a save, a conversion or a change of type from altering values without a word.
+
+- Convert again from the original: Parquet and Arrow files with times finer than a millisecond, ORC files with decimals between -1 and 0, tables with dBASE `F` fields or shapefile attributes, and JSON, JSON Lines, YAML or TOML files written from binary cells. Up to 0.23.0 they lost part of these values.
+
+- Use HTTPS for Elasticsearch, OpenSearch and ClickHouse when the host has no `http://` in front. A password goes over plain HTTP to another computer only if the connection allows it.
+
+- Ask before a save leaves cells empty because their values do not fit the type of the column.
+
+- Write every save to a new file first. The old one is replaced only when the new one is complete.
+
+- Keep the extra values of CSV rows longer than the header in added columns on every read, not only after a repair. The repair prompt no longer comes up for such rows.
+
+- Keep the fields of a CSV text column as the file writes them, codes next to plain numbers included. `7` below `0007` stays the text `7`.
+
+- Update a renamed column of an Excel table everywhere the workbook uses it.
+
+- Draw JSON and YAML files as a graph, list every dataset of an HDF5 file and let Classify with Jev use a server of your own.
+
+- Compare times in two time zones by the moment when joining tables. The join previews count the same way as the join.
+
+- Join decimal columns by their exact digits instead of rounded floats.
+
+- Name DBMaster in the Danish, Estonian, Finnish, Japanese, Korean and Swedish texts that still named the upstream app.
+
 ## 0.23.0 – DBMaster (2026-12-23)
 
 - Keep dates and times written with a `T` or a time zone when saving to Parquet or Arrow. Up to 0.22.2 they became empty cells; convert such files again from the original.

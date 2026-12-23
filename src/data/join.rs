@@ -1,4 +1,10 @@
-use crate::data::DataTable;
+use std::borrow::Cow;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::data::date_infer::{datetime_type, is_datetime_type, on_one_clock};
+use crate::data::decimal::duckdb_type;
+use crate::data::union::widen;
+use crate::data::{ColumnInfo, DataTable, timestamp_timezone};
 use crate::sql::{SqlWorkspace, TableOrigin, quote_ident};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,7 +133,10 @@ fn col_type<'a>(table: &'a DataTable, name: &str) -> Option<&'a str> {
         .map(|c| c.data_type.as_str())
 }
 
-fn column_cast(left: &str, right: &str) -> &'static str {
+/// The SQL type two key columns compare in: whole numbers in the widest whole
+/// type, other numbers in the one that holds both exactly, dates and times as
+/// moments, anything else as text.
+fn column_cast(left: &str, right: &str) -> String {
     fn integral(s: &str) -> bool {
         matches!(
             s.to_ascii_lowercase().as_str(),
@@ -147,13 +156,13 @@ fn column_cast(left: &str, right: &str) -> &'static str {
         )
     }
     if integral(left) && integral(right) {
-        "HUGEINT"
+        "HUGEINT".to_string()
     } else if is_numeric_type(left) && is_numeric_type(right) {
-        "DOUBLE"
+        number_cast(left, right)
     } else if is_temporal_type(left) && is_temporal_type(right) {
-        "TIMESTAMP"
+        "TIMESTAMP".to_string()
     } else {
-        "VARCHAR"
+        "VARCHAR".to_string()
     }
 }
 
@@ -180,6 +189,86 @@ fn operands(
 mod preview;
 pub use preview::{JoinCounts, preview_two};
 
+/// The SQL type two number columns compare in: the one that holds both exactly, so two
+/// 19-digit ids a float would round to one number stay two.
+fn number_cast(left: &str, right: &str) -> String {
+    match widen(left, right).as_str() {
+        "Int64" => "HUGEINT".to_string(),
+        wider => duckdb_type(wider).unwrap_or_else(|| "DOUBLE".to_string()),
+    }
+}
+
+/// Give the joined columns back the zone of the column each came from: SQL sees a zoned
+/// column's clock and answers with a type that names none.
+fn keep_zones<'a>(joined: &mut DataTable, sources: impl Iterator<Item = &'a ColumnInfo>) {
+    let sources: Vec<&ColumnInfo> = sources.collect();
+    if sources.len() != joined.columns.len() {
+        return;
+    }
+    for (column, source) in joined.columns.iter_mut().zip(sources) {
+        if timestamp_timezone(&source.data_type).is_some() && is_datetime_type(&column.data_type) {
+            column.data_type = source.data_type.clone();
+        }
+    }
+}
+
+/// Settings > SQL > Joins compare dates and times by the moment. Process-wide,
+/// like `times::detect_on_open`.
+static BY_MOMENT: AtomicBool = AtomicBool::new(true);
+
+pub fn set_by_moment(on: bool) {
+    BY_MOMENT.store(on, Ordering::Relaxed);
+}
+
+/// `tables` as a join compares the columns of each group: on one clock, so two
+/// clocks in two zones match by the moment, or as they are, so they match by
+/// the clock shown.
+pub(crate) fn compared<'a>(
+    tables: &[&'a DataTable],
+    groups: &[Vec<(usize, usize)>],
+) -> Vec<Cow<'a, DataTable>> {
+    if BY_MOMENT.load(Ordering::Relaxed) {
+        on_one_clock(tables, groups)
+    } else {
+        tables.iter().map(|t| Cow::Borrowed(*t)).collect()
+    }
+}
+
+/// The two tables as [`join_two`] and its preview compare each condition's
+/// columns, see [`compared`].
+fn compared_pair<'a>(
+    lt: &'a DataTable,
+    rt: &'a DataTable,
+    conds: &[JoinCond],
+) -> Vec<Cow<'a, DataTable>> {
+    let column = |t: &DataTable, name: &str| t.columns.iter().position(|c| c.name == name);
+    let pairs: Vec<_> = conds
+        .iter()
+        .filter_map(|c| {
+            Some(vec![
+                (0, column(lt, &c.left_col)?),
+                (1, column(rt, &c.right_col)?),
+            ])
+        })
+        .collect();
+    compared(&[lt, rt], &pairs)
+}
+
+/// Where each key stands in each table that has it, for [`compared`]. A key is
+/// found whatever its capitals, as DuckDB's USING finds it.
+fn key_columns(tables: &[&DataTable], keys: &[String]) -> Vec<Vec<(usize, usize)>> {
+    let at = |t: &DataTable, key: &str| {
+        let mut names = t.columns.iter().map(|c| &c.name);
+        names.position(|name| name.eq_ignore_ascii_case(key))
+    };
+    keys.iter()
+        .map(|key| {
+            let tables = tables.iter().enumerate();
+            tables.filter_map(|(i, t)| Some((i, at(t, key)?))).collect()
+        })
+        .collect()
+}
+
 /// Join exactly two named in-memory tables on one or more conditions, casting
 /// each condition's columns to a common type so mismatched types still compare.
 /// Output keeps every column of both tables (`SELECT *`), a name both carry
@@ -204,6 +293,8 @@ pub fn join_two(
     }
     let (lname, lt) = left;
     let (rname, rt) = right;
+    let on_one = compared_pair(lt, rt, conds);
+    let (lt, rt) = (&*on_one[0], &*on_one[1]);
 
     let mut ws = SqlWorkspace::new()?;
     ws.add_table(lname, lt, TableOrigin::ActiveTab)?;
@@ -221,7 +312,14 @@ pub fn join_two(
         keyword(how),
         on_parts.join(" AND "),
     );
-    Ok(unique_column_names(ws.execute(&sql)?.table))
+    let mut joined = ws.execute(&sql)?.table;
+    let right = if matches!(how, JoinType::Semi | JoinType::Anti) {
+        &[]
+    } else {
+        rt.columns.as_slice()
+    };
+    keep_zones(&mut joined, lt.columns.iter().chain(right));
+    Ok(unique_column_names(joined))
 }
 
 /// The joined table with every column name once. `SELECT *` over a join repeats
@@ -293,6 +391,16 @@ pub fn join_tables(
     if keys.is_empty() {
         anyhow::bail!("join needs at least one key column");
     }
+    let is_key = |name: &str| keys.iter().any(|k| k.eq_ignore_ascii_case(name));
+    let plain: Vec<&DataTable> = tables.iter().map(|(_, t)| *t).collect();
+    let shared = key_columns(&plain, keys);
+    let on_one = compared(&plain, &shared);
+    let tables: Vec<(&str, &DataTable)> = tables
+        .iter()
+        .zip(&on_one)
+        .map(|((name, _), t)| (*name, &**t))
+        .collect();
+    let tables = tables.as_slice();
     let mut ws = SqlWorkspace::new()?;
     for (name, t) in tables {
         ws.add_table(name, t, TableOrigin::ActiveTab)?;
@@ -313,7 +421,27 @@ pub fn join_tables(
             using
         ));
     }
-    Ok(unique_column_names(ws.execute(&sql)?.table))
+    let mut joined = ws.execute(&sql)?.table;
+    let others = if matches!(how, JoinType::Semi | JoinType::Anti) {
+        &[]
+    } else {
+        &tables[1..]
+    };
+    let rest = others
+        .iter()
+        .flat_map(|(_, t)| t.columns.iter().filter(|c| !is_key(&c.name)));
+    keep_zones(&mut joined, tables[0].1.columns.iter().chain(rest));
+    // Joined by the clock, a key column can stand for clocks in two zones.
+    for group in shared.iter().filter(|_| !others.is_empty()) {
+        let zone = |&(t, c): &(usize, usize)| timestamp_timezone(&tables[t].1.columns[c].data_type);
+        if group.iter().any(|at| zone(at) != zone(&group[0]))
+            && let Some(column) = joined.columns.get_mut(group[0].1)
+            && is_datetime_type(&column.data_type)
+        {
+            column.data_type = datetime_type(None);
+        }
+    }
+    Ok(unique_column_names(joined))
 }
 
 #[cfg(test)]

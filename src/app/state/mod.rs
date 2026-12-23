@@ -62,6 +62,10 @@ pub(crate) struct DbOrigin {
     pub(crate) identity: Option<dbmaster::db::write_back::RowIdentity>,
 }
 
+/// A database tab's tie to its server: where it came from and which row is
+/// which there.
+pub(crate) type ServerLink = (DbOrigin, Option<dbmaster::data::DbRowMeta>);
+
 /// `(source path asked about, repository root + relative path, or why not)`,
 /// see [`TabState::git_root`].
 pub(crate) type GitRootCache = (Option<String>, Result<(std::path::PathBuf, String), String>);
@@ -184,6 +188,9 @@ pub(crate) struct TabState {
     /// What becomes of time zones a save to one file cannot hold, as the user
     /// said. Kept, so the next Save of it does not ask again; a Save As does.
     pub(crate) zone_answer: Option<ZoneAnswer>,
+    /// The values the user agreed to leave empty in this tab's file. The next
+    /// Save asks only about others; a Save As asks again.
+    pub(crate) emptied_ok: Vec<dbmaster::formats::emptied::Emptied>,
     /// What a retried save switches on after a refusal (closest plain
     /// letter, cut to fit). Taken by the write like `csv_save_choice`.
     pub(crate) save_fix: SaveFix,
@@ -217,6 +224,8 @@ pub(crate) struct TabState {
     /// The JSON / YAML tree's rows as last drawn; `None` whenever the tree's
     /// value, open nodes or unfolded strings change (see `TreeRows`).
     pub(crate) json_tree_rows: Option<crate::view_modes::json_tree::TreeRows>,
+    /// The Graph view's boxes and where it was moved and zoomed to.
+    pub(crate) json_graph: crate::view_modes::json_graph::GraphState,
     /// Leaf paths whose *string* value is itself a JSON document and has
     /// been unfolded, mapped to that parsed document. Present means
     /// unfolded; the tree renders it as real rows, keys and all, under
@@ -826,6 +835,12 @@ pub(crate) struct TabState {
     /// its time (a big file, a scan) leaves the tab empty meanwhile, and no
     /// other file may open there: Save would write it over the object.
     pub(crate) cloud_file: Option<std::path::PathBuf>,
+    /// Closed while its save was still being uploaded: goes once that has
+    /// arrived, read-only until then.
+    pub(crate) close_after_upload: bool,
+    /// Refreshed while its save was still being uploaded: read again once that
+    /// has arrived.
+    pub(crate) refresh_after_upload: Option<crate::app::refresh::RefreshAs>,
     /// Set when the tab shows a live database table (read-only).
     pub(crate) db_origin: Option<DbOrigin>,
     /// Connector which loaded these rows; used to fence catalogue relationships.
@@ -946,6 +961,8 @@ pub(crate) struct OctaApp {
     pub(crate) exit_queue: Option<Vec<super::tabs::TabId>>,
     pub(crate) replace_review: Option<super::replace_review::ReplaceReview>,
     pub(crate) duplicate_review: Option<super::dialogs::find_duplicates::DuplicateReview>,
+    /// The quit has asked all it had to and waits for running uploads.
+    pub(crate) exit_after_uploads: bool,
     pub(crate) registry: FormatRegistry,
     pub(crate) theme_mode: ThemeMode,
     /// Session search behaviour (Filter vs Highlight). Seeded from
@@ -1203,6 +1220,9 @@ pub(crate) struct OctaApp {
     /// A save that would lose a time zone, waiting for the user's pick;
     /// resolved by `dialogs::zone_save`.
     pub(crate) pending_zone_save: Option<ZoneSavePrompt>,
+    /// A save that would leave values empty, waiting for the user's answer;
+    /// resolved by `dialogs::emptied_save`.
+    pub(crate) pending_emptied_save: Option<EmptiedSavePrompt>,
     /// A save into a workbook the cells cannot carry, waiting for the user's
     /// answer; resolved by `workbook_save::resolve_workbook_prompt`.
     pub(crate) pending_workbook_prompt: Option<WorkbookPrompt>,
@@ -1278,6 +1298,8 @@ pub(crate) struct OctaApp {
     pub(crate) large_convert_job: Option<crate::app::dialogs::large_file_notice::LargeConvertJob>,
     /// A file opening in large-file mode, on a worker.
     pub(crate) large_open_job: Option<crate::app::large_file::LargeOpenJob>,
+    /// Pictures of a Graph view being written, on workers.
+    pub(crate) graph_exports: Vec<crate::view_modes::json_graph::GraphExport>,
     /// Path the large-file size check must skip exactly once, set when the user
     /// answered "Open normally".
     pub(crate) large_check_bypass: Option<std::path::PathBuf>,

@@ -207,7 +207,26 @@ impl OctaApp {
         }
 
         let tab = &mut self.tabs[self.active_tab];
-        if let Some((col_idx, new_name)) = interaction.rename_column
+        let taken = interaction
+            .rename_column
+            .as_ref()
+            .is_some_and(|(col_idx, new_name)| {
+                tab.table
+                    .columns
+                    .iter()
+                    .enumerate()
+                    .any(|(i, c)| i != *col_idx && c.name == *new_name)
+            });
+        if taken {
+            // Two columns of one name cannot be told apart by anything that
+            // reads the file, a recipe or SQL.
+            self.status_message = Some((
+                dbmaster::i18n::t("hashcols.name_taken"),
+                std::time::Instant::now(),
+            ));
+        }
+        let tab = &mut self.tabs[self.active_tab];
+        if let Some((col_idx, new_name)) = interaction.rename_column.filter(|_| !taken)
             && col_idx < tab.table.columns.len()
             && !new_name.is_empty()
             && tab.table.columns[col_idx].name != new_name
@@ -712,6 +731,12 @@ impl OctaApp {
                 let skip_rows = tab.file_rows_read;
                 let csv_resume = tab.csv_resume.clone();
                 let charset = tab.table.source_charset;
+                let as_written: Vec<bool> = tab
+                    .table
+                    .columns
+                    .iter()
+                    .map(|c| c.data_type == "Utf8")
+                    .collect();
 
                 if format_name == "Parquet" {
                     std::thread::spawn(move || {
@@ -750,6 +775,7 @@ impl OctaApp {
                                 max_rows: max_chunk,
                                 num_cols,
                                 charset,
+                                as_written,
                             },
                             formats::csv_reader::ChunkSink {
                                 buffer,
@@ -1002,3 +1028,7 @@ fn spielwerkstatt_navigation_stays_in_the_current_workbook() {
     assert_eq!(tab.sheet_name.as_deref(), Some("Impulse"));
     assert_eq!(tab.table_state.selected_cell, Some((478, 0)));
 }
+
+#[cfg(test)]
+#[path = "interaction_tests.rs"]
+mod tests;

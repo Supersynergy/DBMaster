@@ -128,9 +128,6 @@ fn check_aggregates(
     mut run: impl FnMut(&str) -> (DataTable, Option<usize>),
 ) {
     let int = CellValue::Int;
-    // DuckDB sums a BIGINT as a HUGEINT, which arrives as its digits.
-    let sum = |digits: &str| CellValue::String(digits.to_string());
-
     // Counter-check: plain SELECTs do stop at the page, and only the total
     // tells of the rows behind it.
     for (filter, ids, total) in [("", [1, 2, 3], 8), ("WHERE region = 'b'", [4, 5, 6], 4)] {
@@ -141,16 +138,16 @@ fn check_aggregates(
 
     // (filter, answer over every matching row, answer over page one alone)
     let cases = [
-        ("", [int(8), int(7), sum("90")], [int(3), int(3), sum("13")]),
+        ("", [int(8), int(7), int(90)], [int(3), int(3), int(13)]),
         (
             "WHERE region = 'b'",
-            [int(4), int(3), sum("75")],
+            [int(4), int(3), int(75)],
             [int(0), int(0), CellValue::Null],
         ),
         (
             "WHERE amount < 0",
-            [int(2), int(2), sum("-34")],
-            [int(1), int(1), sum("-4")],
+            [int(2), int(2), int(-34)],
+            [int(1), int(1), int(-4)],
         ),
     ];
     for (filter, every_row, page_one) in cases {

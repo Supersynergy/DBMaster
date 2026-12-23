@@ -83,5 +83,5 @@ fn the_sandbox_keeps_local_folders_out() {
     let v = run(&ctx, &params(&folder, true)).unwrap();
     assert_eq!(v["hit_count"], 1);
     let problems = v["problems"].to_string();
-    assert!(problems.contains("open in Octa"), "{problems}");
+    assert!(problems.contains("open in DBMaster"), "{problems}");
 }

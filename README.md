@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.0"><img alt="Release 0.23.0" src="https://img.shields.io/badge/Release-0.23.0_Apple_Silicon-2563EB?style=flat-square&logo=apple"></a>
+  <a href="https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.1"><img alt="Release 0.23.1" src="https://img.shields.io/badge/Release-0.23.1_Apple_Silicon-2563EB?style=flat-square&logo=apple"></a>
   <img alt="20+ Data Formats" src="https://img.shields.io/badge/Formats-CSV_%7C_XLSX_%7C_Parquet_%7C_SQLite_%7C_20%2B-059669?style=flat-square">
   <img alt="DuckDB SQL and Formulas" src="https://img.shields.io/badge/Engine-Native_Rust_%2B_DuckDB_SQL-111827?style=flat-square&logo=rust">
   <img alt="CLI and MCP Server" src="https://img.shields.io/badge/Interfaces-Desktop_%7C_CLI_%7C_MCP-6D28D9?style=flat-square">
@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start--downloads"><strong>Download 0.23.0</strong></a> ·
+  <a href="#quick-start--downloads"><strong>Download 0.23.1</strong></a> ·
   <a href="#whats-new">What's New</a> ·
   <a href="#features-at-a-glance">Features</a> ·
   <a href="#dbmaster-vs-excel">DBMaster vs Excel</a> ·
@@ -38,17 +38,17 @@
 
 ---
 
-*Illustrated desktop workbench with synthetic demo files (`dbmaster-orders.csv`, `lead-demo-kontakte.csv`, `lead-demo-import.csv`). DBMaster is a local-first, MIT-licensed Rust fork of [Octa](https://github.com/thorstenfoltz/octa) (based on Octa 0.23.0). Formerly `Supersynergy/DBviewy` — GitHub automatically redirects legacy repository links.*
+*Illustrated desktop workbench with synthetic demo files (`dbmaster-orders.csv`, `lead-demo-kontakte.csv`, `lead-demo-import.csv`). DBMaster is a local-first, MIT-licensed Rust fork of [Octa](https://github.com/thorstenfoltz/octa) (based on Octa 0.23.1). Formerly `Supersynergy/DBviewy` — GitHub automatically redirects legacy repository links.*
 
 <a id="whats-new"></a>
 
-## What's New in 0.23.0
+## What's New in 0.23.1
 
-- **Excel links work:** Labels with a hidden link are underlined. Hover to see the target, then `Cmd`-click or choose **Open** to follow it, or jump to the linked sheet of an open workbook.
-- **Cell colours from Excel:** Fill colours in `.xlsx` and `.xlsm` files show up as marks. Pick from 42 mark themes, 24 colour formats or your own fill and text pairs.
-- **Word tables and more connections:** Open tables from Word documents and connect to more databases, thanks to upstream Octa 0.23.0.
-- **Smaller, safer saves:** Change single cells in a workbook without rewriting its other sheets.
-- **Always know where you are:** The file and worksheet you are viewing appear next to the DBMaster name.
+- **Your values stay intact:** Saving, converting and changing a column's type no longer drops digits, signs or times without a word. When a value does not fit its column, DBMaster asks before it leaves the cell empty. [Which files to convert again](CHANGELOG.md).
+- **JSON and YAML as a graph:** **View > Graph** draws a document as connected boxes. Save the picture as PDF, PNG or SVG.
+- **Every HDF5 dataset:** The table picker lists all of them, not just the first.
+- **Excel tables keep working:** Rename a column and every formula that uses it follows. Single cells are saved without rewriting the other sheets.
+- **From 0.23.0:** Links and cell colours from Excel, tables from Word documents, more database connections.
 
 ---
 
@@ -102,7 +102,7 @@ One line downloads the newest release, checks it against `SHA256SUMS` and puts `
 curl -fsSL https://raw.githubusercontent.com/Supersynergy/DBMaster/master/get-dbmaster.sh | bash
 ```
 
-To do it by hand, get `DBMaster-0.23.0-macos-arm64.zip` and `SHA256SUMS` from [**Release 0.23.0**](https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.0), verify the checksum, unzip, and move `DBMaster.app` to `Applications`:
+To do it by hand, get `DBMaster-0.23.1-macos-arm64.zip` and `SHA256SUMS` from [**Release 0.23.1**](https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.1), verify the checksum, unzip, and move `DBMaster.app` to `Applications`:
 
 ```sh
 shasum -a 256 --check --ignore-missing SHA256SUMS
@@ -112,8 +112,8 @@ shasum -a 256 --check --ignore-missing SHA256SUMS
 
 ### 2. Try it in 60 seconds (no personal data needed)
 
-1. **Formula & grid test:** Open the [six-order CSV](samples/features/dbmaster-orders.csv). Double-click cell `E1` and run `=SUMIFS(D1:D6,B1:B6,"West",C1:C6,"Paid")` → **148.50** (see [formulas & German function names](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.0/docs/usage/formulas.md)).
-2. **Cross-source lead test:** Download the synthetic demo files [Kontakte CSV](https://raw.githubusercontent.com/Supersynergy/DBMaster/dbmaster-v0.23.0/samples/features/lead-demo-kontakte.csv) and [Import CSV](https://raw.githubusercontent.com/Supersynergy/DBMaster/dbmaster-v0.23.0/samples/features/lead-demo-import.csv). Open **Lead Search → Sources & Scope → Add Files** and add both:
+1. **Formula & grid test:** Open the [six-order CSV](samples/features/dbmaster-orders.csv). Double-click cell `E1` and run `=SUMIFS(D1:D6,B1:B6,"West",C1:C6,"Paid")` → **148.50** (see [formulas & German function names](https://github.com/Supersynergy/DBMaster/blob/dbmaster-v0.23.1/docs/usage/formulas.md)).
+2. **Cross-source lead test:** Download the synthetic demo files [Kontakte CSV](https://raw.githubusercontent.com/Supersynergy/DBMaster/dbmaster-v0.23.1/samples/features/lead-demo-kontakte.csv) and [Import CSV](https://raw.githubusercontent.com/Supersynergy/DBMaster/dbmaster-v0.23.1/samples/features/lead-demo-import.csv). Open **Lead Search → Sources & Scope → Add Files** and add both:
    - Search `kontakt@example.invalid` → **2 exact evidence matches**, one per file.
    - Search `Musterfrima Nord` → typo suggestion **Musterfirma Nord**, then click **Original Row** to inspect the source read-only.
 
@@ -176,7 +176,7 @@ workbook.
 Clone the release tag so the source matches the published build. Requires **Rust**, **Git LFS**, and the [Octa system prerequisites](https://thorstenfoltz.github.io/octa/getting-started/installation/):
 
 ```sh
-git clone --branch dbmaster-v0.23.0 https://github.com/Supersynergy/DBMaster.git DBMaster
+git clone --branch dbmaster-v0.23.1 https://github.com/Supersynergy/DBMaster.git DBMaster
 cd DBMaster
 git lfs pull
 cargo run --release --locked --bin dbmaster
@@ -211,7 +211,7 @@ The binaries are `dbmaster`, `dbmaster-csv` and `dbmaster-xlsx`. To open a file 
 <p align="center">
   <strong>Made by <a href="https://github.com/Supersynergy">SuperSynergy</a></strong> ·
   <a href="https://github.com/Supersynergy">GitHub Profile</a> ·
-  <a href="https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.0">Release 0.23.0</a> ·
+  <a href="https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.1">Release 0.23.1</a> ·
   <a href="https://github.com/Supersynergy/DBMaster/issues">Report an Issue</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="LICENSE">MIT License</a>

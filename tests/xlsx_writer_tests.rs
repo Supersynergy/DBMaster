@@ -358,7 +358,7 @@ fn blank_zero_and_error_cells_stay_apart_through_xlsx_and_parquet() {
         values(&first),
         [
             Some(CellValue::Null),
-            Some(CellValue::Float(0.0)),
+            Some(CellValue::Int(0)),
             Some(text("#N/A")),
             Some(text("#DIV/0!"))
         ]
@@ -382,9 +382,7 @@ fn blank_zero_and_error_cells_stay_apart_through_xlsx_and_parquet() {
         // The zero shares a column with error text, so Parquet keeps it as
         // text; it must still be a zero and never blank.
         assert!(
-            matches!(&got[1], Some(CellValue::Float(z)) if *z == 0.0)
-                || got[1] == Some(text("0.0"))
-                || got[1] == Some(text("0")),
+            got[1] == Some(CellValue::Int(0)) || got[1] == Some(text("0")),
             "{ext}: {:?}",
             got[1]
         );

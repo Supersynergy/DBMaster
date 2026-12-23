@@ -26,7 +26,7 @@ pub(super) fn sql(engine: DbEngine, catalog: Option<&str>) -> Option<String> {
         ),
         DbEngine::Sqlite => format!(
             "SELECT 'main' AS {sch}, name AS {tbl} FROM sqlite_master \
-             WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'"
+             WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*'"
         ),
         DbEngine::Redshift => format!(
             "SELECT schema_name AS {sch}, table_name AS {tbl} FROM svv_redshift_tables \

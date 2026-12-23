@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 
-use super::{JoinCond, JoinOp, JoinType, operands};
+use super::{JoinCond, JoinOp, JoinType, compared_pair, operands};
 use crate::data::DataTable;
 use crate::sql::{JobQuery, SqlWorkspace, TableOrigin};
 
@@ -72,6 +72,8 @@ pub fn preview_two(
     if conds.is_empty() || conds.iter().any(|c| c.op != JoinOp::Eq) || how == JoinType::AsOf {
         bail!("join counts require one or more equality conditions");
     }
+    let on_one = compared_pair(left, right, conds);
+    let (left, right) = (&*on_one[0], &*on_one[1]);
     let query = build_query(left, right, conds)?;
     let mut ws = SqlWorkspace::new()?;
     ws.execute("SET threads = 2")?;

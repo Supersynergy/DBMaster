@@ -357,3 +357,24 @@ fn a_missing_value_breaks_the_line_and_a_zero_stays_a_point() {
     };
     assert!(series.iter().all(|s| s.gaps.is_empty()));
 }
+
+/// An empty table has no filter to clear: the message said there was one,
+/// and the command line and the MCP server have no filter at all.
+#[test]
+fn an_empty_table_is_not_blamed_on_a_filter() {
+    let cfg = ChartConfig {
+        kind: ChartKind::Heatmap,
+        x_col: Some(0),
+        row_col: Some(1),
+        y_cols: vec![2],
+        ..ChartConfig::default()
+    };
+    let mut empty = heat_table();
+    empty.rows.clear();
+    let err = build_chart(&empty, &[], &cfg, ChartLimits::default()).unwrap_err();
+    assert_eq!(err, ChartError::EmptyTable);
+    assert!(!err.message().contains("filter"), "{}", err.message());
+
+    let filtered = build_chart(&heat_table(), &[], &cfg, ChartLimits::default()).unwrap_err();
+    assert_eq!(filtered, ChartError::EmptyAfterFilter);
+}

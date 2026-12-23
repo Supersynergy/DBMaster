@@ -62,7 +62,7 @@ fn read(path: &Path, row_limit: usize) -> Result<DataTable> {
         .with("allow_community_extensions", "false")?;
     let conn = Connection::open_in_memory_with_flags(config)?;
     conn.execute_batch("LOAD vortex").context(
-        "Vortex needs the signed core extension for Octa's bundled DuckDB version. Install it with INSTALL vortex in a matching DuckDB, then reopen the file",
+        "Vortex needs the signed core extension for DBMaster's bundled DuckDB version. Install it with INSTALL vortex in a matching DuckDB, then reopen the file",
     )?;
     // DuckDB's SET syntax takes a literal list. Limit external access to
     // the chosen local file; the scan itself binds its path as a parameter.

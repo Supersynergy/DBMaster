@@ -20,10 +20,13 @@
 //! Versions are addressed by index into the `versions` slice. Pure: the GUI
 //! dialog, the CLI `--merge` and the MCP `merge_tables` tool share it.
 
-use crate::data::{CellValue, ColumnInfo, DataTable};
+use std::collections::HashSet;
+
+use crate::data::date_infer::{named_alike, on_one_clock};
+use crate::data::{CellValue, ColumnInfo, DataTable, all_numbers, compare_text};
 use crate::i18n::t as merge_t;
 
-use super::row_key_encoding::{append_field, displayed};
+use super::row_key_encoding::append_field;
 
 #[path = "merge_versions_impl.rs"]
 mod merge_versions_impl;
@@ -115,8 +118,19 @@ pub struct MergeResult {
 }
 
 impl MergeResult {
+    /// Conflicts that still need a decision. One about a cell of a row that
+    /// is being deleted does not: there is no cell left to fill.
     pub fn unresolved(&self) -> usize {
-        self.conflicts.iter().filter(|c| c.choice.is_none()).count()
+        let deleted: HashSet<usize> = self
+            .conflicts
+            .iter()
+            .filter(|c| matches!(c.kind, ConflictKind::DeleteVsEdit { .. }) && c.choice == Some(0))
+            .map(|c| c.row)
+            .collect();
+        self.conflicts
+            .iter()
+            .filter(|c| c.choice.is_none() && !deleted.contains(&c.row))
+            .count()
     }
 
     /// Settle every open conflict in favour of version `v`.
@@ -140,7 +154,8 @@ impl MergeResult {
         let mut table = self.table.clone();
         let mut drop = vec![false; table.row_count()];
         for c in &self.conflicts {
-            let choice = c.choice.expect("checked above");
+            // Open only where the row is deleted, see `unresolved`.
+            let Some(choice) = c.choice else { continue };
             match &c.kind {
                 ConflictKind::Cell { col, options, .. } => {
                     table.rows[c.row][*col] = options[choice].value.clone();
@@ -168,7 +183,40 @@ pub fn merge_versions(
     versions: &[&DataTable],
     keys: &[String],
 ) -> anyhow::Result<MergeResult> {
-    merge_versions_impl::merge::<false>(original, versions, keys)
+    // Versions on different clocks are compared, and merged, in UTC.
+    let all: Vec<&DataTable> = original
+        .into_iter()
+        .chain(versions.iter().copied())
+        .collect();
+    let on_one = on_one_clock(&all, &named_alike(&all));
+    let mut tables = on_one.iter().map(|t| &**t);
+    let original = original.and_then(|_| tables.next());
+    let versions: Vec<&DataTable> = tables.collect();
+    // The columns `name` stands for, one per table that has it.
+    let named = |name: &str| -> Vec<&ColumnInfo> {
+        original
+            .into_iter()
+            .chain(versions.iter().copied())
+            .filter_map(|t| t.columns.iter().find(|c| c.name == name))
+            .collect()
+    };
+    let mut merged = merge_versions_impl::merge::<false>(original, &versions, keys, |name| {
+        all_numbers(named(name))
+    })?;
+    // Each column takes the type that holds what every table wrote in it, as
+    // Union tables types its columns: a version's 2.5 in a column the original
+    // kept whole was merged into `Int64`, and a typed save left it empty.
+    for column in &mut merged.table.columns {
+        for other in named(&column.name) {
+            column.data_type = crate::data::union::widen(&column.data_type, &other.data_type);
+        }
+    }
+    // A text file merged from text files stays written the way the first is.
+    if let Some(first) = versions.first() {
+        merged.table.source_layout = first.source_layout;
+        merged.table.source_charset = first.source_charset;
+    }
+    Ok(merged)
 }
 
 /// The column most likely to identify a row: the best

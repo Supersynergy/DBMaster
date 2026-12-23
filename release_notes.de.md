@@ -1,6 +1,35 @@
 ## Neu in diesem Build
 
-**Prüfe ältere Parquet- und Arrow-Dateien.** Bis 0.22.2 konnten beim Speichern oder Umwandeln Datums- und Zeitwerte leer bleiben, wenn sie mit `T` oder Zeitzone geschrieben waren, etwa `2026-01-15T14:30:00Z`. Wandle solche Dateien noch einmal aus dem Original um.
+DBMaster 0.23.1 behebt vor allem Fehler, bei denen Speichern, Umwandeln oder ein Typwechsel Werte verändert hat, ohne es zu melden.
+
+**Wandle diese Dateien noch einmal aus dem Original um.** Bis 0.23.0 ging dabei ein Teil der Werte verloren:
+
+- Parquet und Arrow mit Zeiten feiner als eine Millisekunde: Nur drei Nachkommastellen blieben erhalten.
+- ORC mit Dezimalzahlen zwischen -1 und 0: Das Minuszeichen fehlte.
+- dBASE-Felder vom Typ `F` und Attribute von Shapefiles: `1234567.891` wurde als `1234567.875` gelesen.
+- Binärzellen in JSON, JSON Lines, YAML und TOML: In der Datei steht `<3 bytes>` statt der Bytes.
+- Nur bis 0.22.2: Parquet und Arrow mit Datumswerten, die mit `T` oder Zeitzone geschrieben waren, etwa `2026-01-15T14:30:00Z`.
+
+**Verbindungen ohne TLS brauchen `http://` vor dem Servernamen.** Elasticsearch, OpenSearch und ClickHouse nutzen sonst HTTPS. Über unverschlüsseltes HTTP schickt DBMaster ein Passwort nur dann an einen anderen Rechner, wenn du das in der Verbindung erlaubst.
+
+### Speichern
+
+- Passt ein Wert nicht zum Typ seiner Spalte, zeigt DBMaster die betroffenen Spalten und fragt, bevor es Zellen leer lässt.
+- Schlägt das Speichern fehl, bleibt die alte Datei erhalten. Die neue ersetzt sie erst, wenn sie vollständig ist.
+- CSV-Zeilen mit mehr Werten als die Kopfzeile behalten sie in angefügten Spalten.
+- Textspalten einer CSV bleiben, wie sie in der Datei stehen, etwa `TRUE`, `1.50` oder `1e3`.
+- **Typ ändern** lehnt eine Spalte mit führenden Nullen ab. Bisher wurde aus `01067` die Zahl 1067.
+- Benennst du eine Spalte einer Excel-Tabelle um, passen sich auch die Formeln an, die sie verwenden.
+- DBMaster wartet beim Schließen auf einen laufenden Upload.
+
+### Neu dazu
+
+- **Ansicht > Graph** zeigt JSON und YAML als verbundene Kästen und speichert das Bild als PDF, PNG oder SVG.
+- HDF5-Dateien zeigen alle Datensätze statt nur des ersten.
+- **Mit Jev klassifizieren** kann einen eigenen Server verwenden.
+- Beim Verknüpfen von Tabellen zählt bei Zeitzonen der Zeitpunkt, nicht die angezeigte Uhrzeit. Unter **Einstellungen > SQL** kannst du das ändern.
+
+## Neu in 0.23.0
 
 Neben DBMaster stehen jetzt Dateiname und Excel-Blatt. Bei unterstrichenen Links zeigt die Maus das Ziel. Mit Cmd+Klick oder Rechtsklick > Öffnen folgst du dem Link oder springst zum geöffneten Zielblatt derselben Datei.
 

@@ -13,19 +13,21 @@
 //!   matched keys whose non-key cells differ become [`RowChange`]s naming the
 //!   differing columns.
 //!
-//! Cell equality uses `CellValue::to_string()` (same convention as
-//! [`crate::data::diff`] and the Compare view), so a Parquet row and a CSV row
-//! with identical displayed values compare equal.
+//! Cells compare by what they show ([`compare_text`], as [`crate::data::diff`]
+//! and the Compare view do), so a Parquet row and a CSV row with identical
+//! displayed values compare equal. Where both columns are number columns the
+//! number counts, however it is written: `10` and `10.0` are the same.
 //!
 //! All functions are pure so the CLI (`--diff --diff-mode`) and the MCP
 //! `diff_tables` tool share them.
 
 use std::collections::{HashMap, VecDeque};
 
+use crate::data::date_infer::{named_alike, on_one_clock};
 use crate::data::fuzzy_duplicates::{NormalizeOpts, normalize};
-use crate::data::{CellValue, ColumnInfo, DataTable};
+use crate::data::{CellValue, ColumnInfo, DataTable, all_numbers, compare_text};
 
-use super::row_key_encoding::{append_field, displayed};
+use super::row_key_encoding::append_field;
 
 /// Which comparison strategy to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,15 +158,17 @@ pub enum Equality {
     Different,
 }
 
-/// Compare two cells. Exactly equal display text is always `Same`; the
+/// Compare two cells, `numbers` saying whether both columns are number columns
+/// ([`all_numbers`]). Exactly equal display text is always `Same`; the
 /// options can only turn a difference into `WithinTolerance`, never the other
 /// way. A null cell is never within tolerance of anything.
 pub fn cells_equal(
     a: Option<&CellValue>,
     b: Option<&CellValue>,
+    numbers: bool,
     opts: &CompareOptions,
 ) -> Equality {
-    let text = |v: Option<&CellValue>| v.map(|v| v.to_string()).unwrap_or_default();
+    let text = |v: Option<&CellValue>| v.map(|v| compare_text(v, numbers)).unwrap_or_default();
     let (sa, sb) = (text(a), text(b));
     if sa == sb {
         return Equality::Same;
@@ -273,6 +277,9 @@ fn col_index(table: &DataTable, name: &str) -> Option<usize> {
 /// are skipped.
 pub fn compare_ordered(a: &DataTable, b: &DataTable, opts: &CompareOptions) -> CompareResult {
     let shared_cols = a.col_count().min(b.col_count());
+    let pairs: Vec<_> = (0..shared_cols).map(|c| vec![(0, c), (1, c)]).collect();
+    let on_one = on_one_clock(&[a, b], &pairs);
+    let (a, b) = (&*on_one[0], &*on_one[1]);
     let shared_rows = a.row_count().min(b.row_count());
     let names: Vec<String> = (0..shared_cols)
         .map(|c| {
@@ -283,15 +290,16 @@ pub fn compare_ordered(a: &DataTable, b: &DataTable, opts: &CompareOptions) -> C
                 .unwrap_or_else(|| format!("c{c}"))
         })
         .collect();
-    let compared: Vec<usize> = (0..shared_cols)
+    let compared: Vec<(usize, bool)> = (0..shared_cols)
         .filter(|&c| !opts.ignores(&names[c]))
+        .map(|c| (c, all_numbers([&a.columns[c], &b.columns[c]])))
         .collect();
 
     let mut result = CompareResult::default();
     for r in 0..shared_rows {
         let mut changed_columns = Vec::new();
-        for &c in &compared {
-            match cells_equal(a.get(r, c), b.get(r, c), opts) {
+        for &(c, numbers) in &compared {
+            match cells_equal(a.get(r, c), b.get(r, c), numbers, opts) {
                 Equality::Same => {}
                 Equality::WithinTolerance => result.within_tolerance += 1,
                 Equality::Different => changed_columns.push(names[c].clone()),
@@ -313,19 +321,22 @@ pub fn compare_ordered(a: &DataTable, b: &DataTable, opts: &CompareOptions) -> C
     result
 }
 
-/// Build the join key for `row` from the given key column indices. Case and
-/// spaces are normalised when the options say so; tolerances never apply to
-/// keys, so rows pair on exact (normalised) values.
+/// Build the join key for `row` from the given key columns, each with whether
+/// it is a number column on both sides. Case and spaces are normalised when
+/// the options say so; tolerances never apply to keys, so rows pair on exact
+/// (normalised) values.
 fn join_key(
     key: &mut Vec<u8>,
     table: &DataTable,
     row: usize,
-    key_cols: &[usize],
+    key_cols: &[(usize, bool)],
     opts: &CompareOptions,
 ) {
     key.clear();
-    for &col in key_cols {
-        let field = displayed(table.get(row, col));
+    for &(col, numbers) in key_cols {
+        let field = table
+            .get(row, col)
+            .map_or_else(String::new, |v| compare_text(v, numbers));
         if opts.normalises_text() {
             append_field(&opts.norm(&field), |bytes| key.extend_from_slice(bytes));
         } else {
@@ -350,6 +361,8 @@ pub fn compare_join(
     if let Some(k) = key_cols.iter().find(|k| opts.ignores(k)) {
         anyhow::bail!("key column `{k}` cannot also be left out of the comparison");
     }
+    let on_one = on_one_clock(&[a, b], &named_alike(&[a, b]));
+    let (a, b) = (&*on_one[0], &*on_one[1]);
     let a_keys: Vec<usize> = key_cols
         .iter()
         .map(|name| {
@@ -364,17 +377,26 @@ pub fn compare_join(
                 .ok_or_else(|| anyhow::anyhow!("key column `{name}` not found in file B"))
         })
         .collect::<anyhow::Result<_>>()?;
+    let numbers = |ai: usize, bi: usize| all_numbers([&a.columns[ai], &b.columns[bi]]);
+    let (a_keys, b_keys): (Vec<_>, Vec<_>) = a_keys
+        .into_iter()
+        .zip(b_keys)
+        .map(|(ai, bi)| ((ai, numbers(ai, bi)), (bi, numbers(ai, bi))))
+        .unzip();
 
     // Non-key columns shared by name (compared for each matched pair). Paired
-    // as (a_col, b_col, name) so column order/position may differ between sides.
+    // as (a_col, b_col, both hold numbers, name) so column order/position may
+    // differ between sides.
     let key_set: std::collections::HashSet<&str> = key_cols.iter().map(|s| s.as_str()).collect();
-    let compare_cols: Vec<(usize, usize, String)> = a
+    let compare_cols: Vec<(usize, usize, bool, String)> = a
         .columns
         .iter()
         .enumerate()
         .filter(|(_, ci)| !key_set.contains(ci.name.as_str()))
         .filter(|(_, ci)| !opts.ignores(&ci.name))
-        .filter_map(|(ai, ci)| col_index(b, &ci.name).map(|bi| (ai, bi, ci.name.clone())))
+        .filter_map(|(ai, ci)| {
+            col_index(b, &ci.name).map(|bi| (ai, bi, numbers(ai, bi), ci.name.clone()))
+        })
         .collect();
 
     // key -> queue of row indices, preserving input order.
@@ -404,8 +426,8 @@ pub fn compare_join(
             Some(rb) => {
                 b_matched[rb] = true;
                 let mut changed_columns = Vec::new();
-                for (ai, bi, name) in &compare_cols {
-                    match cells_equal(a.get(ra, *ai), b.get(rb, *bi), opts) {
+                for (ai, bi, numbers, name) in &compare_cols {
+                    match cells_equal(a.get(ra, *ai), b.get(rb, *bi), *numbers, opts) {
                         Equality::Same => {}
                         Equality::WithinTolerance => result.within_tolerance += 1,
                         Equality::Different => changed_columns.push(name.clone()),

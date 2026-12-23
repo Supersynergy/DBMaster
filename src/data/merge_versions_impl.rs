@@ -4,13 +4,17 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     CellOption, CellValue, ColumnInfo, Conflict, ConflictKind, DataTable, MergeResult, RowStatus,
-    append_field, displayed, merge_t,
+    append_field, compare_text, merge_t,
 };
 
+/// `numbers` says whether a column of that name holds numbers in every table
+/// that has it: then `10` turned into `10.0` is no change, and one key. The
+/// exact workflow never asks; there a value is only equal to itself.
 pub(super) fn merge<const EXACT: bool>(
     original: Option<&DataTable>,
     versions: &[&DataTable],
     keys: &[String],
+    numbers: impl Fn(&str) -> bool,
 ) -> anyhow::Result<MergeResult> {
     if versions.len() + usize::from(original.is_some()) < 2 {
         anyhow::bail!("merging needs at least two versions");
@@ -32,6 +36,7 @@ pub(super) fn merge<const EXACT: bool>(
         .into_iter()
         .chain(versions.iter().copied())
         .collect();
+    let key_numbers: Vec<bool> = keys.iter().map(|k| !EXACT && numbers(k)).collect();
     let mut declared = HashMap::new();
     let mut headers = Vec::with_capacity(sources.len());
     let mut source_rows = Vec::with_capacity(sources.len());
@@ -62,7 +67,13 @@ pub(super) fn merge<const EXACT: bool>(
         } else {
             format!("version {}", source - usize::from(original.is_some()))
         };
-        source_rows.push(keyed_rows::<EXACT>(table, &by_name, keys, &label)?);
+        source_rows.push(keyed_rows::<EXACT>(
+            table,
+            &by_name,
+            keys,
+            &key_numbers,
+            &label,
+        )?);
         headers.push(by_name);
     }
 
@@ -93,6 +104,11 @@ pub(super) fn merge<const EXACT: bool>(
 
     let mut out = DataTable::empty();
     out.columns = columns;
+    let by_value: Vec<bool> = out
+        .columns
+        .iter()
+        .map(|c| !EXACT && numbers(&c.name))
+        .collect();
     let mut status = Vec::new();
     let mut conflicts = Vec::new();
 
@@ -120,7 +136,7 @@ pub(super) fn merge<const EXACT: bool>(
                 let source = v + first_version;
                 column_indices[source][col].and_then(|c| sources[source].get((*r)?, c))
             }));
-            match decide::<EXACT>(base_v, &values) {
+            match decide::<EXACT>(base_v, &values, by_value[col]) {
                 Decision::Keep(v) => row.push(v),
                 Decision::Take(v) => {
                     changed = true;
@@ -195,10 +211,12 @@ enum Decision {
 
 /// One cell. `base`: `None` when the merge has no original row for it,
 /// `Some(None)` when the original row lacks the column. `values[v]`: `None`
-/// when version `v` has no say (no row, or no such column).
+/// when version `v` has no say (no row, or no such column). `numbers`: the
+/// column holds numbers everywhere, so `10` turned into `10.0` is no change.
 fn decide<const EXACT: bool>(
     base: Option<Option<&CellValue>>,
     values: &[Option<&CellValue>],
+    numbers: bool,
 ) -> Decision {
     let equal = |a: &CellValue, b: &CellValue| {
         if EXACT {
@@ -207,7 +225,7 @@ fn decide<const EXACT: bool>(
                 _ => a == b,
             }
         } else {
-            a.to_string() == b.to_string()
+            compare_text(a, numbers) == compare_text(b, numbers)
         }
     };
 
@@ -295,10 +313,12 @@ impl KeyedRows {
     }
 }
 
+/// `key_numbers`: for each of `keys`, whether it holds numbers in every table.
 fn keyed_rows<const EXACT: bool>(
     table: &DataTable,
     headers: &HashMap<&str, usize>,
     keys: &[String],
+    key_numbers: &[bool],
     label: &str,
 ) -> anyhow::Result<KeyedRows> {
     let key_cols: Vec<usize> = keys
@@ -338,10 +358,11 @@ fn keyed_rows<const EXACT: bool>(
         } else if key_cols.is_empty() {
             key.extend_from_slice(&r.to_le_bytes());
         } else {
-            for &col in &key_cols {
-                append_field(&displayed(table.get(r, col)), |bytes| {
-                    key.extend_from_slice(bytes);
-                });
+            for (&col, &numbers) in key_cols.iter().zip(key_numbers) {
+                let text = table
+                    .get(r, col)
+                    .map_or_else(String::new, |v| compare_text(v, numbers));
+                append_field(&text, |bytes| key.extend_from_slice(bytes));
             }
             // Same-width occurrence suffix: equal keys still pair in their
             // original order, without inserting a delimiter into cell text.

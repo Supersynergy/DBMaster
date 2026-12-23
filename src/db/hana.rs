@@ -87,7 +87,7 @@ fn open(conn: &DbConnection, password: &str, mode: super::tls::TlsMode) -> Resul
     }
     let params = params.build().map_err(hdb_error)?;
     let hdb = Connection::new(params).map_err(hdb_error)?;
-    hdb.set_application("Octa").ok();
+    hdb.set_application("DBMaster").ok();
     Ok(hdb)
 }
 
@@ -132,8 +132,7 @@ fn cell(v: HdbValue<'static>) -> Result<CellValue> {
         HdbValue::INT(i) => CellValue::Int(i.into()),
         HdbValue::BIGINT(i) => CellValue::Int(i),
         HdbValue::DECIMAL(d) => crate::data::decimal::server_decimal_cell(&d.to_string()),
-        // Through its shortest text, so 0.1 stays 0.1.
-        HdbValue::REAL(f) => CellValue::Float(f.to_string().parse().unwrap_or(f.into())),
+        HdbValue::REAL(f) => CellValue::Float(crate::data::f32_number(f)),
         HdbValue::DOUBLE(f) => CellValue::Float(f),
         HdbValue::BOOLEAN(b) => CellValue::Bool(b),
         HdbValue::STRING(s) => CellValue::String(s),

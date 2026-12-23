@@ -197,7 +197,7 @@ fn chip_width(label: &str) -> f32 {
 
 const MARGIN: f32 = 24.0;
 
-fn rgba(c: [u8; 4]) -> String {
+pub(crate) fn rgba(c: [u8; 4]) -> String {
     format!(
         "rgba({},{},{},{:.3})",
         c[0],

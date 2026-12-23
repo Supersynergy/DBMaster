@@ -166,3 +166,66 @@ fn queued_database_and_its_table_picker_take_precedence_over_release_notes() {
     assert_eq!(app.settings.last_release_notes_version, last_seen);
     assert_eq!(std::fs::read(path).unwrap(), before);
 }
+
+/// The button in the footer closes the window, as the `x` does.
+#[test]
+fn the_close_button_closes_the_notes() {
+    use eframe::egui;
+    let ctx = egui::Context::default();
+    let mut app = crate::app::state::OctaApp::new(
+        vec![],
+        Default::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
+    );
+    dbmaster::ui::theme::apply_theme(
+        &ctx,
+        app.settings.default_theme,
+        dbmaster::ui::theme::FontSettings {
+            size: app.settings.font_size,
+            body: app.settings.body_font,
+            custom_path: Some(app.settings.custom_font_path.as_str()),
+        },
+    );
+    let mut time = 0.0;
+    let mut frame = |app: &mut crate::app::state::OctaApp, events: Vec<egui::Event>| {
+        time += 0.1;
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 875.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |_ui| super::render_release_notes_dialog(app, &ctx),
+        );
+        out.textures_delta.clear();
+        let close = dbmaster::i18n::t("common.close");
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == close => {
+                Some(egui::Rect::from_min_size(t.pos, t.galley.size()).center())
+            }
+            _ => None,
+        })
+    };
+    app.pending_release_notes = true;
+    for _ in 0..3 {
+        frame(&mut app, vec![]);
+    }
+    let at = frame(&mut app, vec![]).expect("a close button");
+    frame(&mut app, vec![egui::Event::PointerMoved(at)]);
+    for pressed in [true, false] {
+        frame(
+            &mut app,
+            vec![egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    assert!(!app.pending_release_notes, "Close at {at:?} did nothing");
+}

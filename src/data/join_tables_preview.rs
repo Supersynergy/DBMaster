@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
-use super::{JoinType, join_source, keyword, text_keys};
+use super::{JoinType, compared, join_source, key_columns, keyword, text_keys};
 use crate::data::{CellValue, DataTable};
 use crate::sql::{SqlWorkspace, TableOrigin, quote_ident};
 
@@ -235,12 +235,24 @@ pub fn preflight_join_tables(
             );
         }
     }
-    let as_text = text_keys(tables, keys);
+    let projected = tables
+        .iter()
+        .enumerate()
+        .map(|(i, (_, table))| projection(table, keys).with_context(|| format!("input {}", i + 1)))
+        .collect::<Result<Vec<_>>>()?;
+    // On the clocks the join itself compares by, or the counts are not its own.
+    let plain: Vec<&DataTable> = projected.iter().collect();
+    let on_one = compared(&plain, &key_columns(&plain, keys));
+    let tables: Vec<(&str, &DataTable)> = tables
+        .iter()
+        .zip(&on_one)
+        .map(|((name, _), table)| (*name, &**table))
+        .collect();
+    let as_text = text_keys(&tables, keys);
     let mut ws = SqlWorkspace::new()?;
     ws.execute("SET threads = 2")?;
     for (i, (_, table)) in tables.iter().enumerate() {
-        let keys = projection(table, keys).with_context(|| format!("input {}", i + 1))?;
-        ws.add_table(&format!("src{i}"), &keys, TableOrigin::ActiveTab)?;
+        ws.add_table(&format!("src{i}"), table, TableOrigin::ActiveTab)?;
     }
     let out = ws
         .execute(&sql(tables.len(), keys, how, &as_text))

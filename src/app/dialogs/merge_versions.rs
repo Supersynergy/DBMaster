@@ -21,7 +21,7 @@ use egui::RichText;
 use dbmaster::data::merge_versions::{
     CellOption, Conflict, ConflictKind, MergeResult, RowStatus, merge_versions, suggest_key,
 };
-use dbmaster::data::{CellValue, ColumnInfo, DataTable, MarkColor, MarkKey};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable, MarkColor, MarkKey, compare_text};
 use dbmaster::i18n::t;
 use dbmaster::i18n::t as merge_t;
 use dbmaster::ui::settings::{
@@ -31,9 +31,10 @@ use dbmaster::ui::settings::{
 use super::super::state::OctaApp;
 use crate::app::pushdown::{ServerTask, TaskPoll, spawn_local_cancellable};
 
+#[allow(dead_code)]
 #[path = "../../data/row_key_encoding.rs"]
 mod row_key_encoding;
-use row_key_encoding::{append_field, displayed};
+use row_key_encoding::append_field;
 #[path = "../../data/merge_versions_impl.rs"]
 mod merge_impl;
 #[path = "merge_priority.rs"]
@@ -371,6 +372,13 @@ impl OctaApp {
                     .map(|r| r.name().to_string());
                 new_tab.table.source_path = Some(g.working.to_string_lossy().to_string());
                 new_tab.table.structural_changes = true;
+                // The working file holds conflict markers, so how it is
+                // written comes from our version.
+                if let Some(layout) = new_tab.table.source_layout {
+                    new_tab.csv_delimiter = layout.delimiter;
+                    new_tab.csv_decimal_comma = layout.decimal_comma;
+                    new_tab.csv_bom = layout.bom;
+                }
                 new_tab.parse_error_banner = Some(t("mergev.git_saved_note"));
             }
             None => {
@@ -423,7 +431,7 @@ fn remerge(st: &mut MergeVersionsState) {
             t("mergev.running"),
             move |_, _, _| {
                 let refs = loaded.versions.iter().collect::<Vec<_>>();
-                merge_impl::merge::<true>(loaded.original.as_ref(), &refs, &keys)
+                merge_impl::merge::<true>(loaded.original.as_ref(), &refs, &keys, |_| false)
             },
         ));
         return;
@@ -1055,3 +1063,7 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
         app.merge_versions_dialog = Some(st);
     }
 }
+
+#[cfg(test)]
+#[path = "merge_versions_tests.rs"]
+mod tests;

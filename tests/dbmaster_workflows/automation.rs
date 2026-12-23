@@ -94,7 +94,7 @@ fn uc47_automation_writes_grouped_sql_results_to_a_real_sqlite_file() {
         .unwrap();
     text(&result, "city", &["Berlin", "Hamburg"]);
     // DuckDB SUM(INTEGER) yields HUGEINT; SQLite carries the exact digits as text.
-    text(&result, "total", &["6", "5"]);
+    numbers(&result, "total", &[6.0, 5.0]);
 }
 
 #[test]

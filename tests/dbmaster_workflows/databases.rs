@@ -292,7 +292,7 @@ fn uc23_duckdb_builds_a_report_in_a_new_schema_not_the_input_csv() {
         .read_table(&warehouse, "reports.summary")
         .unwrap();
     text(&saved, "region", &["East", "West"]);
-    text(&saved, "total", &["13", "12"]);
+    numbers(&saved, "total", &[13.0, 12.0]);
     numbers(
         &DuckDbReader.read_table(&warehouse, "existing").unwrap(),
         "id",

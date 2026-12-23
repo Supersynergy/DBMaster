@@ -542,7 +542,11 @@ fn running_blank_column_exports_as_numbers_and_is_one_undo_step() {
     assert_eq!(table.undo_stack.len(), 1);
     assert!(table.undo());
     assert_eq!(table.col_count(), 2);
-    assert_eq!(table.get(1, 1), Some(&CellValue::Bool(false)));
+    assert_eq!(
+        table.get(1, 1),
+        Some(&CellValue::String("false".into())),
+        "a text column keeps the field as the file writes it"
+    );
 }
 
 #[test]

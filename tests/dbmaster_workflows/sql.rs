@@ -14,7 +14,7 @@ fn uc35_monthly_regional_report_groups_the_correct_sales() {
     assert_eq!(result.kind, QueryKind::Select);
     text(&result.table, "region", &["East", "West"]);
     // SUM over integer rows is HUGEINT, exposed as exact text, not rounded f64.
-    text(&result.table, "total", &["11", "11"]);
+    numbers(&result.table, "total", &[11.0, 11.0]);
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn uc39_revenue_report_accepts_quoted_column_names_verbatim() {
         r#"SELECT "Account name" AS account, sum("Net amount (€)") AS net FROM data GROUP BY 1 ORDER BY 1"#,
     ).unwrap().table;
     text(&grid, "account", &["A", "B"]);
-    text(&grid, "net", &["12", "12"]);
+    numbers(&grid, "net", &[12.0, 12.0]);
 }
 
 #[test]

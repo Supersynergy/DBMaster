@@ -1081,7 +1081,8 @@ fn model_import_schedules_background_comparison_above_small_tab_limit() {
         .expect("large tab scheduled")
         .start(eframe::egui::Context::default(), &app.long_tasks)
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    // Catches a hang, not a slow machine: a debug build takes 3 s, and a busy one 9.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         match job.status() {
             ModelScanStatus::Ready(lines) => {

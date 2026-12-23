@@ -565,7 +565,7 @@ fn spreadsheet_separator_normal_repair_chunk_and_paged_reads_agree() {
     let resume: ChunkResume = Default::default();
     let buffer = Arc::new(Mutex::new(Vec::new()));
     for skip_rows in 0..3 {
-        load_csv_rows_chunk(&path, b';', ChunkSpec { skip_rows, max_rows: 1, num_cols: 3, charset: None },
+        load_csv_rows_chunk(&path, b';', ChunkSpec { skip_rows, max_rows: 1, num_cols: 3, charset: None, as_written: Vec::new() },
             ChunkSink {
                 buffer: buffer.clone(), done: Arc::new(AtomicBool::new(false)),
                 exhausted: Arc::new(AtomicBool::new(false)), resume: resume.clone(),
@@ -580,11 +580,14 @@ fn spreadsheet_separator_normal_repair_chunk_and_paged_reads_agree() {
     assert_eq!(page.get(0, 0).unwrap().to_string(), "1002");
     assert_eq!(page.get(0, 1).unwrap().to_string(), "West");
 
-    // Repair must report the original physical line, not the offset in the body.
+    // A row of another length is no defect, whatever ends the lines: it is padded.
     for ending in ["\n", "\r\n", "\r"] {
         fs::write(&path, format!("sep=;{ending}id;company{ending}1001;First{ending}{ending}just_one_column{ending}")).unwrap();
-        let plan = analyze_delimited(&path, b';').unwrap();
-        assert!(plan.issues.iter().any(|issue| issue.contains("line 5")), "{ending:?}: {:?}", plan.issues);
+        assert!(analyze_delimited(&path, b';').is_none(), "{ending:?}");
+        let table = CsvReader.read_file(&path).unwrap();
+        assert_eq!((table.row_count(), table.col_count()), (2, 2), "{ending:?}");
+        assert_eq!(table.get(1, 0).unwrap().to_string(), "just_one_column");
+        assert_eq!(table.get(1, 1), Some(&dbmaster::data::CellValue::Null));
     }
 
     let mismatch = dir.path().join("not-tab.tsv");

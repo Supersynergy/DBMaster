@@ -11,6 +11,7 @@ use dbmaster::ui::table_view::TableViewState;
 use super::state::{OctaApp, TabState};
 
 mod compare;
+mod emptied_save;
 mod lakehouse;
 pub(crate) mod large_save;
 mod open_as;
@@ -230,16 +231,6 @@ pub(crate) fn lead_file_binding(
         .then(|| crate::app::native_source::SourceVersion::read(&canonical).ok())
         .flatten();
     Some((path.to_owned(), canonical, version))
-}
-
-/// Whether the file starts with the UTF-8 byte order mark.
-pub(crate) fn starts_with_bom(path: &std::path::Path) -> bool {
-    use std::io::Read;
-    let mut head = [0u8; 3];
-    std::fs::File::open(path)
-        .and_then(|mut f| f.read_exact(&mut head))
-        .is_ok()
-        && head == *b"\xEF\xBB\xBF"
 }
 
 /// Background-load remaining Parquet rows after the initial batch.
@@ -1182,9 +1173,10 @@ impl OctaApp {
             // Set again by the number pass when the file turns out European.
             tab.csv_decimal_comma = false;
             tab.csv_bom = matches!(tab.table.format_name.as_deref(), Some("CSV" | "TSV"))
-                && starts_with_bom(&path);
+                && formats::csv_reader::starts_with_bom(&path);
             tab.csv_save_choice = None;
             tab.zone_answer = None;
+            tab.emptied_ok.clear();
 
             let file_size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             if self.settings.raw_view_allows(file_size) {
@@ -1313,11 +1305,13 @@ impl OctaApp {
             // read from pictures, or not read, so the table never looks
             // more complete or more certain than it is.
             tab.parse_error_banner = dbmaster::formats::ocr::note(&path)
-                .or_else(|| dbmaster::formats::log::unmatched_note(&tab.table));
+                .or_else(|| dbmaster::formats::log::unmatched_note(&tab.table))
+                .or_else(|| dbmaster::formats::csv_reader::longer_rows_note(&tab.table));
             tab.json_value = None;
             tab.yaml_value = None;
             tab.json_tree_expanded.clear();
-            tab.json_tree_rows = None;
+            tab.json_graph = Default::default();
+            tab.tree_changed();
             tab.json_nested_docs.clear();
             // A notebook is a JSON file too, so it gets the tree beside its
             // Notebook view.

@@ -1,6 +1,35 @@
 ## What's new in this build
 
-**Check older Parquet and Arrow files.** Up to 0.22.2, saving or converting to these formats could leave dates and times empty if they were written with a `T` or a time zone, such as `2026-01-15T14:30:00Z`. Convert those files again from the original.
+DBMaster 0.23.1 mainly fixes places where a save, a conversion or a change of type altered values without saying so.
+
+**Convert these files again from the original.** Up to 0.23.0 they lost part of their values:
+
+- Parquet and Arrow with times finer than a millisecond: only three decimals were kept.
+- ORC with decimals between -1 and 0: the minus sign was lost.
+- dBASE `F` fields and shapefile attributes: `1234567.891` was read as `1234567.875`.
+- Binary cells in JSON, JSON Lines, YAML and TOML: the file holds `<3 bytes>` instead of the bytes.
+- Up to 0.22.2 only: Parquet and Arrow with dates written with a `T` or a time zone, such as `2026-01-15T14:30:00Z`.
+
+**Connections without TLS need `http://` in front of the host.** Elasticsearch, OpenSearch and ClickHouse use HTTPS otherwise. DBMaster sends a password over plain HTTP to another computer only if you allow it in the connection.
+
+### Saving
+
+- If a value does not fit the type of its column, DBMaster lists the columns and asks before it leaves cells empty.
+- A failed save keeps the old file. The new one replaces it only when it is complete.
+- CSV rows with more values than the header keep them in added columns.
+- Text columns of a CSV stay as the file writes them, such as `TRUE`, `1.50` or `1e3`.
+- **Change type** refuses a column with leading zeros. It used to turn `01067` into 1067.
+- Renaming a column of an Excel table also updates the formulas that use it.
+- Closing waits for a running upload.
+
+### Added
+
+- **View > Graph** shows JSON and YAML as connected boxes and saves the picture as PDF, PNG or SVG.
+- HDF5 files list every dataset, not just the first.
+- **Classify with Jev** can use a server of your own.
+- Joining tables compares times in different time zones by the moment, not by the clock shown. **Settings > SQL** changes that.
+
+## New in 0.23.0
 
 DBMaster 0.23.0 adds more database connections and opens tables from Word documents. When editing an Excel file, DBMaster can save individual cells without rewriting the other worksheets.
 
