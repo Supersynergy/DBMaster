@@ -157,7 +157,7 @@ exports the same DDL as the same table with zero filter.
 
 ## See also
 
-- [`octa --export-schema`](../cli/export-schema.md): the same feature
+- [`dbmaster --export-schema`](../cli/export-schema.md): the same feature
   from the command line.
 - [MCP `export_schema` tool](../mcp/tools/export_schema.md): the same
   renderers over MCP, with multi-table support.

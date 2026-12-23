@@ -7,8 +7,8 @@
 
 use anyhow::Result;
 
-use octa::api::{self, client};
-use octa::ui::settings::{AppSettings, api_secrets};
+use dbmaster::api::{self, client};
+use dbmaster::ui::settings::{AppSettings, api_secrets};
 
 use super::OutputFormat;
 use super::output::write_table;

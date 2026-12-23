@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use egui::{Color32, Stroke};
 
-use octa::ui::theme::ThemeMode;
+use dbmaster::ui::theme::ThemeMode;
 
 use super::state::OctaApp;
 
@@ -147,7 +147,7 @@ impl OctaApp {
             self.theme_mode = ThemeMode::Rainbow;
             self.apply_app_theme(ctx);
             // Invalidate the cached textures so `ensure_logo_textures` swaps
-            // to the rainbow rosette (`assets/octa-random.svg`) on the next
+            // to the rainbow rosette (`assets/dbmaster-random.svg`) on the next
             // frame. `resolved_icon` is left untouched so leaving Rainbow
             // restores the user's configured icon.
             self.logo_texture = None;

@@ -5,8 +5,8 @@
 //! nothing). Values are selectable so they can be copied.
 
 use eframe::egui;
-use octa::db::write_back::{ConflictKind, Resolution, RowConflict, apply_resolutions};
-use octa::i18n::t;
+use dbmaster::db::write_back::{ConflictKind, Resolution, RowConflict, apply_resolutions};
+use dbmaster::i18n::t;
 
 use crate::app::state::OctaApp;
 
@@ -20,9 +20,9 @@ pub(crate) struct DbConflictsState {
     pub(crate) columns_added: bool,
 }
 
-fn cell_text(v: &octa::data::CellValue) -> String {
+fn cell_text(v: &dbmaster::data::CellValue) -> String {
     match v {
-        octa::data::CellValue::Null => t("db_conflicts.null"),
+        dbmaster::data::CellValue::Null => t("db_conflicts.null"),
         other => other.to_string(),
     }
 }
@@ -57,7 +57,7 @@ pub(crate) fn render_db_conflicts_dialog(app: &mut OctaApp, ctx: &egui::Context)
     }
     let busy = app.db_write_back_job.is_some();
     let (mut save, mut cancel) = (false, false);
-    let default_pos = octa::ui::dialog_chrome::center_on_first_show(ctx, egui::vec2(640.0, 480.0));
+    let default_pos = dbmaster::ui::dialog_chrome::center_on_first_show(ctx, egui::vec2(640.0, 480.0));
     egui::Window::new(t("db_conflicts.title"))
         .collapsible(false)
         .resizable(true)
@@ -70,7 +70,7 @@ pub(crate) fn render_db_conflicts_dialog(app: &mut OctaApp, ctx: &egui::Context)
                 "db_conflicts.intro"
             }));
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .button(t("db_conflicts.all_mine"))
                     .on_hover_text(t("db_conflicts.all_mine_hint"))
@@ -137,7 +137,7 @@ pub(crate) fn render_db_conflicts_dialog(app: &mut OctaApp, ctx: &egui::Context)
                         }
                     }
                     let [(mine_l, mine_h), (theirs_l, theirs_h)] = choice_labels(&conflict.kind);
-                    octa::ui::control_row::control_line(ui, |ui| {
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
                         ui.radio_value(&mut st.choices[i], Resolution::KeepMine, t(mine_l))
                             .on_hover_text(t(mine_h));
                         ui.radio_value(&mut st.choices[i], Resolution::TakeTheirs, t(theirs_l))
@@ -147,7 +147,7 @@ pub(crate) fn render_db_conflicts_dialog(app: &mut OctaApp, ctx: &egui::Context)
                 }
             });
             ui.separator();
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .add_enabled(!busy, egui::Button::new(t("db_conflicts.save")))
                     .on_hover_text(t("db_conflicts.save_hint"))

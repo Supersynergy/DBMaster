@@ -1,15 +1,15 @@
-//! `octa --compare-schemas FILE_A FILE_B` - diff the column schemas of
+//! `dbmaster --compare-schemas FILE_A FILE_B` - diff the column schemas of
 //! two files and print the result to stdout.
 //!
 //! Reads only the schemas (no row data) through the format registry,
-//! then delegates to the pure `octa::data::compare_schemas` function.
+//! then delegates to the pure `dbmaster::data::compare_schemas` function.
 //! Output goes through `cli::output::write_table` so the user's
 //! `-f / --format {tsv|json|csv}` choice carries through.
 
 use std::path::PathBuf;
 
-use octa::data::compare_schemas::{SchemaDiff, compare_schemas};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::compare_schemas::{SchemaDiff, compare_tables};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -23,7 +23,7 @@ pub fn run(
 ) -> anyhow::Result<()> {
     let dt_a = super::read_one(&path_a, table_a.as_deref())?;
     let dt_b = super::read_one(&path_b, table_b.as_deref())?;
-    let diff = compare_schemas(&dt_a.columns, &dt_b.columns);
+    let diff = compare_tables(&dt_a, &dt_b);
     let table = build_diff_table(&diff);
     write_table(&table, format)?;
     Ok(())

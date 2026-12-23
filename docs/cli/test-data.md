@@ -5,8 +5,8 @@ numbers and dates drawn from the real spread, fake names, emails, IBANs and
 IDs, code-like text in the same shape, and empty cells at the real rate.
 
 ```sh
-octa --test-data customers.csv --test-data-rows 20 --seed 7
-octa --test-data customers.csv orders.csv --test-data-out testdata/
+dbmaster --test-data customers.csv --test-data-rows 20 --seed 7
+dbmaster --test-data customers.csv orders.csv --test-data-out testdata/
 ```
 
 Several files are generated **together**: when one points at another (an

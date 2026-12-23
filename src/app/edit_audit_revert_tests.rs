@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{CellValue, ColumnInfo};
+use dbmaster::data::{CellValue, ColumnInfo};
 
 fn three_edits() -> DataTable {
     let mut t = DataTable::empty();

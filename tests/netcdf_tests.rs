@@ -1,8 +1,8 @@
 mod common;
 
 use common::{ensure_fixtures, fixture_path};
-use octa::data::CellValue;
-use octa::formats::FormatRegistry;
+use dbmaster::data::CellValue;
+use dbmaster::formats::FormatRegistry;
 
 #[test]
 fn netcdf_reader_loads_two_variables_into_columns() {

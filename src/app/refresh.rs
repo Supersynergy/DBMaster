@@ -10,7 +10,7 @@
 
 use eframe::egui;
 
-use octa::ui::settings::RefreshBehaviour;
+use dbmaster::ui::settings::RefreshBehaviour;
 
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -152,7 +152,7 @@ impl OctaApp {
         };
         if tab.refresh_source().is_none() {
             self.status_message =
-                Some((octa::i18n::t("refresh.nothing"), std::time::Instant::now()));
+                Some((dbmaster::i18n::t("refresh.nothing"), std::time::Instant::now()));
             return;
         }
         match self.settings.refresh_behaviour {
@@ -197,7 +197,7 @@ impl OctaApp {
             else {
                 self.reload_target = None;
                 self.status_message = Some((
-                    octa::i18n::t("api.connection_gone"),
+                    dbmaster::i18n::t("api.connection_gone"),
                     std::time::Instant::now(),
                 ));
                 return;
@@ -247,7 +247,7 @@ impl OctaApp {
                 a.return_to = None;
             }
             self.status_message = Some((
-                octa::i18n::t("refresh.dropped_edits"),
+                dbmaster::i18n::t("refresh.dropped_edits"),
                 std::time::Instant::now(),
             ));
             return ReloadSlot::Dropped;
@@ -285,7 +285,7 @@ impl OctaApp {
         if let Some(a) = tab.auto_refresh.as_mut() {
             a.before = Some(std::mem::replace(
                 &mut old.table,
-                octa::data::DataTable::empty(),
+                dbmaster::data::DataTable::empty(),
             ));
         }
         tab.custom_tab_label = old.custom_tab_label;
@@ -400,10 +400,8 @@ impl OctaApp {
             re(&mut d.tab_a)?;
             re(&mut d.tab_b)
         });
-        keep(&mut self.referential_dialog, |d| {
-            re(&mut d.parent_tab)?;
-            re(&mut d.child_tab)
-        });
+        // Referential picks keep stable TabIds. Removed tabs no longer resolve
+        // in that dialog, so it can ask for a replacement without retargeting.
         keep(&mut self.join_diag_dialog, |d| {
             re(&mut d.left_tab)?;
             re(&mut d.right_tab)

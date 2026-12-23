@@ -102,7 +102,7 @@ this to the repository's `.gitattributes`:
 and tell git what `octa` means:
 
 ```bash
-git config merge.octa.driver "octa --merge %A %B --merge-original %O --merge-key id --merge-out %A --merge-format %P"
+git config merge.octa.driver "dbmaster --merge %A %B --merge-original %O --merge-key id --merge-out %A --merge-format %P"
 ```
 
 Replace `id` with your key column. `--merge-format %P` is needed
@@ -114,7 +114,7 @@ there.
 ## Command line
 
 ```bash
-octa --merge march_anna.csv march_ben.csv march_carla.csv \
+dbmaster --merge march_anna.csv march_ben.csv march_carla.csv \
      --merge-original march.csv --merge-key id --merge-out march_merged.csv
 ```
 

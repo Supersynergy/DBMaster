@@ -1,6 +1,6 @@
 use super::*;
 use crate::mcp::tools::{TableSnapshot, ToolContext};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 use std::sync::{Arc, Mutex};
 
 fn ctx_with_tab(unlocked: bool) -> ToolContext {

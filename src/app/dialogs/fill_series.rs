@@ -1,6 +1,6 @@
 //! "Fill series" dialog: fill the selected cells with numbers, an ID's
 //! counter, dates or a repeated pattern. The values come from
-//! `octa::data::fill_series`; writing goes through `CellValue::parse_like`,
+//! `dbmaster::data::fill_series`; writing goes through `CellValue::parse_like`,
 //! the paste path, so a column's type rules still apply, and the whole fill
 //! is one undo step.
 
@@ -9,12 +9,12 @@ use std::time::Instant;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::fill_series::{self as engine, DateUnit, FillError, FillKind, FillSpec};
-use octa::data::{CellValue, DataTable, ViewMode};
-use octa::i18n::t;
-use octa::ui::control_row::{control_grid, control_row, control_text_edit};
-use octa::ui::menu_entry::disabled_tip;
-use octa::ui::settings::{
+use dbmaster::data::fill_series::{self as engine, DateUnit, FillError, FillKind, FillSpec};
+use dbmaster::data::{CellValue, DataTable, ViewMode};
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::{control_grid, control_row, control_text_edit};
+use dbmaster::ui::menu_entry::disabled_tip;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -177,7 +177,7 @@ fn series_text(
 fn destination_value(table: &DataTable, row: usize, col: usize, text: String) -> CellValue {
     match table.get(row, col) {
         Some(CellValue::Null) | None => {
-            octa::data::convert_value(&CellValue::String(text), &table.columns[col].data_type)
+            dbmaster::data::convert_value(&CellValue::String(text), &table.columns[col].data_type)
         }
         Some(existing) => CellValue::parse_like(existing, &text),
     }
@@ -437,7 +437,7 @@ pub(crate) fn render_fill_series_dialog(app: &mut OctaApp, ctx: &egui::Context) 
                     Err(e) => Some(error_text(&st.spec, e)),
                 };
                 if let Some(e) = error.as_ref().or(st.error.as_ref()) {
-                    octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                    dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
                 }
                 error
             })

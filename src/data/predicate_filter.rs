@@ -3,12 +3,11 @@
 //! `TabState.column_filters` is a set of allowed values per column, which can
 //! say "country is DE" but cannot say "amount over 1000". Rather than growing
 //! a second comparison engine, every decision here delegates to
-//! `conditional_format::rule_matches`, so the operators, the numeric coercion
+//! `conditional_format::value_matches`, so the operators, the numeric coercion
 //! and the case handling stay defined in exactly one place.
 
 use crate::data::DataTable;
-use crate::data::MarkColor;
-use crate::data::conditional_format::{CondOp, CondRule, rule_matches};
+use crate::data::conditional_format::{CondOp, value_matches};
 
 /// One condition on one column. A tab's filters are ANDed together.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,17 +36,7 @@ impl PredicateFilter {
 
 /// Does one cell satisfy the filter?
 pub fn matches(filter: &PredicateFilter, cell: &str) -> bool {
-    // `CondRule` carries a colour this path never reads; reusing the struct is
-    // what keeps one comparison engine. `MarkColor` has no `Default`, so pick
-    // any variant.
-    let rule = CondRule {
-        column: Some(filter.col),
-        op: filter.op,
-        value: filter.value.clone(),
-        color: MarkColor::Red,
-        case_sensitive: filter.case_sensitive,
-    };
-    rule_matches(&rule, cell)
+    value_matches(filter.op, &filter.value, filter.case_sensitive, cell)
 }
 
 /// Does the row satisfy every filter? An out-of-range column never passes:

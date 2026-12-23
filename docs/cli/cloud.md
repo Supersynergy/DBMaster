@@ -8,7 +8,7 @@ behave identically.
 
 A URL is matched against your saved connections (`Settings > Cloud storage`)
 first, so its endpoint, region and credentials apply. If none covers the URL,
-Octa falls back to the ambient chain, exactly as `octa --mcp` does:
+Octa falls back to the ambient chain, exactly as `dbmaster --mcp` does:
 
 - **S3**: `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, or a cached SSO session
 - **Azure**: `az login`, plus `AZURE_STORAGE_ACCOUNT` (an `az://` URL cannot
@@ -21,7 +21,7 @@ Octa falls back to the ambient chain, exactly as `octa --mcp` does:
 - **WebDAV**: `davs://host/path/file.parquet` needs a saved connection, since
   the URL cannot carry the user name and app password.
 
-`octa --list-connections` prints what is saved (names and targets only, never
+`dbmaster --list-connections` prints what is saved (names and targets only, never
 secrets), for both cloud and database connections. See
 [Managing connections](#managing-connections) to add and remove them without
 the Settings dialog.
@@ -29,9 +29,9 @@ the Settings dialog.
 ## Browsing
 
 ```bash
-octa --cloud-ls s3://bucket/prefix/        # one folder level
-octa --cloud-ls s3://bucket/ --recursive   # flatten everything (cap 100,000)
-octa --cloud-ls gs://bucket/ -f json       # any --format works
+dbmaster --cloud-ls s3://bucket/prefix/        # one folder level
+dbmaster --cloud-ls s3://bucket/ --recursive   # flatten everything (cap 100,000)
+dbmaster --cloud-ls gs://bucket/ -f json       # any --format works
 ```
 
 The listing is a normal Octa table: `type`, `name`, `key`, `size`, `modified`,
@@ -40,33 +40,34 @@ so `-f json` or `-f csv` pipes straight into other tools.
 ## Download and upload
 
 ```bash
-octa --cloud-get s3://bucket/data.parquet --out ./data.parquet
-octa --cloud-put ./data.parquet --to s3://bucket/data.parquet
+dbmaster --cloud-get s3://bucket/data.parquet --out ./data.parquet
+dbmaster --cloud-put ./data.parquet --to s3://bucket/data.parquet
 ```
 
 Read actions also accept a cloud URL directly, so you rarely need
 `--cloud-get`:
 
 ```bash
-octa --schema s3://bucket/data.parquet
-octa --sql s3://bucket/sales.parquet -q 'SELECT count(*) FROM data'
+dbmaster --schema s3://bucket/data.parquet
+dbmaster --sql s3://bucket/sales.parquet -q 'SELECT count(*) FROM data'
 ```
 
 ## Copy, move, delete
 
 ```bash
-octa --cloud-copy s3://a/data.csv --to s3://a/backup/data.csv
-octa --cloud-copy s3://a/data/  --to gs://b/backup/      # folder, across clouds
-octa --cloud-move s3://a/old.csv --to s3://a/archive/old.csv
-octa --cloud-delete s3://a/old.csv
-octa --cloud-delete s3://a/scratch/ --recursive
+dbmaster --cloud-copy s3://a/data.csv --to s3://a/backup/data.csv
+dbmaster --cloud-copy s3://a/data/  --to gs://b/backup/      # folder, across clouds
+dbmaster --cloud-move s3://a/old.csv --to s3://a/archive/old.csv
+dbmaster --cloud-delete s3://a/old.csv
+dbmaster --cloud-delete s3://a/scratch/ --recursive
 ```
 
 A source ending in `/` is a folder and the operation is recursive; the folder's
 shape is recreated under the destination.
 
 **Within one bucket** the provider copies server-side: no bytes pass through
-Octa, so a 100 GB object costs one API call. **Across buckets, accounts or
+Octa, so a 100 GB object costs one API call. An SFTP server has no copy of
+its own, so a copy within one is streamed too. **Across buckets, accounts or
 providers** the object is streamed in 8 MiB blocks into a multipart upload, so
 memory stays flat whatever the size. The command reports which path ran:
 
@@ -86,6 +87,28 @@ copied 42 object(s), 10485760 bytes (streamed)
     Unless the bucket has versioning enabled, a deleted object is gone. There is
     no trash. `--cloud-move` to an archive prefix is the reversible option.
 
+## Earlier versions
+
+A bucket with versioning on (S3, Azure Blob Storage, Google Cloud Storage)
+keeps every version a change replaces. `--versions` lists them for one file,
+newest first, and `--version-id` reads one:
+
+```bash
+dbmaster --cloud-ls s3://bucket/sales.csv --versions
+dbmaster --cloud-get s3://bucket/sales.csv --version-id 3HL4kqtJlcpX --out ./sales-old.csv
+dbmaster --cloud-copy s3://bucket/sales.csv --version-id 3HL4kqtJlcpX --to s3://bucket/sales.csv
+```
+
+The listing has `version_id`, `modified`, `size` and `current`. The id is the
+provider's own: an S3 version id, an Azure version id (a time stamp), a Google
+Cloud generation number. `--cloud-copy` with `--version-id` copies that version
+of one file, read once and written once; onto the file's own address it
+restores it, and the bucket keeps what the file held until then as a version.
+`--version-id` does not go with `--cloud-move` (moving a version would delete
+the file it came from), and `--versions` takes no `--recursive`. A store
+without versions (SFTP, WebDAV, Hugging Face, or a bucket with versioning off)
+says so.
+
 ## Exit codes
 
 `0` on success, `1` on any failure (bad URL, missing credentials, refusal). The
@@ -100,53 +123,76 @@ a single line:
 
 ```bash
 export S3_KEY='AKIAEXAMPLE:wJalrXUtnFEMI/K7MDENG'
-octa --add-connection 'kind=s3,name=prod,bucket=my-bucket,region=eu-central-1,allow_writes=true' \
+dbmaster --add-connection 'kind=s3,name=prod,bucket=my-bucket,region=eu-central-1,allow_writes=true' \
      --secret-env S3_KEY
 
-octa --add-connection 'kind=postgres,name=warehouse,host=db.internal,database=analytics,user=reader' \
+dbmaster --add-connection 'kind=postgres,name=warehouse,host=db.internal,database=analytics,user=reader' \
      --secret-env PGPASSWORD
 
-octa --add-connection 'kind=duckdb,name=warehouse_file,file=/data/warehouse.duckdb'
-octa --add-connection 'kind=sqlite,name=app,file=/srv/app/app.sqlite,allow_writes=true'
+dbmaster --add-connection 'kind=duckdb,name=warehouse_file,file=/data/warehouse.duckdb'
+dbmaster --add-connection 'kind=sqlite,name=app,file=/srv/app/app.sqlite,allow_writes=true'
 
-octa --remove-connection warehouse
+dbmaster --remove-connection warehouse
 ```
+
+A spec whose name matches a saved connection, ignoring capitals, updates that
+connection. `--remove-connection` takes a name or an id. A name two saved
+connections share is refused and nothing is removed, so use the id that
+`--list-connections` prints.
 
 SFTP and WebDAV take their own keys. `auth=` is `agent` (the default),
 `password` or `key` (with `key=` naming the private key file); the secret
 variable then holds the password or the key's passphrase:
 
 ```bash
-octa --add-connection "kind=sftp,name=Files,host=files.example.com,user=anna,auth=agent"
-octa --add-connection "kind=sftp,name=Box,host=u123.example.de,port=23,user=u123,auth=password" --secret-env SFTP_PW
-octa --add-connection "kind=webdav,name=Cloud,url=https://cloud.example.com/remote.php/dav/files/anna/,user=anna" --secret-env NC_APP_PW
+dbmaster --add-connection "kind=sftp,name=Files,host=files.example.com,user=anna,auth=agent"
+dbmaster --add-connection "kind=sftp,name=Box,host=u123.example.de,port=23,user=u123,auth=password" --secret-env SFTP_PW
+dbmaster --add-connection "kind=webdav,name=Cloud,url=https://cloud.example.com/remote.php/dav/files/anna/,user=anna" --secret-env NC_APP_PW
 ```
+
+A Hugging Face dataset takes `dataset=` (its `owner/name`, or its web
+address) and optionally `revision=`; a private or gated one needs a token in
+the secret variable. Datasets are read-only, so `allow_writes` is refused:
+
+```bash
+dbmaster --add-connection "kind=hf,name=GLUE,dataset=nyu-mll/glue"
+dbmaster --add-connection "kind=hf,name=Ours,dataset=acme/sales,revision=v2" --secret-env HF_TOKEN
+```
+
+A public dataset needs no connection at all:
+`dbmaster --head hf://datasets/nyu-mll/glue/cola/train-00000-of-00001.parquet`.
 
 **The secret is never a command-line argument.** `--secret-env` names an
 environment variable and the value is read from there, so it stays out of `ps`
 output, shell history and any process listing.
 
-| Field              | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-|--------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `kind=`            | Cloud: `s3`, `azure`, `gcs`, `sftp`, `webdav`. Database: `postgres`, `mysql`, `mssql`, `oracle`, `redshift`, `clickhouse`, `exasol`, `trino`, `athena`, `snowflake`, `databricks`, `bigquery`, `duckdb`, `sqlite`.                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `name=`            | What you will refer to it as. Required.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Cloud keys         | `bucket`, `region`, `endpoint`, `prefix`, `account`, `profile`, `account_level`, `anonymous`, `allow_writes`, `force_path_style`, `allow_http`, `parallel` (any kind: how many objects at once in a folder copy, move, delete, union or comparison, default the Settings value). SFTP: `host`, `port`, `user`, `auth`, `key`, `accept_new_host_key`, `prefix`. WebDAV: `url`, `user`.                                                                                                                                                                                                                                 |
-| Database keys      | `host`, `port`, `database`, `user`, `allow_writes`, `query_timeout`. On Oracle, `database=` is the service name; on Trino the default catalog; on Athena the Glue database; on Databricks the SQL warehouse id; on BigQuery the project id. PostgreSQL, Redshift and MySQL also take `sslmode` (`disable`, `prefer`, `require`, `verify-ca`, `verify-full`, or MySQL's `disabled`, `preferred`, `required`, `verify_identity`, in any case), `sslrootcert` (the CA file) and `hostaddr` (an IP address to dial instead of `host`); see [Encryption (SSL mode)](../usage/database-connections.md#encryption-ssl-mode). |
-| File database keys | `file` (the path, which must exist) and `allow_writes`. Any other key is refused, and so is `--secret-env`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Field              | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+|--------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `kind=`            | Cloud: `s3`, `azure`, `gcs`, `sftp`, `webdav`, `hf`. Database: `postgres`, `mysql`, `mssql`, `oracle`, `redshift`, `cockroachdb`, `yugabytedb`, `hana`, `mongodb`, `cassandra`, `elasticsearch`, `opensearch`, `dynamodb`, `cosmosdb`, `firestore`, `clickhouse`, `exasol`, `trino`, `athena`, `snowflake`, `databricks`, `bigquery`, `duckdb`, `sqlite`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `name=`            | What you will refer to it as. Required.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Cloud keys         | `bucket`, `region`, `endpoint`, `prefix`, `account`, `profile`, `account_level`, `anonymous`, `allow_writes`, `force_path_style`, `allow_http`, `parallel` (any kind: how many objects at once in a folder copy, move, delete, union or comparison, default the Settings value). SFTP: `host`, `port`, `user`, `auth`, `key`, `accept_new_host_key`, `prefix`. WebDAV: `url`, `user`. Hugging Face: `dataset`, `revision`, `endpoint` (a mirror).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Database keys      | `host`, `port`, `database`, `user`, `allow_writes`, `query_timeout`. On Oracle, `database=` is the service name; on Trino the default catalog; on Athena the Glue database; on Databricks the SQL warehouse id; on BigQuery the project id; on SAP HANA the tenant database; on Cassandra the keyspace; on DynamoDB the AWS region; on Firestore the Google Cloud project. DynamoDB and Firestore take `host=` only for DynamoDB Local or the emulator; Cosmos DB takes the account address. On DynamoDB `user=` is the access key id. A spec value cannot hold a comma, so `host=` names one server; a MongoDB replica set or Cassandra cluster with several listed servers is set up in Settings (one Cassandra node is enough, it announces the rest). MongoDB also takes `srv=true` for a `mongodb+srv` address and `authsource=` (the auth database, default `admin`). BigQuery also takes `billing_project=`, the project queries run in and are billed to (default the `database=` project; a public dataset such as `bigquery-public-data` needs your own project here). BigQuery and Firestore sign in with Application Default Credentials. PostgreSQL, Redshift, CockroachDB, YugabyteDB, MySQL, SAP HANA, MongoDB and Cassandra also take `sslmode` (`disable`, `prefer`, `require`, `verify-ca`, `verify-full`, or MySQL's `disabled`, `preferred`, `required`, `verify_identity`, in any case), `sslrootcert` (the CA file) and `hostaddr` (an IP address to dial instead of `host`); see [Encryption (SSL mode)](../usage/database-connections.md#encryption-ssl-mode). |
+| File database keys | `file` (the path, which must exist) and `allow_writes`. Any other key is refused, and so is `--secret-env`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 What the secret variable should hold:
 
-| Connection | Value                                                                             |
-|------------|-----------------------------------------------------------------------------------|
-| Database   | The password.                                                                     |
-| S3         | `ACCESS_KEY_ID:SECRET_ACCESS_KEY`, optionally `:SESSION_TOKEN`.                   |
-| Azure      | The storage account key, or a SAS token (recognised by its `sig=`).               |
-| GCS        | Nothing: GCS uses application-default credentials. Add it without `--secret-env`. |
-| SFTP       | The password, or the private key's passphrase. Nothing for `auth=agent`.          |
-| WebDAV     | The (app) password.                                                               |
+| Connection   | Value                                                                             |
+|--------------|-----------------------------------------------------------------------------------|
+| Database     | The password. DynamoDB: the secret access key. Cosmos DB: the account key.        |
+| S3           | `ACCESS_KEY_ID:SECRET_ACCESS_KEY`, optionally `:SESSION_TOKEN`.                   |
+| Azure        | The storage account key, or a SAS token (recognised by its `sig=`).               |
+| GCS          | Nothing: GCS uses application-default credentials. Add it without `--secret-env`. |
+| SFTP         | The password, or the private key's passphrase. Nothing for `auth=agent`.          |
+| WebDAV       | The (app) password.                                                               |
+| Hugging Face | An access token. Nothing for a public dataset.                                    |
 
 Any of them also accepts the JSON form Octa stores internally, for cases the
 shorthand does not cover.
+
+A GCS connection can also hold an HMAC key pair, which only Delta and Iceberg
+tables in a [library](../usage/libraries.md#delta-iceberg-and-lance-tables)
+use: give it as `ACCESS_ID:SECRET` in a variable named by `--hmac-env`. Like
+`--secret-env`, it never appears on the command line.
 
 ### Behaviour worth knowing
 
@@ -182,16 +228,16 @@ error: no config directory: set OCTA_CONFIG_DIR to a writable path
 ```
 
 `OCTA_CONFIG_DIR` overrides the lot, on every platform, and is used verbatim (no
-`octa` subdirectory appended):
+`dbmaster` subdirectory appended):
 
 ```bash
 docker run --rm \
-  -e OCTA_CONFIG_DIR=/config -v "$PWD/octa-config:/config" \
-  -v "$PWD:/data" octa --list-connections
+  -e OCTA_CONFIG_DIR=/config -v "$PWD/dbmaster-config:/config" \
+  -v "$PWD:/data" dbmaster --list-connections
 ```
 
 The official image sets `OCTA_CONFIG_DIR=/config` already, so
-`-v ./octa-config:/config` is enough.
+`-v ./dbmaster-config:/config` is enough.
 
 ### No OS keyring: `OCTA_NO_KEYRING`
 
@@ -213,5 +259,5 @@ it into an image layer.
 
 ## See also
 
-- In the app: [Cloud Storage](../usage/cloud-storage.md), [Cloud Inventory](../usage/cloud-inventory.md)
+- In the app: [Cloud Storage](../usage/cloud-storage.md), [Cloud Inventory](../usage/cloud-inventory.md), [Earlier Versions](../usage/earlier-versions.md#files-in-cloud-storage)
 - MCP: [`list_objects`](../mcp/tools/list_objects.md), [`copy_object`](../mcp/tools/copy_object.md), [`move_object`](../mcp/tools/move_object.md), [`delete_object`](../mcp/tools/delete_object.md)

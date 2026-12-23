@@ -1,7 +1,7 @@
 use super::*;
-use octa::data::chart::{ChartConfig, ChartKind};
-use octa::data::{CellValue, ColumnInfo, SearchMode};
-use octa::db::{DEFAULT_QUERY_TIMEOUT_SECS, DbAuth, DbEngine};
+use dbmaster::data::chart::{ChartConfig, ChartKind};
+use dbmaster::data::{CellValue, ColumnInfo, SearchMode};
+use dbmaster::db::{DEFAULT_QUERY_TIMEOUT_SECS, DbAuth, DbEngine};
 
 use crate::app::state::DbOrigin;
 
@@ -21,6 +21,9 @@ fn conn() -> DbConnection {
         athena_workgroup: None,
         athena_output_location: None,
         datetimeoffset_as_timestamp: false,
+        billing_project: None,
+        srv: false,
+        auth_database: None,
         query_timeout_secs: DEFAULT_QUERY_TIMEOUT_SECS,
         ssh: None,
         tls: Default::default(),

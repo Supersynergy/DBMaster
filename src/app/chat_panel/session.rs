@@ -4,21 +4,61 @@ use eframe::egui;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 use crate::app::chat::providers::{self, make_provider};
 use crate::app::chat::session::ChatSessionState;
 use crate::app::chat::{agent, build_system_prompt, persist, tools};
 use crate::app::state::OctaApp;
 use crate::ui::settings::{ChatProviderKind, chat_profiles};
-use octa::ui::status_bar::format_number;
+use dbmaster::ui::status_bar::format_number;
 
 use super::profile_api_key;
 use super::writing_ui;
 
 impl OctaApp {
+    /// The gate of a turn: the chat's book, the boxes unticked in Settings,
+    /// the turn's Cancel, and a wake-up for the question window.
+    pub(crate) fn consent_gate(
+        &self,
+        cancel: Arc<AtomicBool>,
+        ctx: &egui::Context,
+    ) -> crate::mcp::tools::consent::ConsentGate {
+        let ctx = ctx.clone();
+        crate::mcp::tools::consent::ConsentGate::new(
+            self.chat.consent.clone(),
+            self.settings.assistant_without_asking.iter().cloned(),
+            cancel,
+            Arc::new(move || ctx.request_repaint()),
+        )
+    }
+
+    /// The turn's "Start this run?" door, with the same Stop and wake-up.
+    pub(crate) fn run_gate(
+        &self,
+        cancel: Arc<AtomicBool>,
+        ctx: &egui::Context,
+    ) -> crate::mcp::tools::run_gate::RunGate {
+        let ctx = ctx.clone();
+        crate::mcp::tools::run_gate::RunGate::new(
+            self.chat.run_book.clone(),
+            cancel,
+            Arc::new(move || ctx.request_repaint()),
+        )
+    }
+
+    /// A new chat starts with no answers. A turn still running in the chat
+    /// being left may finish but gets no connection: its book is closed.
+    pub(crate) fn reset_consent(&mut self) {
+        self.chat.consent.close();
+        self.chat.consent = Default::default();
+        self.chat.run_book.close();
+        self.chat.run_book = Default::default();
+    }
+
     /// Replace the live session with a saved one, persisting the current first.
     pub(crate) fn load_chat_session(&mut self, id: &str) {
+        self.reset_consent();
         self.persist_current_session();
         match persist::load(id) {
             Ok(saved) => {
@@ -38,6 +78,7 @@ impl OctaApp {
 
     /// Start a fresh session, persisting the previous one if it had content.
     pub(crate) fn new_chat_session(&mut self) {
+        self.reset_consent();
         self.persist_current_session();
         let profile = chat_profiles::active_profile(&self.settings);
         self.chat.voice = Default::default();
@@ -157,7 +198,7 @@ impl OctaApp {
             }
             Err(e) => {
                 self.status_message = Some((
-                    octa::i18n::t("msg.export_failed").replace("{error}", &e.to_string()),
+                    dbmaster::i18n::t("msg.export_failed").replace("{error}", &e.to_string()),
                     std::time::Instant::now(),
                 ));
             }
@@ -168,7 +209,7 @@ impl OctaApp {
     /// all, and Read-only mode (F8) is off, which overrides every profile.
     pub(crate) fn assistant_may_write(
         &self,
-        profile: &octa::ui::settings::chat_profiles::ChatModelProfile,
+        profile: &dbmaster::ui::settings::chat_profiles::ChatModelProfile,
         mode: super::ChatTurnMode,
     ) -> bool {
         profile.allow_writes && mode.runs_tools() && !self.readonly_mode
@@ -196,14 +237,14 @@ impl OctaApp {
     /// `greyed.*` key, or `None` when it may. Read-only mode overrides every
     /// profile, as it does for the tools.
     pub(crate) fn writing_blocked(&self) -> Option<&'static str> {
-        let profile = octa::ui::settings::chat_profiles::active_profile(&self.settings);
+        let profile = dbmaster::ui::settings::chat_profiles::active_profile(&self.settings);
         (self.readonly_mode || !profile.allow_writes).then_some("greyed.writing_no_writes")
     }
 
     /// The label and tooltip beside the profile picker: what the next message
     /// may do, by the check that message will run under.
     pub(crate) fn writes_status_keys(&self) -> (&'static str, &'static str) {
-        let profile = octa::ui::settings::chat_profiles::active_profile(&self.settings);
+        let profile = dbmaster::ui::settings::chat_profiles::active_profile(&self.settings);
         // Writing mode runs no tools, yet it may change the open text: its
         // answer is whether a proposal may go into the editor.
         let may = if self.chat.mode.is_writing() {
@@ -223,7 +264,7 @@ impl OctaApp {
     /// its next tool call. A tool already running finishes.
     pub(crate) fn stop_reply_that_may_write(&mut self) {
         let may_write =
-            octa::ui::settings::chat_profiles::active_profile(&self.settings).allow_writes;
+            dbmaster::ui::settings::chat_profiles::active_profile(&self.settings).allow_writes;
         let running = self
             .chat
             .session
@@ -380,7 +421,7 @@ impl OctaApp {
         // The context is still built in plain mode, because `TurnRequest` owns
         // one either way - but with no tools advertised nothing can reach it,
         // and `allow_writes` is forced off above so the edit drain stays shut.
-        let tool_ctx = self.build_tool_context(allow_writes);
+        let mut tool_ctx = self.build_tool_context(allow_writes);
         // Only the core group plus the `enable_tools` menu go out now; the
         // model pulls in a group when it needs one (see `chat::tool_groups`).
         let disabled: std::collections::BTreeSet<String> =
@@ -428,12 +469,12 @@ impl OctaApp {
             &profile,
             &fallback_base_url,
             api_key,
-            octa::ui::settings::chat_profiles::max_tokens_for(&profile, &self.settings),
+            dbmaster::ui::settings::chat_profiles::max_tokens_for(&profile, &self.settings),
         );
         let model = cfg.model.clone();
         let provider = make_provider(provider_kind);
         let max_iterations =
-            octa::ui::settings::chat_profiles::max_tool_iterations_for(&profile, &self.settings);
+            dbmaster::ui::settings::chat_profiles::max_tool_iterations_for(&profile, &self.settings);
 
         // Push the user message + install fresh per-turn flags under one lock.
         // New `Arc`s (not just `store(false)`) so a previous cancelled turn that
@@ -446,6 +487,8 @@ impl OctaApp {
             None
         };
         let cancel = Arc::new(AtomicBool::new(false));
+        tool_ctx.consent = Some(self.consent_gate(cancel.clone(), ctx));
+        tool_ctx.run_gate = Some(self.run_gate(cancel.clone(), ctx));
         let running = Arc::new(AtomicBool::new(true));
         {
             let mut guard = session.lock().unwrap();

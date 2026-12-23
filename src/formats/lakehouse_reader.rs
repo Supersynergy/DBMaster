@@ -24,7 +24,7 @@
 //! network). The directory must be complete; a lone `.parquet` extracted from
 //! such a table should be opened with the normal Parquet reader instead.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use duckdb::Connection;
@@ -56,7 +56,7 @@ impl PartsFamily {
 
     /// Classify a file name into a family by its (possibly compressed)
     /// extension. `None` for non-data files (`_SUCCESS`, `README.md`, ...).
-    fn of_file_name(name: &str) -> Option<PartsFamily> {
+    pub(crate) fn of_file_name(name: &str) -> Option<PartsFamily> {
         let lower = name.to_lowercase();
         let stem = lower
             .strip_suffix(".gz")
@@ -136,6 +136,9 @@ fn scan_parts(dir: &Path) -> Vec<(PartsFamily, String)> {
     }
     let mut out = Vec::new();
     walk(dir, "", 0, &mut out);
+    // The listing comes in the file system's order; rows follow the files,
+    // so `part-00` before `part-01`.
+    out.sort_by(|a, b| a.1.cmp(&b.1));
     out
 }
 
@@ -197,6 +200,17 @@ pub fn read_dir_report(dir: &Path, kind: LakehouseKind) -> Result<(DataTable, Ve
     let dir_lit = dir_literal(dir)?;
     let conn = open_connection(kind)?;
     let mut skipped = Vec::new();
+    // UTF-8 copies of parts in another character set, which DuckDB cannot
+    // scan: at the file's own absolute path under this folder, so every
+    // `key=value` folder still names a partition column.
+    let copies = tempfile::tempdir().context("creating a folder for UTF-8 copies")?;
+    let mirror: PathBuf = std::path::absolute(dir)?
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(part) => Some(part),
+            _ => None,
+        })
+        .collect();
     let scan = match kind {
         LakehouseKind::Delta | LakehouseKind::Iceberg | LakehouseKind::Lance => {
             table_scan(&dir_lit, kind, None)?
@@ -213,11 +227,23 @@ pub fn read_dir_report(dir: &Path, kind: LakehouseKind) -> Result<(DataTable, Ve
             // Pass the exact scanned file list (not globs): DuckDB errors on
             // a glob that matches nothing, and the explicit list scans
             // precisely the majority-family files the report accounts for.
-            let paths: Vec<String> = files
-                .iter()
-                .filter(|(fam, _)| *fam == family)
-                .map(|(_, rel)| format!("'{dir_lit}/{}'", rel.replace('\'', "''")))
-                .collect();
+            let mut paths = Vec::new();
+            for (_, rel) in files.iter().filter(|(fam, _)| *fam == family) {
+                let part = dir.join(rel);
+                let at = match super::large::scan_charset(&part)? {
+                    Some(enc) => {
+                        let copy = copies.path().join(&mirror).join(rel);
+                        if let Some(parent) = copy.parent() {
+                            std::fs::create_dir_all(parent)?;
+                        }
+                        crate::data::encoding::transcode_to_utf8(&part, &copy, enc)
+                            .with_context(|| format!("transcoding {rel} from {}", enc.name()))?;
+                        dir_literal(&copy)?
+                    }
+                    None => format!("{dir_lit}/{}", rel.replace('\'', "''")),
+                };
+                paths.push(format!("'{at}'"));
+            }
             let list = format!("[{}]", paths.join(", "));
             match family {
                 PartsFamily::Parquet => {
@@ -272,7 +298,11 @@ pub(super) fn dir_literal(dir: &Path) -> Result<String> {
 /// The table function reading a Delta / Iceberg folder at `version`, or the
 /// latest. Iceberg passes `allow_moved_paths`: its metadata holds absolute
 /// paths, so a table copied or downloaded elsewhere would not open without it.
-fn table_scan(dir_lit: &str, kind: LakehouseKind, version: Option<&VersionId>) -> Result<String> {
+pub(crate) fn table_scan(
+    dir_lit: &str,
+    kind: LakehouseKind,
+    version: Option<&VersionId>,
+) -> Result<String> {
     Ok(match (kind, version) {
         (LakehouseKind::Delta, None) => format!("delta_scan('{dir_lit}')"),
         (LakehouseKind::Delta, Some(VersionId::Delta(n))) => {
@@ -456,7 +486,11 @@ pub fn read_columns(dir: &Path, kind: LakehouseKind) -> Result<Vec<ColumnInfo>> 
 }
 
 /// Column names + Octa types from `DESCRIBE SELECT * FROM <scan>`.
-fn describe_columns(conn: &Connection, scan: &str, kind: LakehouseKind) -> Result<Vec<ColumnInfo>> {
+pub(crate) fn describe_columns(
+    conn: &Connection,
+    scan: &str,
+    kind: LakehouseKind,
+) -> Result<Vec<ColumnInfo>> {
     let session_tz = duckdb_session_timezone(conn);
     let mut stmt = conn.prepare(&format!("DESCRIBE SELECT * FROM {scan}"))?;
     let cols = stmt
@@ -481,16 +515,16 @@ fn column_type(kind: LakehouseKind, raw: &str, session_tz: Option<&str>) -> Stri
             super::lance_reader::exact_type(raw, session_tz).unwrap_or_else(|| raw.to_string())
         }
         // Kept in DuckDB's spelling so `select_list` fetches it as text: the driver
-        // panics on the value, and a folder of Parquet parts can hold one.
-        _ if raw.eq_ignore_ascii_case("TIME_NS") => raw.to_string(),
+        // cannot hand the value over, and a folder of Parquet parts can hold one.
+        _ if super::duckdb_reader::reads_as_text(raw) => raw.to_string(),
         _ => duckdb_type_to_arrow(raw, session_tz),
     }
 }
 
 /// What a `SELECT` of `columns` lists. A type kept in DuckDB's spelling, which
 /// [`column_type`] alone produces (`FLOAT[3]`, not `Float32`), is fetched as text
-/// in DuckDB's own notation, which also covers `TIME_NS`, on which the driver panics.
-fn select_list(columns: &[ColumnInfo]) -> String {
+/// in DuckDB's own notation, which also covers what the driver cannot hand over.
+pub(crate) fn select_list(columns: &[ColumnInfo]) -> String {
     columns
         .iter()
         .map(|c| {

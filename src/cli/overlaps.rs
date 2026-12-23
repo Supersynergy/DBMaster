@@ -1,4 +1,4 @@
-//! `octa --overlaps FILE [--overlaps-start COL] [--overlaps-end COL]
+//! `dbmaster --overlaps FILE [--overlaps-start COL] [--overlaps-end COL]
 //! [--overlaps-lane COL] [--overlaps-label COL]` - rows whose time spans
 //! overlap inside a lane (two bookings of one room, one person on two
 //! shifts).
@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use octa::data::timeline::{build, detect, lanes_with_overlaps, overlaps, overlaps_table};
+use dbmaster::data::timeline::{build, detect, lanes_with_overlaps, overlaps, overlaps_table};
 
 use super::OutputFormat;
 use super::output::write_table;

@@ -8,8 +8,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use octa::data::schema_drift::{DriftOptions, analyse, collect_schemas, report_table};
-use octa::formats::FormatRegistry;
+use dbmaster::data::schema_drift::{DriftOptions, analyse, collect_schemas, report_table};
+use dbmaster::formats::FormatRegistry;
 
 use super::OutputFormat;
 use super::output::write_table;

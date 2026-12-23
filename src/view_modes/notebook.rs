@@ -1,10 +1,10 @@
 use crate::app::state::{NavDir, TabState};
 use crate::ui;
-use octa::data;
+use dbmaster::data;
 
 use eframe::egui;
 use egui::{Align, Color32, Layout, RichText, Stroke};
-use octa::formats::jupyter_reader::OutputPart;
+use dbmaster::formats::jupyter_reader::OutputPart;
 use ui::settings::NotebookOutputLayout;
 use ui::theme::ThemeMode;
 
@@ -29,7 +29,7 @@ pub fn render_notebook_view(
     if tab.table.row_count() == 0 {
         ui.centered_and_justified(|ui| {
             ui.label(
-                RichText::new(octa::i18n::t("view.nb_empty"))
+                RichText::new(dbmaster::i18n::t("view.nb_empty"))
                     .size(16.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -44,7 +44,7 @@ pub fn render_notebook_view(
         for (idx, part) in parts.iter().enumerate() {
             if let OutputPart::Picture { bytes, .. } = part {
                 tab.notebook_textures.entry((cell, idx)).or_insert_with(|| {
-                    octa::data::binary_kind::decode_image(bytes)
+                    dbmaster::data::binary_kind::decode_image(bytes)
                         .map(|rgba| {
                             crate::app::dialogs::binary_viewer::picture_texture(
                                 ctx,
@@ -305,19 +305,19 @@ pub fn render_notebook_view(
                                                         )
                                                         .on_hover_text(format!(
                                                             "{alt}\n{}",
-                                                            octa::i18n::t("view.nb_picture_hint")
+                                                            dbmaster::i18n::t("view.nb_picture_hint")
                                                         ));
                                                     if response.clicked() {
                                                         clicked = Some(idx);
                                                     }
                                                 }
                                                 (OutputPart::Picture { .. }, Some(Err(e))) => {
-                                                    octa::ui::message::selectable_message(
+                                                    dbmaster::ui::message::selectable_message(
                                                         ui,
                                                         colors.error,
                                                         &format!(
                                                             "{}: {e}",
-                                                            octa::i18n::t("view.nb_picture_error")
+                                                            dbmaster::i18n::t("view.nb_picture_error")
                                                         ),
                                                     );
                                                 }
@@ -329,7 +329,7 @@ pub fn render_notebook_view(
                                 });
                             let copy_output = output.to_string();
                             out_frame.response.context_menu(|ui| {
-                                if ui.button(octa::i18n::t("view.nb_copy_output")).clicked() {
+                                if ui.button(dbmaster::i18n::t("view.nb_copy_output")).clicked() {
                                     ui.ctx().copy_text(copy_output.clone());
                                     ui.close();
                                 }
@@ -408,9 +408,9 @@ pub fn render_notebook_view(
                                             .map(|m| m.find_ranges(&source))
                                             .unwrap_or_default();
                                         let response = if is_code {
-                                            let syntax = octa::ui::syntax::syntax_by_name("Python");
+                                            let syntax = dbmaster::ui::syntax::syntax_by_name("Python");
                                             let theme =
-                                                octa::ui::syntax::theme_for_mode(theme_mode);
+                                                dbmaster::ui::syntax::theme_for_mode(theme_mode);
                                             let code_ranges = src_ranges.clone();
                                             let mut layouter = move |ui: &egui::Ui,
                                                                      text: &dyn egui::TextBuffer,
@@ -421,7 +421,7 @@ pub fn render_notebook_view(
                                                 );
                                                 let mut job = match syntax {
                                                     Some(syn) => {
-                                                        octa::ui::syntax::highlight_layout_job(
+                                                        dbmaster::ui::syntax::highlight_layout_job(
                                                             text.as_str(),
                                                             syn,
                                                             theme,
@@ -511,11 +511,11 @@ pub fn render_notebook_view(
                             let copy_source = source.clone();
                             let all_text = all_notebook_text.clone();
                             frame_response.response.context_menu(|ui| {
-                                if ui.button(octa::i18n::t("view.nb_copy_cell")).clicked() {
+                                if ui.button(dbmaster::i18n::t("view.nb_copy_cell")).clicked() {
                                     ui.ctx().copy_text(copy_source.clone());
                                     ui.close();
                                 }
-                                if ui.button(octa::i18n::t("view.nb_copy_all_cells")).clicked() {
+                                if ui.button(dbmaster::i18n::t("view.nb_copy_all_cells")).clicked() {
                                     ui.ctx().copy_text(all_text.clone());
                                     ui.close();
                                 }

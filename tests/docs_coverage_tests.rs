@@ -33,7 +33,7 @@ fn normalise(s: &str) -> String {
 #[test]
 fn every_shortcut_action_is_documented() {
     let doc = normalise(&read("docs/reference/shortcuts.md"));
-    let missing: Vec<&str> = octa::ui::shortcuts::ShortcutAction::iter()
+    let missing: Vec<&str> = dbmaster::ui::shortcuts::ShortcutAction::iter()
         .map(|a| a.label())
         .filter(|label| !doc.contains(&normalise(label)))
         .collect();
@@ -47,7 +47,7 @@ fn every_shortcut_action_is_documented() {
 #[test]
 fn every_schema_export_target_is_documented() {
     let usage = read("docs/usage/schema-export.md");
-    let missing: Vec<&str> = octa::data::schema_export::SchemaTarget::ALL
+    let missing: Vec<&str> = dbmaster::data::schema_export::SchemaTarget::ALL
         .iter()
         .map(|t| t.label())
         .filter(|label| !usage.contains(*label))
@@ -103,7 +103,7 @@ fn the_cli_action_scan_finds_the_real_flags() {
     let values = schema_target_arg_values();
     assert_eq!(
         values.len(),
-        octa::data::schema_export::SchemaTarget::ALL.len(),
+        dbmaster::data::schema_export::SchemaTarget::ALL.len(),
         "SchemaTargetArg and SchemaTarget disagree on how many targets exist"
     );
 }

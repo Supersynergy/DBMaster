@@ -1,8 +1,8 @@
 //! Schema-changing saves on DuckDB / SQLite via `write_file_schema_aware`.
 
-use octa::data::CellValue;
-use octa::formats::FormatReader;
-use octa::formats::duckdb_reader::DuckDbReader;
+use dbmaster::data::CellValue;
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::duckdb_reader::DuckDbReader;
 
 fn duckdb_reader() -> impl FormatReader {
     DuckDbReader
@@ -95,7 +95,7 @@ fn duckdb_drop_column_persists() {
 }
 
 fn sqlite_reader() -> impl FormatReader {
-    octa::formats::sqlite_reader::SqliteReader
+    dbmaster::formats::sqlite_reader::SqliteReader
 }
 
 #[test]

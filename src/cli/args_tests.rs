@@ -2,9 +2,9 @@ use clap::CommandFactory;
 
 use super::Cli;
 
-const ADOC: &str = include_str!("../../docs/cli/octa.1.adoc");
+const ADOC: &str = include_str!("../../docs/cli/dbmaster.1.adoc");
 const MARKDOWN: &str = include_str!("../../docs/cli/man-page.md");
-const ROFF: &str = include_str!("../../pkg/linux/octa.1");
+const ROFF: &str = include_str!("../../pkg/linux/dbmaster.1");
 
 /// Whether `text` names `flag` as a whole flag, so `--api` is not satisfied by
 /// `--api-path`. `dash` is how the text spells a hyphen: `-` in AsciiDoc and
@@ -26,9 +26,9 @@ fn names_flag_matches_whole_flags_only() {
     assert!(!names_flag(r"\fB\-\-api\-path\fP", "--api", r"\-"));
 }
 
-/// The man page (`docs/cli/octa.1.adoc`), its docs-site copy
+/// The man page (`docs/cli/dbmaster.1.adoc`), its docs-site copy
 /// (`docs/cli/man-page.md`) and the rendered page install.sh ships
-/// (`pkg/linux/octa.1`) are all written by hand or rendered by hand, so a new
+/// (`pkg/linux/dbmaster.1`) are all written by hand or rendered by hand, so a new
 /// flag or an edit nobody re-rendered went unnoticed: 55 flags were missing
 /// from the rendered page before this test.
 #[test]
@@ -41,9 +41,9 @@ fn the_man_page_documents_every_flag() {
         }
         let flag = format!("--{long}");
         for (file, text, dash) in [
-            ("docs/cli/octa.1.adoc", ADOC, "-"),
+            ("docs/cli/dbmaster.1.adoc", ADOC, "-"),
             ("docs/cli/man-page.md", MARKDOWN, "-"),
-            ("pkg/linux/octa.1", ROFF, r"\-"),
+            ("pkg/linux/dbmaster.1", ROFF, r"\-"),
         ] {
             if !names_flag(text, &flag, dash) {
                 missing.push(format!("{flag} in {file}"));
@@ -53,7 +53,7 @@ fn the_man_page_documents_every_flag() {
     assert!(
         missing.is_empty(),
         "{} man page entries are missing (after editing the adoc, re-render with \
-         `asciidoctor -b manpage docs/cli/octa.1.adoc -o pkg/linux/octa.1`):\n{}",
+         `asciidoctor -b manpage docs/cli/dbmaster.1.adoc -o pkg/linux/dbmaster.1`):\n{}",
         missing.len(),
         missing.join("\n")
     );

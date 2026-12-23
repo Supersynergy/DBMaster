@@ -20,11 +20,13 @@
 //! Versions are addressed by index into the `versions` slice. Pure: the GUI
 //! dialog, the CLI `--merge` and the MCP `merge_tables` tool share it.
 
-use std::collections::{HashMap, HashSet};
-
 use crate::data::{CellValue, ColumnInfo, DataTable};
+use crate::i18n::t as merge_t;
 
 use super::row_key_encoding::{append_field, displayed};
+
+#[path = "merge_versions_impl.rs"]
+mod merge_versions_impl;
 
 /// Where a merged row stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,193 +168,7 @@ pub fn merge_versions(
     versions: &[&DataTable],
     keys: &[String],
 ) -> anyhow::Result<MergeResult> {
-    if versions.len() + usize::from(original.is_some()) < 2 {
-        anyhow::bail!("merging needs at least two versions");
-    }
-    let columns = merged_columns(original, versions);
-    let base_rows = original
-        .map(|t| keyed_rows(t, keys, "the original"))
-        .transpose()?;
-    let ver_rows: Vec<KeyedRows> = versions
-        .iter()
-        .enumerate()
-        .map(|(i, t)| keyed_rows(t, keys, &format!("version {}", i + 1)))
-        .collect::<anyhow::Result<_>>()?;
-
-    // Output order: the original's rows, then new keys in version order.
-    let mut order: Vec<&[u8]> = Vec::new();
-    let mut seen = HashSet::new();
-    for kr in base_rows.iter().chain(ver_rows.iter()) {
-        for k in &kr.order {
-            if seen.insert(k.as_slice()) {
-                order.push(k.as_slice());
-            }
-        }
-    }
-
-    let mut out = DataTable::empty();
-    out.columns = columns.clone();
-    let mut status = Vec::new();
-    let mut conflicts = Vec::new();
-
-    for key in order {
-        let b = base_rows.as_ref().and_then(|kr| kr.get(key));
-        let present: Vec<(usize, usize)> = ver_rows
-            .iter()
-            .enumerate()
-            .filter_map(|(v, kr)| kr.get(key).map(|r| (v, r)))
-            .collect();
-        if present.is_empty() {
-            continue; // every version deleted it
-        }
-        let missing: Vec<usize> = (0..versions.len())
-            .filter(|v| !present.iter().any(|(p, _)| p == v))
-            .collect();
-        let row_idx = out.rows.len();
-
-        let mut row = Vec::with_capacity(columns.len());
-        let mut changed = false;
-        let mut cell_conflicts = Vec::new();
-        for (col, info) in columns.iter().enumerate() {
-            let base_v = b.map(|r| cell(original.expect("row implies table"), r, &info.name));
-            let values: Vec<Option<CellValue>> = (0..versions.len())
-                .map(|v| {
-                    present
-                        .iter()
-                        .find(|(p, _)| *p == v)
-                        .and_then(|&(_, r)| cell(versions[v], r, &info.name))
-                })
-                .collect();
-            match decide(base_v.as_ref(), &values) {
-                Decision::Keep(v) => row.push(v),
-                Decision::Take(v) => {
-                    changed = true;
-                    row.push(v);
-                }
-                Decision::Ask(options) => {
-                    row.push(options[0].value.clone());
-                    cell_conflicts.push(Conflict {
-                        row: row_idx,
-                        kind: ConflictKind::Cell {
-                            col,
-                            original: base_v.flatten(),
-                            values,
-                            options,
-                        },
-                        choice: None,
-                    });
-                }
-            }
-        }
-        let edited = changed || !cell_conflicts.is_empty();
-
-        // Deleted by some versions: stands if nobody edited, asks otherwise.
-        if b.is_some() && !missing.is_empty() {
-            if !edited {
-                continue;
-            }
-            let edited_by: Vec<usize> = present.iter().map(|(v, _)| *v).collect();
-            conflicts.push(Conflict {
-                row: row_idx,
-                kind: ConflictKind::DeleteVsEdit {
-                    deleted_by: missing.clone(),
-                    edited_by,
-                },
-                choice: None,
-            });
-        }
-        let has_conflict = !cell_conflicts.is_empty() || (b.is_some() && !missing.is_empty());
-        conflicts.extend(cell_conflicts);
-        out.rows.push(row);
-        status.push(if has_conflict {
-            RowStatus::Conflict
-        } else if (original.is_some() && b.is_none()) || (original.is_none() && !missing.is_empty())
-        {
-            RowStatus::Added
-        } else if edited {
-            RowStatus::Changed
-        } else {
-            RowStatus::Unchanged
-        });
-    }
-
-    Ok(MergeResult {
-        table: out,
-        status,
-        conflicts,
-        versions: versions.len(),
-    })
-}
-
-enum Decision {
-    /// Nobody changed it.
-    Keep(CellValue),
-    /// One change (possibly made by several versions alike).
-    Take(CellValue),
-    Ask(Vec<CellOption>),
-}
-
-/// One cell. `base`: `None` when the merge has no original row for it,
-/// `Some(None)` when the original row lacks the column. `values[v]`: `None`
-/// when version `v` has no say (no row, or no such column).
-fn decide(base: Option<&Option<CellValue>>, values: &[Option<CellValue>]) -> Decision {
-    let text = |v: &Option<CellValue>| v.as_ref().map(|c| c.to_string());
-    // Distinct values among the versions that have one, first-seen order.
-    let mut options: Vec<CellOption> = Vec::new();
-    for (v, val) in values.iter().enumerate() {
-        let Some(val) = val else { continue };
-        match options
-            .iter_mut()
-            .find(|o| o.value.to_string() == val.to_string())
-        {
-            Some(o) => o.from.push(v),
-            None => options.push(CellOption {
-                value: val.clone(),
-                from: vec![v],
-            }),
-        }
-    }
-    match base {
-        Some(bv) => {
-            let bt = text(bv);
-            let changes: HashSet<String> = options
-                .iter()
-                .map(|o| o.value.to_string())
-                .filter(|t| Some(t) != bt.as_ref())
-                .collect();
-            match changes.len() {
-                0 => Decision::Keep(bv.clone().unwrap_or(CellValue::Null)),
-                1 => {
-                    let t = changes.into_iter().next().expect("one");
-                    let o = options.into_iter().find(|o| o.value.to_string() == t);
-                    Decision::Take(o.expect("from options").value)
-                }
-                _ => Decision::Ask(options),
-            }
-        }
-        None => match options.len() {
-            0 => Decision::Keep(CellValue::Null),
-            1 => Decision::Keep(options.remove(0).value),
-            _ => Decision::Ask(options),
-        },
-    }
-}
-
-/// Union of the column lists by name, original first. With an original, a
-/// column it had and any version dropped is left out (deletion wins).
-fn merged_columns(original: Option<&DataTable>, versions: &[&DataTable]) -> Vec<ColumnInfo> {
-    let has = |t: &DataTable, name: &str| t.columns.iter().any(|c| c.name == name);
-    let mut out: Vec<ColumnInfo> = Vec::new();
-    for t in original.into_iter().chain(versions.iter().copied()) {
-        for c in &t.columns {
-            let dropped = original.is_some_and(|o| has(o, &c.name))
-                && !versions.iter().all(|v| has(v, &c.name));
-            if !dropped && !out.iter().any(|o| o.name == c.name) {
-                out.push(c.clone());
-            }
-        }
-    }
-    out
+    merge_versions_impl::merge::<false>(original, versions, keys)
 }
 
 /// The column most likely to identify a row: the best
@@ -423,59 +239,6 @@ pub fn conflict_table(result: &MergeResult) -> DataTable {
         out.rows.push(row);
     }
     out
-}
-
-/// A table's rows by key, remembering first-seen order.
-struct KeyedRows {
-    order: Vec<Vec<u8>>,
-    index: HashMap<Vec<u8>, usize>,
-}
-
-impl KeyedRows {
-    fn get(&self, key: &[u8]) -> Option<usize> {
-        self.index.get(key).copied()
-    }
-}
-
-fn keyed_rows(table: &DataTable, keys: &[String], label: &str) -> anyhow::Result<KeyedRows> {
-    let key_cols: Vec<usize> = keys
-        .iter()
-        .map(|name| {
-            table
-                .columns
-                .iter()
-                .position(|c| &c.name == name)
-                .ok_or_else(|| anyhow::anyhow!("key column `{name}` not found in {label}"))
-        })
-        .collect::<anyhow::Result<_>>()?;
-    let mut seen: HashMap<Vec<u8>, usize> = HashMap::new();
-    let mut order = Vec::with_capacity(table.row_count());
-    let mut index = HashMap::with_capacity(table.row_count());
-    for r in 0..table.row_count() {
-        let mut key = Vec::new();
-        if key_cols.is_empty() {
-            key.extend_from_slice(&r.to_le_bytes());
-        } else {
-            for &col in &key_cols {
-                append_field(&displayed(table.get(r, col)), |bytes| {
-                    key.extend_from_slice(bytes);
-                });
-            }
-            // Same-width occurrence suffix: equal keys still pair in their
-            // original order, without inserting a delimiter into cell text.
-            let nth = seen.entry(key.clone()).or_insert(0);
-            key.extend_from_slice(&nth.to_le_bytes());
-            *nth += 1;
-        }
-        index.insert(key.clone(), r);
-        order.push(key);
-    }
-    Ok(KeyedRows { order, index })
-}
-
-fn cell(table: &DataTable, row: usize, col_name: &str) -> Option<CellValue> {
-    let c = table.columns.iter().position(|ci| ci.name == col_name)?;
-    table.get(row, c).cloned()
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 //!
 //! All three share one dialog because they share one decision: which object,
 //! and (for copy/move) where to. The work itself is
-//! [`octa::cloud::ops`], the same code the MCP tools and `octa --cloud-copy`
+//! [`dbmaster::cloud::ops`], the same code the MCP tools and `dbmaster --cloud-copy`
 //! run, so the three surfaces cannot drift apart.
 //!
 //! The transfer runs on a worker thread (network, and credential resolution
@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::RichText;
 
-use octa::cloud::{self, TransferReport};
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::cloud::{self, TransferReport};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
 
@@ -31,7 +31,7 @@ use super::super::state::OctaApp;
 /// into that folder. An account-level target keeps `fallback`, since only
 /// the user knows which of its buckets is meant.
 fn suggest_target_key(
-    target: &octa::cloud::CloudConnection,
+    target: &dbmaster::cloud::CloudConnection,
     first_key: &str,
     folder: bool,
     batch: bool,
@@ -143,8 +143,9 @@ impl OctaApp {
     /// `allow_writes`. Same rule as saving back to a cloud tab and as the
     /// assistant's cloud writes, so one switch per connection governs every
     /// surface.
-    fn cloud_op_blocked(&self, conn_id: &str) -> Option<String> {
+    pub(crate) fn cloud_op_blocked(&self, conn_id: &str) -> Option<String> {
         match self.find_cloud_conn(conn_id) {
+            Some(c) if !c.kind.writable() => Some(t("greyed.hf_read_only")),
             Some(c) if c.allow_writes => None,
             Some(c) => Some(t("cloud.conn_writes_off").replace("{name}", &c.name)),
             None => Some(t("cloud.open_failed")),
@@ -189,7 +190,7 @@ impl OctaApp {
         // worker only carries owned data. `bind_bucket` because an
         // account-level connection has an empty `bucket` while its keys carry
         // the bucket name: without it the provider addresses nothing.
-        let mut sources: Vec<(octa::cloud::CloudConnection, String)> = Vec::new();
+        let mut sources: Vec<(dbmaster::cloud::CloudConnection, String)> = Vec::new();
         for s in &st.srcs {
             let Some(conn) = self.find_cloud_conn(&s.conn_id) else {
                 st.result_msg = Some((false, t("cloud.open_failed")));
@@ -218,14 +219,14 @@ impl OctaApp {
                     CloudObjOp::Delete => None,
                     _ => {
                         let creds =
-                            octa::ui::settings::cloud_secrets::resolve_creds(&tgt_conn, &settings);
+                            dbmaster::ui::settings::cloud_secrets::resolve_creds(&tgt_conn, &settings);
                         Some(cloud::build_provider(&tgt_conn, &creds)?)
                     }
                 };
 
                 for (src_conn, src_key) in &sources {
                     let src_creds =
-                        octa::ui::settings::cloud_secrets::resolve_creds(src_conn, &settings);
+                        dbmaster::ui::settings::cloud_secrets::resolve_creds(src_conn, &settings);
                     let src = cloud::build_provider(src_conn, &src_creds)?;
                     // Each connection's own number, else Settings; a copy
                     // between two goes at the pace of the stricter one.
@@ -352,7 +353,7 @@ pub(crate) fn render_cloud_transfer_dialog(app: &mut OctaApp, ctx: &egui::Contex
                     draw_result_message(ui, *ok, msg);
                     ui.add_space(4.0);
                 }
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let go = match st.op {
                         CloudObjOp::Copy => t("cloud.copy_to"),
                         CloudObjOp::Move => t("cloud.move_to"),
@@ -390,7 +391,7 @@ pub(crate) fn render_cloud_transfer_dialog(app: &mut OctaApp, ctx: &egui::Contex
                 .num_columns(2)
                 .spacing([12.0, 8.0])
                 .show(ui, |ui| {
-                    octa::ui::control_row::pin_control_height(ui);
+                    dbmaster::ui::control_row::pin_control_height(ui);
                     ui.label(t("dialog.clt_source"));
                     ui.monospace(&st.src_label);
                     ui.end_row();

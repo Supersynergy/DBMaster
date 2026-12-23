@@ -3,7 +3,7 @@
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 
 use super::state::OctaApp;
 
@@ -17,12 +17,8 @@ mod help;
 mod search;
 mod view;
 
-/// Height of the toolbar's widget row plus its frame margins.
-const TOOLBAR_ROW_H: f32 = 34.0;
 /// Id of the single foreground layer every window-resize grab strip lives in.
 const HANDLE_LAYER: &str = "octa_window_resize_handles";
-/// Gap between the menu row and the ribbon below it.
-const RIBBON_GAP: f32 = 4.0;
 
 impl OctaApp {
     /// Paint invisible resize-grab strips along the window edges and corners
@@ -80,7 +76,10 @@ impl OctaApp {
         // `render_toolbar` sizes the panel with.
         let rect = ctx.viewport_rect();
         let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
-        let side_top = t + self.toolbar_height();
+        let side_top = t + self.toolbar_height(
+            rect.width(),
+            ctx.style_of(ctx.theme()).spacing.item_spacing.x,
+        );
 
         // (id, grab rect, resize direction, hover cursor). Non-overlapping.
         let handles: [(&str, egui::Rect, Dir, CursorIcon); 8] = [
@@ -194,13 +193,14 @@ impl OctaApp {
     /// Height of the toolbar panel: the menu row, plus the ribbon when it is
     /// unfolded. One definition for the panel and for the resize-grab strips,
     /// which must stay clear of it.
-    fn toolbar_height(&self) -> f32 {
-        TOOLBAR_ROW_H
-            + if self.settings.show_ribbon {
-                ui::toolbar::RIBBON_HEIGHT + RIBBON_GAP
-            } else {
-                0.0
-            }
+    fn toolbar_height(&self, width: f32, spacing: f32) -> f32 {
+        // Header frame takes 4pt of inner padding and a 1pt stroke per edge.
+        ui::toolbar::chrome_height(
+            (width - 10.0).max(0.0),
+            spacing,
+            self.settings.use_custom_title_bar,
+            self.settings.show_ribbon,
+        )
     }
 
     pub(crate) fn render_toolbar(&mut self, parent_ui: &mut egui::Ui) {
@@ -211,7 +211,10 @@ impl OctaApp {
             .fill(header_colors.bg_header)
             .inner_margin(egui::Margin::symmetric(4, 4))
             .stroke(egui::Stroke::new(1.0_f32, header_colors.border_subtle));
-        let toolbar_h = self.toolbar_height();
+        let toolbar_h = self.toolbar_height(
+            parent_ui.available_width(),
+            parent_ui.spacing().item_spacing.x,
+        );
         egui::Panel::top("toolbar")
             .exact_size(toolbar_h)
             .frame(toolbar_frame)
@@ -220,7 +223,7 @@ impl OctaApp {
 
                 let scan_running = self.full_scan_job.is_some();
                 // Ticking promotes row 1 (removes a row); unticking adds one.
-                let real_header = octa::data::header_rows::has_real_header(
+                let real_header = dbmaster::data::header_rows::has_real_header(
                     &self.tabs[self.active_tab].table.columns,
                 );
                 let header_blocked = self.header_row_block_reason(!real_header);
@@ -236,6 +239,9 @@ impl OctaApp {
                 )
                 .len();
                 let in_tile = self.tabs[self.active_tab].tile.is_some();
+                // A lower limit in Settings, or none at all, holds at once. The
+                // toolbar is drawn in every frame and both boxes list from here.
+                self.ask_history.fit(self.settings.ask_history_limit);
                 let tab = &mut self.tabs[self.active_tab];
                 // The match count belongs to the Find & Replace box while it
                 // is active, so the toolbar shows none of its own then.
@@ -258,14 +264,18 @@ impl OctaApp {
                     .map(|b| (b.name.clone(), b.row, b.col))
                     .collect();
                 // Ask controls: which profiles exist, and which one answers.
-                // Seeded from the active profile the first time this renders.
+                // Seeded from the active profile the first time this renders,
+                // and again when the picked one was deleted.
                 let ask_profiles: Vec<(String, String)> = self
                     .settings
                     .chat_profiles
                     .iter()
                     .map(|p| (p.id.clone(), p.name.clone()))
                     .collect();
-                if tab.search_ask_profile.is_empty() {
+                if !ask_profiles
+                    .iter()
+                    .any(|(id, _)| *id == tab.search_ask_profile)
+                {
                     tab.search_ask_profile = self.settings.chat_active_profile.clone();
                 }
                 // Computed before the call: the argument list borrows several
@@ -274,6 +284,26 @@ impl OctaApp {
                 let can_save_in_place = tab.saves_in_place();
                 let is_db_tab = tab.db_origin.is_some();
                 let source_has_more = tab.source_has_more() && !tab.loading_all;
+                let load_all_why = tab
+                    .db_origin
+                    .as_ref()
+                    .and_then(|o| {
+                        self.settings
+                            .db_connections
+                            .iter()
+                            .find(|c| c.id == o.conn_id)
+                    })
+                    .filter(|c| c.engine.stores_documents())
+                    .map(|c| {
+                        dbmaster::i18n::t("greyed.documents_first_page")
+                            .replace("{engine}", c.engine.label())
+                    });
+                // View > Reopen as > Character set: text files only.
+                let charset_reopen_why = match (&tab.table.source_path, &tab.table.format_name) {
+                    (None, _) => Some(dbmaster::i18n::t("greyed.need_file")),
+                    (Some(_), Some(f)) if dbmaster::formats::charset::reopens_in_charset(f) => None,
+                    (Some(_), _) => Some(dbmaster::i18n::t("reopen.charset_text_only")),
+                };
                 let hash_on_server = crate::app::db_view::server_conn(
                     tab,
                     self.settings.db_pushdown,
@@ -289,11 +319,15 @@ impl OctaApp {
                     Some(crate::app::full_scan::full_scan_kind(tab))
                 };
                 let focus_guides_block = tab.focus_guides_block();
+                let named_views_block = tab.named_views_block();
                 let ask_controls = ui::toolbar::AskControls {
                     enabled: !ask_profiles.is_empty(),
                     profiles: &ask_profiles,
                     mode: &mut tab.search_ask_mode,
                     profile_id: &mut tab.search_ask_profile,
+                    input: &mut tab.search_ask_input,
+                    history: &self.ask_history.filter,
+                    sends_values: self.settings.ask_sample_values,
                 };
                 let cx = ui::toolbar::ToolbarCtx {
                     selected_tabs,
@@ -302,11 +336,15 @@ impl OctaApp {
                     has_data: tab.table.col_count() > 0,
                     has_edits: tab.table.is_modified(),
                     has_source_path: tab.table.source_path.is_some(),
+                    named_views_block,
+
+                    charset_reopen_why: charset_reopen_why.as_deref(),
                     can_save_in_place,
                     is_db_tab,
                     source_has_more,
+                    load_all_why: load_all_why.as_deref(),
                     hash_on_server,
-                    jev_off: !octa::api::jev::enabled(&self.settings),
+                    jev_off: !dbmaster::api::jev::enabled(&self.settings),
                     selected_cell: tab.table_state.selected_cell,
                     visible_rows: &tab.filtered_rows,
                     selected_rows: &tab.table_state.selected_rows,
@@ -348,6 +386,7 @@ impl OctaApp {
                     has_json: tab.json_value.is_some(),
                     has_yaml: tab.yaml_value.is_some(),
                     chat_profile_available: !self.settings.chat_profiles.is_empty(),
+                    has_db_connections: !self.settings.db_connections.is_empty(),
                     readonly_mode: self.readonly_mode,
                     edits_blocked,
                     show_invisibles: self.settings.show_invisible_chars,
@@ -357,6 +396,7 @@ impl OctaApp {
                     split_side_by_side: tab.table_state.split_side_by_side,
                     split_panes: tab.table_state.split_panes(),
                     mark_filter_active: tab.mark_filter_active,
+                    default_mark_color: self.settings.default_mark_color,
                     zoom_percent: self.zoom_percent,
                     recent_files: &self.recent_files,
                     recent_dbs: &self.recent_dbs,
@@ -443,7 +483,7 @@ impl OctaApp {
     /// welcome screen needs the high-resolution one.
     ///
     /// When the hidden Rainbow easter-egg theme is active we render the
-    /// dedicated rainbow rosette (`assets/octa-random.svg`) instead of the
+    /// dedicated rainbow rosette (`assets/dbmaster-random.svg`) instead of the
     /// user's normal `resolved_icon` SVG, so the logo visually matches the
     /// cycling rainbow palette. Leaving Rainbow invalidates these textures
     /// elsewhere so the user's icon comes back on the next rebuild.
@@ -453,7 +493,7 @@ impl OctaApp {
         }
         let opt = resvg::usvg::Options::default();
         let svg_src = if self.theme_mode.is_rainbow() {
-            include_str!("../../../assets/octa-random.svg")
+            include_str!("../../../assets/dbmaster-random.svg")
         } else {
             self.resolved_icon.svg_source()
         };
@@ -508,7 +548,7 @@ impl OctaApp {
             let mode = self.settings.binary_display_mode;
             let tab = &mut self.tabs[self.active_tab];
             if tab.table_state.selected_cell == Some((row, col))
-                && octa::ui::table_view::commit_cell_text(&mut tab.table, row, col, text, mode)
+                && dbmaster::ui::table_view::commit_cell_text(&mut tab.table, row, col, text, mode)
             {
                 tab.table_state.invalidate_row_heights();
                 tab.filter_dirty = true;
@@ -548,6 +588,12 @@ impl OctaApp {
         }
         if action.ask_submitted {
             self.start_ask_filter(ctx);
+        }
+        if action.ask_cleared {
+            self.tabs[self.active_tab].search_ask_note = None;
+        }
+        if action.ask_history_clear {
+            self.ask_history.clear(super::ask_history::AskBox::Filter);
         }
         if action.commit_search_history {
             let query = self.tabs[self.active_tab].search_text.clone();
@@ -597,43 +643,22 @@ impl OctaApp {
 
     /// Build a redacted debug report, then reveal it in the OS file manager.
     pub(crate) fn export_debug_report_now(&mut self) {
-        match octa::diagnostics::report::export_debug_report(&self.settings) {
+        match dbmaster::diagnostics::report::export_debug_report(&self.settings) {
             Ok(path) => {
-                reveal_in_file_manager(&path);
+                // The report is written; failing to show it changes nothing.
+                let _ = dbmaster::platform::reveal_in_file_manager(&path);
                 self.status_message = Some((
-                    octa::i18n::t("diagnostics.report_saved"),
+                    dbmaster::i18n::t("diagnostics.report_saved"),
                     std::time::Instant::now(),
                 ));
             }
             Err(e) => {
                 self.status_message = Some((
-                    format!("{}: {e}", octa::i18n::t("diagnostics.report_failed")),
+                    format!("{}: {e}", dbmaster::i18n::t("diagnostics.report_failed")),
                     std::time::Instant::now(),
                 ));
             }
         }
-    }
-}
-
-/// Open the OS file manager with the given file selected (or its folder).
-fn reveal_in_file_manager(path: &std::path::Path) {
-    #[cfg(target_os = "linux")]
-    {
-        let dir = path.parent().unwrap_or(path);
-        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open")
-            .arg("-R")
-            .arg(path)
-            .spawn();
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path.display()))
-            .spawn();
     }
 }
 

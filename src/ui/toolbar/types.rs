@@ -41,6 +41,11 @@ pub struct ToolbarCtx<'a> {
     /// This tab has a file on disk: gates Reopen as and git compare, which
     /// genuinely need a file to re-read.
     pub has_source_path: bool,
+    pub named_views_block: Option<&'static str>,
+
+    /// Why View > Reopen as > Character set cannot run on this tab, `None`
+    /// when it can (a CSV, TSV, fixed-width or text file).
+    pub charset_reopen_why: Option<&'a str>,
     /// Save can write this tab without asking for a path. Also true for a
     /// live-database tab, whose Save is the write-back dialog. Distinct from
     /// `has_source_path`, and conflating the two hid Save on every db tab.
@@ -49,6 +54,9 @@ pub struct ToolbarCtx<'a> {
     /// The source holds rows this tab does not (a database tab with more
     /// pages, or a file cut at the row limit), so Load whole table can run.
     pub source_has_more: bool,
+    /// Why Load whole table cannot run on a tab that has more rows: a
+    /// document store tab (MongoDB, DynamoDB, ...) holds its first page only.
+    pub load_all_why: Option<&'a str>,
     /// A live-database tab whose analyses run on the database: Hash columns
     /// asks the database for its column, so a partial tab may have one.
     pub hash_on_server: bool,
@@ -80,6 +88,8 @@ pub struct ToolbarCtx<'a> {
     /// Whether at least one chat model profile is configured, so the entries
     /// that talk to the assistant can grey themselves out with a reason.
     pub chat_profile_available: bool,
+    /// At least one saved database connection (Database overview).
+    pub has_db_connections: bool,
     pub readonly_mode: bool,
     /// `OctaApp::is_readonly()`: the F8 switch above, or a tab that cannot be
     /// edited (a live database without writes, a large file). Greys out the
@@ -106,6 +116,8 @@ pub struct ToolbarCtx<'a> {
     /// Whether "Filter to marked" is active for this tab, so the Edit menu can
     /// show the clear variant.
     pub mark_filter_active: bool,
+    /// The initial colour for the ribbon swatch, before the first palette pick.
+    pub default_mark_color: MarkColor,
     pub zoom_percent: u32,
     pub recent_files: &'a [String],
     /// Recently opened database objects (File -> Recent databases).
@@ -255,6 +267,7 @@ pub enum ParseScope {
 pub struct ToolbarAction {
     /// Ribbon: show or hide the second, collapsible bar.
     pub toggle_ribbon: bool,
+    pub open_named_views: bool,
     /// Ribbon name box: select this cell and scroll it into view.
     pub goto_cell: Option<(usize, usize)>,
     /// Ribbon formula bar: write this text into the cell (`row`, `col`), the
@@ -277,6 +290,10 @@ pub struct ToolbarAction {
     /// file through the named reader, for a file whose extension lies about its
     /// format. Carries the `FormatRegistry` reader name (e.g. "JSON").
     pub open_as: Option<&'static str>,
+    /// User picked **View -> Reopen as -> Character set -> <set>**: re-read
+    /// the active tab's file in that character set (an id from
+    /// `formats::charset::CHARSETS`).
+    pub reopen_charset: Option<&'static str>,
     /// User picked **File -> Open as -> <format>**: pick one or more files and
     /// open them all through the named reader. Same idea as `open_as`, but for
     /// files that are not open yet.
@@ -328,6 +345,10 @@ pub struct ToolbarAction {
     /// Ask mode is on and the user pressed Enter in the search box: turn the
     /// typed sentence into filters via the chosen assistant profile.
     pub ask_submitted: bool,
+    /// The button beside the question: clear it and what is said about it.
+    pub ask_cleared: bool,
+    /// **Clear questions** in the question history.
+    pub ask_history_clear: bool,
     /// The Filter/Highlight search-behaviour toggle was flipped this frame.
     pub search_result_mode_changed: bool,
     /// Jump to the next highlight-search match (`>` button or Enter).
@@ -408,6 +429,8 @@ pub struct ToolbarAction {
     pub open_drift: bool,
     /// Analyse -> Relationship map...
     pub open_rel_map: bool,
+    /// Analyse -> Database overview...
+    pub open_db_overview: bool,
     /// **Analyse -> Join key finder...**: rank the column pairs that would
     /// join the open tabs.
     pub open_join_keys: bool,
@@ -419,6 +442,8 @@ pub struct ToolbarAction {
     pub open_file_versions: bool,
     pub open_harmonise: bool,
     pub open_report: bool,
+    /// File -> SEPA transfer file...
+    pub open_sepa: bool,
     /// Open the "Export to PDF" dialog for the active tab's view.
     pub export_pdf: bool,
     pub open_fuzzy_join: bool,
@@ -466,6 +491,8 @@ pub struct ToolbarAction {
     pub open_calculated_column: bool,
     /// **Columns -> Number bands...**.
     pub open_bands: bool,
+    /// Columns -> Convert units...
+    pub open_convert_units: bool,
     /// **Data -> Reference data...**.
     pub open_reference_data: bool,
     /// **Columns -> Classify with Jev...**.
@@ -509,6 +536,10 @@ pub struct ToolbarAction {
     /// Open the Anonymise-columns dialog for the active table.
     /// Fired by **Edit -> Anonymise columns...**.
     pub open_anonymize: bool,
+    /// **Data -> Pseudonymise...**.
+    pub open_pseudonymise: bool,
+    /// **Data -> Put real values back...**.
+    pub open_restore_values: bool,
     pub open_test_data: bool,
     /// Open the Fill-missing-values (impute) dialog for the active table.
     /// Fired by **Edit -> Fill missing values...**.
@@ -532,6 +563,8 @@ pub struct ToolbarAction {
     pub open_outliers: bool,
     /// Open the Detect-PII dialog. Fired by **Analyse -> Detect PII...**.
     pub open_pii: bool,
+    /// Open the personal data map. Fired by **Analyse -> Personal data map...**.
+    pub open_pii_map: bool,
     /// Toggle "first row is header" for the active table.
     pub toggle_first_row_header: bool,
     /// Apply a color mark to a set of keys (cell/row/column).
@@ -649,4 +682,10 @@ pub struct AskControls<'a> {
     pub mode: &'a mut bool,
     /// Id of the profile that will answer. Edited in place.
     pub profile_id: &'a mut String,
+    /// The question, apart from the search text. It stays after the answer.
+    pub input: &'a mut String,
+    /// Questions asked before, most recent first.
+    pub history: &'a [String],
+    /// Whether Settings lets Ask send example values, for the tooltip.
+    pub sends_values: bool,
 }

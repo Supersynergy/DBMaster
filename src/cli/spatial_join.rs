@@ -1,10 +1,10 @@
-//! `octa --spatial-join POINTS --spatial-layer FILE... [--spatial-op
+//! `dbmaster --spatial-join POINTS --spatial-layer FILE... [--spatial-op
 //! inside|nearest] [--within-km N]` - join by location: the polygon each
 //! point lies in, or the nearest point of each layer with its distance.
 
 use std::path::PathBuf;
 
-use octa::data::spatial_join::{Layer, SpatialOp, point_cols, prefix_for, spatial_join};
+use dbmaster::data::spatial_join::{Layer, SpatialOp, point_cols, prefix_for, spatial_join};
 
 use super::OutputFormat;
 use super::output::write_table;

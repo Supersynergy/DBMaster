@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 fn edited_table() -> DataTable {
     let mut t = DataTable::empty();
@@ -30,7 +30,7 @@ fn revert_one_removes_only_that_edit() {
 #[test]
 fn readonly_blocks_revert_but_not_viewing() {
     let t = edited_table();
-    assert_eq!(octa::data::edit_audit::audit_entries(&t).len(), 1);
+    assert_eq!(dbmaster::data::edit_audit::audit_entries(&t).len(), 1);
     assert!(!revert_allowed(true), "read-only refuses the revert");
     assert!(revert_allowed(false));
 }

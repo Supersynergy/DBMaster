@@ -8,7 +8,7 @@ handful of values typed in the wrong format stand out beside everything
 that matches.
 
 ```sh
-octa --shapes customers.csv --shapes-column postcode
+dbmaster --shapes customers.csv --shapes-column postcode
 ```
 
 ## Flags

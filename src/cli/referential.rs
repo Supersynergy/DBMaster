@@ -1,4 +1,4 @@
-//! `octa --check-references PARENT --parent-column COL --child-file CHILD
+//! `dbmaster --check-references PARENT --parent-column COL --child-file CHILD
 //! --child-column COL` - list child rows whose key has no parent.
 //!
 //! **Exits 1 when orphans exist**, so it works as a CI gate the way
@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use octa::data::referential::{check, report_table};
+use dbmaster::data::referential::{check, report_table};
 
 use super::OutputFormat;
 use super::output::write_table;

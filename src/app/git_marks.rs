@@ -1,7 +1,7 @@
 //! The sidebar's git marks: which repositories the opened folder touches,
 //! their marks, and when to ask git again.
 //!
-//! The library half (`octa::git::marks`) answers "what is the state of this
+//! The library half (`dbmaster::git::marks`) answers "what is the state of this
 //! repository right now". This half decides *when* to ask, keeps the answer,
 //! and makes sure the question is never asked on the frame path: every
 //! collection runs on a worker thread and lands through a slot the update
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use octa::git::marks::{
+use dbmaster::git::marks::{
     DirMark, FileMark, MarksLookup, MarksOptions, RepoMarks, collect, repo_root_of,
 };
 
@@ -177,7 +177,7 @@ impl MarksLookup for GitMarksCache {
         let repo_root = self.dir_repo.get(root)?.as_ref()?;
         let marks = self.repos.get(repo_root)?;
         marks.base_missing.then(|| {
-            octa::i18n::t("git_marks.base_missing").replace(
+            dbmaster::i18n::t("git_marks.base_missing").replace(
                 "{base}",
                 &self
                     .options

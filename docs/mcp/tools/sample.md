@@ -13,13 +13,16 @@ file happens to be sorted by).
 
 ## Input schema
 
-| Parameter   | Type   | Required? | Default               | Description                                                         |
-|-------------|--------|-----------|-----------------------|---------------------------------------------------------------------|
-| `path`      | string | yes       | (no default)          | Absolute or working-directory-relative path to the file             |
-| `limit`     | int    | no        | server default (1000) | Sample size. `0` = every row (no sampling)                          |
-| `seed`      | int    | no        | `0`                   | RNG seed. Same seed + file = same sample                            |
-| `table`     | string | no        | (no default)          | Specific table to read for multi-table sources                      |
-| `unlimited` | bool   | no        | `false`               | Lift the 2,000,000-row file-loader cap so the sample sees every row |
+| Parameter   | Type   | Required? | Default               | Description                                                                                                    |
+|-------------|--------|-----------|-----------------------|----------------------------------------------------------------------------------------------------------------|
+| `path`      | string | no\*      | (no default)          | Absolute or working-directory-relative path to the file                                                        |
+| `open_tab`  | string | no        | (no default)          | Use an open GUI tab instead (name, or `@active`). Only in the Assistant: under `--mcp` there are no open tabs. |
+| `limit`     | int    | no        | server default (1000) | Sample size. `0` = every row (no sampling)                                                                     |
+| `seed`      | int    | no        | `0`                   | RNG seed. Same seed + file = same sample                                                                       |
+| `table`     | string | no        | (no default)          | Specific table to read for multi-table sources                                                                 |
+| `unlimited` | bool   | no        | `false`               | Lift the 2,000,000-row file-loader cap so the sample sees every row                                            |
+
+\* `path` or `open_tab` is required.
 
 ## Response shape
 
@@ -46,5 +49,5 @@ row_count, truncated, total_rows_available, cell_truncated }`. The
 ## See also
 
 - [`read_table`](read_table.md) / [`tail`](tail.md).
-- CLI [`octa --sample`](../../cli/sample.md).
+- CLI [`dbmaster --sample`](../../cli/sample.md).
 - In the app: [Random sample](../../usage/table-tools.md#random-sample)

@@ -4,7 +4,7 @@ Flag numeric outlier cells in a file and print the flagged coordinates to
 stdout. The input file is never modified.
 
 ```
-octa --outliers FILE [--outlier-method iqr|zscore|neighbours] \
+dbmaster --outliers FILE [--outlier-method iqr|zscore|neighbours] \
      [--outlier-cols COL[,COL,...]] [--outlier-k K] \
      [--order-by COL] [--outlier-window POINTS] [--outlier-same-weekday] \
      [-f tsv|json|csv]
@@ -34,9 +34,9 @@ two. The rows need not be sorted by `--order-by`.
 ## Examples
 
 ```
-octa --outliers sales.csv
-octa --outliers sales.csv --outlier-method zscore --outlier-k 3 --outlier-cols amount
-octa --outliers daily.csv --outlier-method neighbours --order-by day --outlier-cols visits --outlier-same-weekday
+dbmaster --outliers sales.csv
+dbmaster --outliers sales.csv --outlier-method zscore --outlier-k 3 --outlier-cols amount
+dbmaster --outliers daily.csv --outlier-method neighbours --order-by day --outlier-cols visits --outlier-same-weekday
 ```
 
 ## See also

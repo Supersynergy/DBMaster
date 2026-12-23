@@ -6,9 +6,9 @@ token-locked loopback channel the single-instance file hand-over uses, so
 only your own user account can talk to your Octa.
 
 ```
-octa --rpc '{"method":"ping"}'
-octa --rpc '{"method":"tabs"}'
-octa --rpc '{"method":"enrich","params":{"column":"url","target":"live"}}'
+dbmaster --rpc '{"method":"ping"}'
+dbmaster --rpc '{"method":"tabs"}'
+dbmaster --rpc '{"method":"enrich","params":{"column":"url","target":"live"}}'
 ```
 
 The reply is one JSON line: `{"ok": ...}` or `{"ok": false, "error": ...}`.
@@ -18,7 +18,7 @@ Without a running Octa the command fails politely.
 
 | Method | What it does |
 |---|---|
-| `ping` | Answers `{"ok":true,"app":"octa","version":...}` - a health probe. |
+| `ping` | Answers `{"ok":true,"app":"dbmaster","version":...}` - a health probe. |
 | `tabs` | Lists every open tab: index, `#N` handle, name, rows, columns, whether it is read-only, and whether an enrich run is in progress. |
 | `enrich` | Starts an enrich run on an open tab. Same guards, same status-bar progress pill and the same audit-trail review as the in-app dialog - a script cannot bypass Write protection or read-only tabs. |
 

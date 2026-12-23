@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
-use octa::data::cleanup::{CleanupLimits, Severity, Suggestion, suggest_cleanups};
-use octa::i18n::t;
+use dbmaster::data::cleanup::{CleanupLimits, Severity, Suggestion, suggest_cleanups};
+use dbmaster::i18n::t;
 
 use super::file_io::resync_db_meta_baseline;
 use super::state::OctaApp;
@@ -87,7 +87,7 @@ impl OctaApp {
 
         // Detached on purpose: the thread owns its snapshot and only writes
         // through the shared slots, so there is nothing to join.
-        let task = self.long_tasks.start(octa::i18n::t("cleanup.title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("cleanup.title"));
         std::thread::spawn(move || {
             let _task = task;
             // A panic in the scan would otherwise leave `running` true for the
@@ -129,7 +129,7 @@ impl OctaApp {
         // Leave the table something to live in once the window is small;
         // `panel_fit::clamp` is a no-op on a normal window.
         let (default_size, min_size) =
-            octa::ui::panel_fit::clamp(parent_ui.available_height(), 220.0, 140.0);
+            dbmaster::ui::panel_fit::clamp(parent_ui.available_height(), 220.0, 140.0);
         egui::Panel::bottom("cleanup_panel")
             .resizable(true)
             .default_size(default_size)
@@ -144,7 +144,7 @@ impl OctaApp {
     fn draw_cleanup_header(&mut self, ui: &mut egui::Ui) {
         let colors = ui::theme::ThemeColors::for_mode(self.theme_mode);
         let running = self.cleanup_panel.running.load(Ordering::Relaxed);
-        octa::ui::control_row::control_line(ui, |ui| {
+        dbmaster::ui::control_row::control_line(ui, |ui| {
             ui.label(
                 egui::RichText::new(t("cleanup.title"))
                     .strong()
@@ -210,7 +210,7 @@ impl OctaApp {
                             if ui.small_button(t("cleanup.ignore")).clicked() {
                                 ignore = Some(idx);
                             }
-                            let action = if matches!(s.kind, octa::data::cleanup::CleanupKind::DuplicateRows) {
+                            let action = if matches!(s.kind, dbmaster::data::cleanup::CleanupKind::DuplicateRows) {
                                 "dialog.pv_preview"
                             } else {
                                 "cleanup.apply"
@@ -271,7 +271,7 @@ impl OctaApp {
                 // column index in it) may now be stale. Rescan rather than act
                 // on a list that no longer describes the table.
                 self.cleanup_panel.scanned = false;
-            } else if !matches!(s.kind, octa::data::cleanup::CleanupKind::DuplicateRows) {
+            } else if !matches!(s.kind, dbmaster::data::cleanup::CleanupKind::DuplicateRows) {
                 // A dialog opened instead; nothing changed yet, so just stop
                 // the row from nagging.
                 self.cleanup_panel.ignored.push(idx);
@@ -301,7 +301,7 @@ impl OctaApp {
     /// user opens the existing dialog pre-filled and returns `false`; nothing
     /// is reimplemented and nothing has changed yet.
     pub(crate) fn apply_cleanup(&mut self, s: Suggestion) -> bool {
-        use octa::data::cleanup::CleanupKind as K;
+        use dbmaster::data::cleanup::CleanupKind as K;
         if self.is_readonly() {
             return false;
         }
@@ -332,7 +332,7 @@ impl OctaApp {
                 }
             }
             K::DuplicateRows => {
-                self.open_duplicate_review(&[], octa::data::dedupe::KeepWhich::First);
+                self.open_duplicate_review(&[], dbmaster::data::dedupe::KeepWhich::First);
             }
             // A unit split is a question, not a fix: which columns to add is
             // the user's call, so this opens its dialog with a live preview.
@@ -389,15 +389,15 @@ impl OctaApp {
         let start = tab.table.undo_stack.len();
         let fixes: Vec<(usize, String)> = (0..tab.table.row_count())
             .filter_map(|row| match tab.table.get(row, col) {
-                Some(octa::data::CellValue::String(v)) => {
-                    octa::data::mojibake::repair(v).map(|fixed| (row, fixed))
+                Some(dbmaster::data::CellValue::String(v)) => {
+                    dbmaster::data::mojibake::repair(v).map(|fixed| (row, fixed))
                 }
                 _ => None,
             })
             .collect();
         for (row, value) in fixes {
             tab.table
-                .set(row, col, octa::data::CellValue::String(value));
+                .set(row, col, dbmaster::data::CellValue::String(value));
         }
         tab.table.coalesce_undo_since(start);
         resync_db_meta_baseline(tab);
@@ -408,7 +408,7 @@ impl OctaApp {
         let start = tab.table.undo_stack.len();
         let trimmed: Vec<(usize, String)> = (0..tab.table.row_count())
             .filter_map(|row| match tab.table.get(row, col) {
-                Some(octa::data::CellValue::String(v)) if v.trim() != v.as_str() => {
+                Some(dbmaster::data::CellValue::String(v)) if v.trim() != v.as_str() => {
                     Some((row, v.trim().to_string()))
                 }
                 _ => None,
@@ -416,7 +416,7 @@ impl OctaApp {
             .collect();
         for (row, value) in trimmed {
             tab.table
-                .set(row, col, octa::data::CellValue::String(value));
+                .set(row, col, dbmaster::data::CellValue::String(value));
         }
         tab.table.coalesce_undo_since(start);
         resync_db_meta_baseline(tab);
@@ -427,7 +427,7 @@ impl OctaApp {
     /// `trim::planned_header_names`, the same rule the load-time pass uses.
     fn cleanup_apply_clean_headers(&mut self) {
         let tab = &mut self.tabs[self.active_tab];
-        let planned = octa::data::trim::planned_header_names(&tab.table);
+        let planned = dbmaster::data::trim::planned_header_names(&tab.table);
         let start = tab.table.undo_stack.len();
         let mut renames = Vec::new();
         for (idx, name) in planned.into_iter().enumerate() {
@@ -435,7 +435,7 @@ impl OctaApp {
                 && old != name
             {
                 tab.table.rename_column(idx, name.clone());
-                renames.push(octa::data::recipe::RenamePair {
+                renames.push(dbmaster::data::recipe::RenamePair {
                     from: old,
                     to: name,
                 });
@@ -445,8 +445,8 @@ impl OctaApp {
         resync_db_meta_baseline(tab);
         tab.table_state.widths_initialized = false;
         if !renames.is_empty() {
-            self.record_step(octa::data::recipe::RecipeStep::Rename(
-                octa::data::recipe::Rename { renames },
+            self.record_step(dbmaster::data::recipe::RecipeStep::Rename(
+                dbmaster::data::recipe::Rename { renames },
             ));
         }
     }
@@ -465,8 +465,8 @@ impl OctaApp {
         }
         tab.table_state.widths_initialized = false;
         resync_db_meta_baseline(tab);
-        self.record_step(octa::data::recipe::RecipeStep::DeleteColumns(
-            octa::data::recipe::DeleteColumns { columns },
+        self.record_step(dbmaster::data::recipe::RecipeStep::DeleteColumns(
+            dbmaster::data::recipe::DeleteColumns { columns },
         ));
     }
 
@@ -494,7 +494,7 @@ fn severity_label(sev: Severity) -> String {
 /// ones end by naming undo, the deferred ones say which dialog opens. The
 /// user should never have to click Apply to find out which kind it was.
 fn describe_action(s: &Suggestion, column_label: &str) -> String {
-    use octa::data::cleanup::CleanupKind as K;
+    use dbmaster::data::cleanup::CleanupKind as K;
     let key = match &s.kind {
         K::TrimWhitespace => "cleanup.action_trim",
         K::TypeMismatch { .. } => "cleanup.action_type",
@@ -515,7 +515,7 @@ fn describe_action(s: &Suggestion, column_label: &str) -> String {
 
 /// The localized sentence for one suggestion, with its count substituted in.
 fn describe(s: &Suggestion) -> String {
-    use octa::data::cleanup::CleanupKind as K;
+    use dbmaster::data::cleanup::CleanupKind as K;
     let key = match &s.kind {
         K::TrimWhitespace => "cleanup.kind_trim",
         K::TypeMismatch { .. } => "cleanup.kind_type",

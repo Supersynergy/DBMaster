@@ -1,4 +1,4 @@
-//! Integration tests for `octa::git::marks`: one throwaway repository per
+//! Integration tests for `dbmaster::git::marks`: one throwaway repository per
 //! test, built through the `git` CLI, so what is asserted is what git
 //! actually reports.
 
@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use octa::git::marks::{
+use dbmaster::git::marks::{
     MarksOptions, Status, branch_changed, collect, parse_porcelain, repo_root_of, resolve_base,
 };
 use tempfile::TempDir;

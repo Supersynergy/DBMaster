@@ -49,7 +49,7 @@ impl OctaApp {
             let wanted = city.to_lowercase();
             if !tab.table.rows.iter().any(|row| {
                 matches!(row.get(col),
-                Some(octa::data::CellValue::String(name)) if name.to_lowercase() == wanted)
+                Some(dbmaster::data::CellValue::String(name)) if name.to_lowercase() == wanted)
             }) {
                 return None;
             }
@@ -69,13 +69,13 @@ impl OctaApp {
         tab.search_text.clear();
         tab.search_nav.reset();
         tab.column_filters.clear();
-        tab.predicate_filters = vec![octa::data::predicate_filter::PredicateFilter {
+        tab.predicate_filters = vec![dbmaster::data::predicate_filter::PredicateFilter {
             col,
-            op: octa::data::conditional_format::CondOp::Eq,
+            op: dbmaster::data::conditional_format::CondOp::Eq,
             value: city.clone(),
             case_sensitive: false,
         }];
-        tab.view_mode = octa::data::ViewMode::Table;
+        tab.view_mode = dbmaster::data::ViewMode::Table;
         tab.table_state.scroll_to_row(0);
         tab.filter_dirty = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(tab.title_display()));

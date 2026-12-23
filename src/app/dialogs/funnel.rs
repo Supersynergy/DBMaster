@@ -1,5 +1,5 @@
 //! "Funnel" dialog: how many people get through a series of steps in order,
-//! and where they drop out. The work is `octa::data::funnel`, shared with
+//! and where they drop out. The work is `dbmaster::data::funnel`, shared with
 //! `--funnel` and the MCP tool `funnel`. A database tab whose When column is
 //! a typed date runs on the server (`db::pushdown::funnel`); otherwise the
 //! loaded rows are used.
@@ -9,15 +9,16 @@ use std::time::Instant;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::funnel::{self, Counts, FunnelSpec};
-use octa::i18n::t;
-use octa::ui::control_row::{control_grid, control_line, control_row, control_text_edit};
-use octa::ui::menu_entry::disabled_tip;
-use octa::ui::settings::{
+use dbmaster::data::funnel::{self, Counts, FunnelSpec};
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::{control_grid, control_line, control_row, control_text_edit};
+use dbmaster::ui::menu_entry::disabled_tip;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
 use super::super::pushdown::{ServerTask, TaskPoll};
+use super::super::rows_behind::{DrillSource, DrillSpec};
 use super::super::state::{OctaApp, TabState};
 use super::widgets::col_combo;
 
@@ -36,8 +37,8 @@ pub(crate) struct FunnelState {
     values_for: Option<usize>,
     capped: bool,
     pub(crate) within_buf: String,
-    /// The server run, while it is going.
-    pub(crate) task: Option<ServerTask<Counts>>,
+    /// The server run, while it is going, and the tab it counts.
+    pub(crate) task: Option<(ServerTask<Counts>, DrillSource)>,
     pub(crate) error: Option<String>,
     size: DialogSize,
 }
@@ -79,8 +80,12 @@ impl OctaApp {
     }
 
     /// Open the funnel table as a new tab.
-    pub(crate) fn open_funnel_result(&mut self, counts: &Counts, note: Option<String>) {
-        let source_label = self.tabs[self.active_tab].result_source_label();
+    pub(crate) fn open_funnel_result(
+        &mut self,
+        counts: &Counts,
+        note: Option<String>,
+        drill: DrillSource,
+    ) {
         let mut tab = TabState::new(self.settings.default_search_mode);
         tab.table_state.header_tooltips = [
             "funnel.hint_step",
@@ -92,7 +97,8 @@ impl OctaApp {
         .into_iter()
         .map(t)
         .collect();
-        tab.custom_tab_label = Some(format!("{} - {source_label}", t("funnel.title")));
+        tab.custom_tab_label = Some(format!("{} - {}", t("funnel.title"), drill.label));
+        tab.drill = Some(drill);
         tab.table = funnel::table(counts);
         tab.filter_dirty = true;
         self.tabs.push(tab);
@@ -140,15 +146,15 @@ pub(crate) fn render_funnel_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     let partial = tab.source_has_more();
 
     // A server run that finished since the last frame.
-    let mut finished: Option<Counts> = None;
-    if let Some(task) = &st.task {
+    let mut finished: Option<(Counts, DrillSource)> = None;
+    if let Some((task, drill)) = &st.task {
         let done = match task.poll() {
             TaskPoll::Pending => {
                 ctx.request_repaint();
                 false
             }
             TaskPoll::Ready(counts) => {
-                finished = Some(counts);
+                finished = Some((counts, drill.clone()));
                 true
             }
             TaskPoll::Failed(e) => {
@@ -164,8 +170,8 @@ pub(crate) fn render_funnel_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             st.task = None;
         }
     }
-    if let Some(counts) = finished {
-        app.open_funnel_result(&counts, None);
+    if let Some((counts, drill)) = finished {
+        app.open_funnel_result(&counts, None, drill);
         return;
     }
 
@@ -250,7 +256,7 @@ pub(crate) fn render_funnel_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 } else {
                     "funnel.on_loaded"
                 };
-                octa::ui::message::partial_note_label(ui, &t(key));
+                dbmaster::ui::message::partial_note_label(ui, &t(key));
                 ui.add_space(6.0);
             }
             control_grid(ui, "funnel_grid", |ui| {
@@ -308,7 +314,7 @@ pub(crate) fn render_funnel_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.label(RichText::new(t("funnel.steps")).strong())
                 .on_hover_text(t("funnel.steps_hint"));
             if let Some(e) = &st.error {
-                octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
             }
             egui::ScrollArea::vertical()
                 .id_salt("funnel_steps")
@@ -388,26 +394,38 @@ pub(crate) fn render_funnel_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     if run && let (Some(w), Some(e), Ok(within_days)) = (st.who, st.event, within) {
         st.error = None;
         let tab = &app.tabs[app.active_tab];
+        let drill = |server| {
+            let spec = DrillSpec::Funnel {
+                who: col_names[w].clone(),
+                event: col_names[e].clone(),
+                when: st.when.map(|c| col_names[c].clone()),
+                steps: st.steps.clone(),
+                within_days,
+            };
+            app.drill_source(spec, server)
+        };
         match (server, st.when) {
             (Some(src), Some(c)) if when_is_date => {
                 let names = &col_names;
                 let (who, event, when) = (names[w].clone(), names[e].clone(), names[c].clone());
                 let steps = st.steps.clone();
                 let s2 = src.clone();
-                st.task = Some(app.spawn_server_task(
+                let drill = drill(Some(src.clone()));
+                let task = app.spawn_server_task(
                     src.conn.clone(),
                     t("funnel.title"),
                     move |conn, stop| {
-                        let spec = octa::db::pushdown::funnel::ServerFunnel {
+                        let spec = dbmaster::db::pushdown::funnel::ServerFunnel {
                             who: &who,
                             event: &event,
                             when: &when,
                             steps: &steps,
                             within_days,
                         };
-                        octa::db::pushdown::funnel::run(conn, &s2, &spec, stop)
+                        dbmaster::db::pushdown::funnel::run(conn, &s2, &spec, stop)
                     },
-                ));
+                );
+                st.task = Some((task, drill));
             }
             _ => {
                 let mut snap = tab.table.clone();
@@ -422,7 +440,8 @@ pub(crate) fn render_funnel_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 match funnel::collect(&snap, &spec) {
                     Ok(counts) => {
                         let note = partial.then(|| t("cohort.loaded_note"));
-                        app.open_funnel_result(&counts, note);
+                        let drill = drill(None);
+                        app.open_funnel_result(&counts, note, drill);
                         return;
                     }
                     Err(e) => st.error = Some(t(e.key())),

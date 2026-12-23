@@ -1,6 +1,6 @@
-//! `octa --recipe RECIPE.ocp FILE [--recipe-out OUT]` - replay a saved recipe
+//! `dbmaster --recipe RECIPE.ocp FILE [--recipe-out OUT]` - replay a saved recipe
 //! on a file, for automation. The GUI's Apply recipe dialog runs the same
-//! `octa::data::recipe::apply_recipe`.
+//! `dbmaster::data::recipe::apply_recipe`.
 //!
 //! **All or nothing**: when any step cannot run (its column is gone), nothing
 //! is written, the skipped steps go to stderr, and the exit code is 1. A
@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use octa::data::recipe::{Recipe, apply_recipe};
-use octa::formats::FormatRegistry;
+use dbmaster::data::recipe::{Recipe, apply_recipe};
+use dbmaster::formats::FormatRegistry;
 
 use super::OutputFormat;
 use super::output::write_table;

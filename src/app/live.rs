@@ -5,10 +5,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use octa::data::{CellValue, DataTable, MarkColor, MarkKey};
-use octa::db::DbEngine;
-use octa::formats::follow::{FollowState, FollowStep, first_line};
-use octa::ui::status_bar::LiveState;
+use dbmaster::data::{CellValue, DataTable, MarkColor, MarkKey};
+use dbmaster::db::DbEngine;
+use dbmaster::formats::follow::{FollowState, FollowStep, first_line};
+use dbmaster::ui::status_bar::LiveState;
 
 use super::state::OctaApp;
 
@@ -44,7 +44,12 @@ pub(crate) struct AutoRefresh {
 pub(crate) fn is_billed(e: DbEngine) -> bool {
     matches!(
         e,
-        DbEngine::BigQuery | DbEngine::Athena | DbEngine::Snowflake
+        DbEngine::BigQuery
+            | DbEngine::Athena
+            | DbEngine::Snowflake
+            | DbEngine::DynamoDb
+            | DbEngine::CosmosDb
+            | DbEngine::Firestore
     )
 }
 
@@ -77,7 +82,7 @@ pub(crate) fn rows_for(tab: &DataTable, new: &DataTable) -> Option<Vec<Vec<CellV
                 map.iter()
                     .zip(&tab.columns)
                     .map(|(m, col)| match m.and_then(|c| new.get(r, c)) {
-                        Some(v) => octa::data::convert_value(v, &col.data_type),
+                        Some(v) => dbmaster::data::convert_value(v, &col.data_type),
                         None => CellValue::Null,
                     })
                     .collect()
@@ -114,7 +119,7 @@ fn parse_appended(
     };
     std::fs::write(&tmp, body)?;
     let reader = app.registry.reader_for_path(&tmp).ok_or_else(|| {
-        anyhow::anyhow!(octa::i18n::t("msg.no_reader").replace("{file}", &format!(".{ext}")))
+        anyhow::anyhow!(dbmaster::i18n::t("msg.no_reader").replace("{file}", &format!(".{ext}")))
     })?;
     reader.read_file(&tmp)
 }
@@ -122,7 +127,7 @@ fn parse_appended(
 impl OctaApp {
     /// Why Follow file is greyed for tab `idx`, `None` when it can be on.
     pub(crate) fn follow_block_reason(&self, idx: usize) -> Option<String> {
-        use octa::i18n::t;
+        use dbmaster::i18n::t;
         let tab = self.tabs.get(idx)?;
         let path = tab.table.source_path.as_deref();
         let plain_file = path.is_some_and(|p| Path::new(p).is_file())
@@ -156,7 +161,7 @@ impl OctaApp {
     pub(crate) fn auto_refresh_block_reason(&self, idx: usize) -> Option<String> {
         let tab = self.tabs.get(idx)?;
         (tab.db_origin.is_none() && tab.api_origin.is_none())
-            .then(|| octa::i18n::t("live.auto_refresh_needs_server"))
+            .then(|| dbmaster::i18n::t("live.auto_refresh_needs_server"))
     }
 
     pub(crate) fn toggle_follow(&mut self, idx: usize) {
@@ -174,7 +179,7 @@ impl OctaApp {
         let Some(path) = self.tabs[idx].table.source_path.clone() else {
             return;
         };
-        match start_follow(&path) {
+        match start_follow(&path, self.tabs[idx].table.source_charset) {
             Ok(f) => self.tabs[idx].follow = Some(f),
             Err(e) => self.status_message = Some((format!("{e:#}"), Instant::now())),
         }
@@ -195,7 +200,7 @@ impl OctaApp {
                 .as_ref()
                 .map_or(min, |a| a.every.as_secs())
                 .to_string(),
-            size: octa::ui::settings::DialogSize::Normal,
+            size: dbmaster::ui::settings::DialogSize::Normal,
         });
     }
 
@@ -213,7 +218,7 @@ impl OctaApp {
     /// The status-bar pill (text, hint, state) of tab `idx`. It is always
     /// there, so whether a tab refreshes by itself never needs a dialog to tell.
     pub(crate) fn live_pill(&self, idx: usize) -> (String, String, LiveState) {
-        use octa::i18n::t;
+        use dbmaster::i18n::t;
         let tab = &self.tabs[idx];
         if tab.follow.is_some() {
             return (t("live.following"), t("live.following_hint"), LiveState::On);
@@ -278,7 +283,7 @@ impl OctaApp {
                 .as_ref()
                 .and_then(|o| o.identity.as_ref())
             {
-                Some(octa::db::write_back::RowIdentity::Key(cols)) => cols.clone(),
+                Some(dbmaster::db::write_back::RowIdentity::Key(cols)) => cols.clone(),
                 _ => Vec::new(),
             };
             let (on, secs) = (
@@ -328,7 +333,7 @@ impl OctaApp {
     /// end. A tab with unsaved edits is not reloaded, that would drop them.
     fn follow_reload(&mut self, idx: usize, ctx: &egui::Context) {
         if self.tabs[idx].is_modified() {
-            return self.follow_stop(idx, octa::i18n::t("live.follow_stopped_edits"));
+            return self.follow_stop(idx, dbmaster::i18n::t("live.follow_stopped_edits"));
         }
         let previous = self.active_tab;
         if let Some(f) = self.tabs[idx].follow.as_mut() {
@@ -344,6 +349,7 @@ impl OctaApp {
             return;
         };
         let reloading = self.reload_target.as_ref().is_some_and(|t| t.tab == idx);
+        let charset = self.tabs[idx].table.source_charset;
         let Some(f) = self.tabs[idx].follow.as_mut() else {
             return;
         };
@@ -352,7 +358,7 @@ impl OctaApp {
         let Some(state) = f.state.as_mut() else {
             if !reloading {
                 let back = f.return_to.take();
-                match start_follow(&path) {
+                match start_follow(&path, charset) {
                     Ok(fresh) => {
                         self.tabs[idx].follow = Some(fresh);
                         if let Some(b) = back.filter(|&b| b < self.tabs.len())
@@ -396,7 +402,7 @@ impl OctaApp {
             return self.follow_reload(idx, ctx);
         };
         let room =
-            octa::formats::initial_load_rows().saturating_sub(self.tabs[idx].table.row_count());
+            dbmaster::formats::initial_load_rows().saturating_sub(self.tabs[idx].table.row_count());
         let cut = rows.len() > room;
         rows.truncate(room);
         let (highlight, secs) = (
@@ -422,21 +428,23 @@ impl OctaApp {
             tab.table_state.scroll_to_row(usize::MAX);
         }
         if cut {
-            self.follow_stop(idx, octa::i18n::t("live.follow_limit"));
+            self.follow_stop(idx, dbmaster::i18n::t("live.follow_limit"));
         }
     }
 }
 
-fn start_follow(path: &str) -> std::io::Result<Follow> {
+/// `charset` is the set the tab was read in (`DataTable.source_charset`).
+fn start_follow(path: &str, charset: Option<&str>) -> std::io::Result<Follow> {
     let p = Path::new(path);
+    let state = FollowState::start(p, charset)?;
     Ok(Follow {
-        state: Some(FollowState::start(p)?),
-        next_check: Instant::now() + FOLLOW_EVERY,
         header: if is_delimited(&extension(path)) {
-            Some(first_line(p)?)
+            Some(first_line(p, state.encoding)?)
         } else {
             None
         },
+        state: Some(state),
+        next_check: Instant::now() + FOLLOW_EVERY,
         return_to: None,
     })
 }

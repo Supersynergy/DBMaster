@@ -139,7 +139,7 @@ number, or tick **Unlimited**, under **Folder union file cap** in
 
 ## Command line and MCP
 
-Also available as `octa --union` (see the [`--union`](../cli/union.md)
+Also available as `dbmaster --union` (see the [`--union`](../cli/union.md)
 reference) and as the [`union_tables`](../mcp/tools/union_tables.md) MCP /
 assistant tool. To match rows side-by-side on a key instead of stacking
 them, use [Join Tables](join-tables.md).

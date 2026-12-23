@@ -1,4 +1,4 @@
-# `octa --report`
+# `dbmaster --report`
 
 Write an HTML profiling report for a file: per-column statistics,
 distribution charts, the most common values and a correlation matrix.
@@ -11,7 +11,7 @@ published as a static file with no assets beside it.
 ## Synopsis
 
 ```bash
-octa --report OUT.html FILE [--report-sample N] [--report-sections LIST]
+dbmaster --report OUT.html FILE [--report-sample N] [--report-sections LIST]
      [--table NAME]
 ```
 
@@ -58,19 +58,19 @@ scrolls.
 ### A full report
 
 ```bash
-octa --report sales.html sales.parquet
+dbmaster --report sales.html sales.parquet
 ```
 
 ### Statistics only, for a nightly job
 
 ```bash
-octa --report daily.html data/daily.csv --report-sections stats
+dbmaster --report daily.html data/daily.csv --report-sections stats
 ```
 
 ### A quick look at a very large file
 
 ```bash
-octa --report peek.html huge.parquet --report-sample 10000
+dbmaster --report peek.html huge.parquet --report-sample 10000
 ```
 
 ## Ceilings

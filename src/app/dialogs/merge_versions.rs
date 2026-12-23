@@ -1,5 +1,5 @@
 //! "Merge versions" dialog: two or more edited versions of a table merged
-//! per row and per cell by `octa::data::merge_versions`, the engine behind
+//! per row and per cell by `dbmaster::data::merge_versions`, the engine behind
 //! `--merge` and the `merge_tables` tool.
 //!
 //! Two phases in one window. **Pick**: any number of versions (two or more),
@@ -18,16 +18,26 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::merge_versions::{
-    ConflictKind, MergeResult, RowStatus, merge_versions, suggest_key,
+use dbmaster::data::merge_versions::{
+    CellOption, Conflict, ConflictKind, MergeResult, RowStatus, merge_versions, suggest_key,
 };
-use octa::data::{DataTable, MarkColor, MarkKey};
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::{CellValue, ColumnInfo, DataTable, MarkColor, MarkKey};
+use dbmaster::i18n::t;
+use dbmaster::i18n::t as merge_t;
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
 
 use super::super::state::OctaApp;
+use crate::app::pushdown::{ServerTask, TaskPoll, spawn_local_cancellable};
+
+#[path = "../../data/row_key_encoding.rs"]
+mod row_key_encoding;
+use row_key_encoding::{append_field, displayed};
+#[path = "../../data/merge_versions_impl.rs"]
+mod merge_impl;
+#[path = "merge_priority.rs"]
+mod priority;
 
 /// The versions as read, with the original split out.
 pub(crate) struct Loaded {
@@ -37,6 +47,8 @@ pub(crate) struct Loaded {
     labels: Vec<String>,
     /// Column names every table has, the only ones that can be a key.
     common: Vec<String>,
+    original_label: Option<String>,
+    proofs: Option<Vec<priority::Proof>>,
 }
 
 type LoadSlot = Arc<Mutex<Option<Result<(Loaded, Option<String>), String>>>>;
@@ -66,7 +78,9 @@ pub(crate) struct MergeVersionsState {
     original: Option<usize>,
     git: Option<GitConflict>,
     job: Option<LoadSlot>,
-    loaded: Option<Loaded>,
+    loaded: Option<Arc<Loaded>>,
+    verifying: Option<ServerTask<MergeResult>>,
+    priority: Option<priority::Review>,
     /// Indices into `Loaded::common`.
     keys: Vec<usize>,
     result: Option<MergeResult>,
@@ -154,6 +168,38 @@ impl OctaApp {
             git,
             job: None,
             loaded: None,
+            verifying: None,
+            priority: None,
+            keys: Vec::new(),
+            result: None,
+            take_from: 0,
+            msg: None,
+        });
+    }
+
+    pub(crate) fn open_merge_priority_dialog(&mut self) {
+        let first = self
+            .tabs
+            .get(self.active_tab)
+            .filter(|tab| tab.table.col_count() > 0)
+            .map_or(MergeSource::File(None), |_| {
+                MergeSource::Tab(self.active_tab)
+            });
+        let second = self
+            .tabs
+            .iter()
+            .enumerate()
+            .find(|(i, tab)| *i != self.active_tab && tab.table.col_count() > 0)
+            .map_or(MergeSource::File(None), |(i, _)| MergeSource::Tab(i));
+        self.merge_versions_dialog = Some(MergeVersionsState {
+            size: DialogSize::Normal,
+            sources: vec![first, second],
+            original: None,
+            git: None,
+            job: None,
+            loaded: None,
+            verifying: None,
+            priority: Some(priority::Review::default()),
             keys: Vec::new(),
             result: None,
             take_from: 0,
@@ -178,6 +224,17 @@ impl OctaApp {
     }
 
     fn spawn_merge_load(&self, st: &mut MergeVersionsState, ctx: &egui::Context) {
+        let proofs = if st.priority.is_some() {
+            match priority::Proof::capture_all(self, &st.sources) {
+                Ok(proofs) => Some(proofs),
+                Err(key) => {
+                    st.msg = Some((false, t(key)));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let resolved: Option<Vec<Resolved>> = st
             .sources
             .iter()
@@ -192,24 +249,55 @@ impl OctaApp {
             .iter()
             .enumerate()
             .filter(|(i, _)| Some(*i) != st.original)
-            .map(|(i, s)| format!("{}: {}", i + 1, s.label(self)))
+            .map(|(i, s)| {
+                let name = match s {
+                    MergeSource::File(Some(path)) if proofs.is_some() => path.display().to_string(),
+                    _ => s.label(self),
+                };
+                format!("{}: {name}", i + 1)
+            })
             .collect();
         let original_idx = st.original;
+        let original_label = original_idx
+            .and_then(|i| st.sources.get(i))
+            .map(|s| format!("{}: {}", t("merge_priority.original"), s.label(self)));
         let cap = self.settings.max_decompressed();
         let slot: LoadSlot = Arc::new(Mutex::new(None));
         st.job = Some(slot.clone());
         st.msg = None;
         let ctx = ctx.clone();
-        let task = self.long_tasks.start(octa::i18n::t("mergev.title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("mergev.title"));
         std::thread::spawn(move || {
             let _task = task;
             let outcome = (|| -> anyhow::Result<(Loaded, Option<String>)> {
                 let mut original = None;
                 let mut versions = Vec::new();
                 for (i, r) in resolved.into_iter().enumerate() {
+                    let exact = proofs.as_ref().and_then(|v| v.get(i));
                     let table = match r {
                         Resolved::Table(t) => *t,
-                        Resolved::File(p) => octa::formats::read_table_auto(&p, None, cap)?,
+                        Resolved::File(p) => {
+                            if let Some(proof) = exact {
+                                anyhow::ensure!(
+                                    proof.file_current(),
+                                    "{}",
+                                    t("merge_priority.changed")
+                                );
+                                // No type inference that would turn text IDs into numbers.
+                                let path = proof.read_path().ok_or_else(|| {
+                                    anyhow::anyhow!("{}", t("merge_priority.invalid_source"))
+                                })?;
+                                let table = dbmaster::formats::read_table_unpacked(path, None, cap)?;
+                                anyhow::ensure!(
+                                    proof.file_current(),
+                                    "{}",
+                                    t("merge_priority.changed")
+                                );
+                                table
+                            } else {
+                                dbmaster::formats::read_table_auto(&p, None, cap)?
+                            }
+                        }
                         Resolved::Git(g, stage) => read_git_stage(&g, stage, cap)?,
                     };
                     if Some(i) == original_idx {
@@ -232,6 +320,8 @@ impl OctaApp {
                         versions,
                         labels,
                         common,
+                        original_label,
+                        proofs,
                     },
                     key,
                 ))
@@ -242,6 +332,14 @@ impl OctaApp {
             }
             ctx.request_repaint();
         });
+    }
+
+    fn open_priority_evidence(&mut self, table: DataTable) {
+        let mut tab = super::super::state::TabState::new(self.settings.default_search_mode);
+        tab.table = table;
+        tab.filter_dirty = true;
+        tab.custom_tab_label = Some(t("merge_priority.evidence_title"));
+        self.push_result_tab(tab);
     }
 
     /// The merged table in a new tab, each row marked by what happened to
@@ -268,7 +366,7 @@ impl OctaApp {
         }
         match git {
             Some(g) => {
-                new_tab.table.format_name = octa::formats::FormatRegistry::new()
+                new_tab.table.format_name = dbmaster::formats::FormatRegistry::new()
                     .reader_for_path(&g.working)
                     .map(|r| r.name().to_string());
                 new_tab.table.source_path = Some(g.working.to_string_lossy().to_string());
@@ -291,9 +389,9 @@ impl OctaApp {
 /// ponytail: reads the stage-1 blob once to find out; `git ls-files -u` if a
 /// huge conflicted file makes the menu click feel slow.
 fn git_conflict(path: &std::path::Path) -> Option<GitConflict> {
-    let root = octa::git::repo_root(path)?;
-    let relpath = octa::git::relative_path(path, &root)?;
-    octa::git::show_at(&root, ":1", &relpath).ok()?;
+    let root = dbmaster::git::repo_root(path)?;
+    let relpath = dbmaster::git::relative_path(path, &root)?;
+    dbmaster::git::show_at(&root, ":1", &relpath).ok()?;
     Some(GitConflict {
         root,
         relpath,
@@ -304,13 +402,32 @@ fn git_conflict(path: &std::path::Path) -> Option<GitConflict> {
 /// Read one index stage. `read_table_at` names the temp file like the
 /// original, since readers pick their format by name.
 fn read_git_stage(g: &GitConflict, stage: u8, cap: u64) -> anyhow::Result<DataTable> {
-    octa::git::history::read_table_at(&g.root, &format!(":{stage}"), &g.relpath, cap)
+    dbmaster::git::history::read_table_at(&g.root, &format!(":{stage}"), &g.relpath, cap)
 }
 
 /// Re-run the merge on the loaded versions with the chosen keys.
 fn remerge(st: &mut MergeVersionsState) {
     let Some(l) = &st.loaded else { return };
     let keys: Vec<String> = st.keys.iter().map(|&i| l.common[i].clone()).collect();
+    if let Some(review) = &mut st.priority {
+        review.invalidate();
+        st.result = None;
+        st.msg = None;
+        st.verifying = None;
+        if keys.is_empty() {
+            st.msg = Some((false, t("merge_priority.need_identity")));
+            return;
+        }
+        let loaded = Arc::clone(l);
+        st.verifying = Some(spawn_local_cancellable(
+            t("mergev.running"),
+            move |_, _, _| {
+                let refs = loaded.versions.iter().collect::<Vec<_>>();
+                merge_impl::merge::<true>(loaded.original.as_ref(), &refs, &keys)
+            },
+        ));
+        return;
+    }
     let refs: Vec<&DataTable> = l.versions.iter().collect();
     match merge_versions(l.original.as_ref(), &refs, &keys) {
         Ok(r) => {
@@ -361,7 +478,7 @@ fn source_row(
         MergeSource::File(_) => 1,
         MergeSource::Git(_) => 2,
     };
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         if ui
             .radio(kind == 0, t("mergev.source_tab"))
             .on_hover_text(t("mergev.source_tab_hint"))
@@ -409,7 +526,7 @@ fn source_row(
                 .on_hover_text(t("mergev.source_tab_hint"));
         }
         MergeSource::File(path) => {
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 pick = ui
                     .button(t("mergev.choose_file"))
                     .on_hover_text(t("mergev.source_file_hint"))
@@ -522,7 +639,7 @@ fn conflict_grid(ui: &mut egui::Ui, r: &mut MergeResult, labels: &[String]) {
                                 ]
                             }
                         };
-                        octa::ui::control_row::control_row(ui, |ui| {
+                        dbmaster::ui::control_row::control_row(ui, |ui| {
                             for (i, (text, hint)) in choices.into_iter().enumerate() {
                                 if ui
                                     .selectable_label(c.choice == Some(i), text)
@@ -548,6 +665,7 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
     let mut pick: Option<usize> = None;
     let mut remove: Option<usize> = None;
     let mut open_result = false;
+    let mut priority_action = priority::Action::None;
     let mut size = st.size;
     let minimized = size == DialogSize::Minimized;
 
@@ -562,13 +680,38 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
                     .into_iter()
                     .collect();
                 st.take_from = 0;
-                st.loaded = Some(loaded);
+                if let Some(review) = &mut st.priority {
+                    review.reset(loaded.labels.len());
+                }
+                st.loaded = Some(Arc::new(loaded));
                 remerge(&mut st);
             }
             Err(e) => st.msg = Some((false, e)),
         }
     }
-    let running = st.job.is_some();
+    if let Some(task) = &st.verifying {
+        match task.poll() {
+            TaskPoll::Pending => ctx.request_repaint_after(std::time::Duration::from_millis(40)),
+            TaskPoll::Ready(result) => {
+                st.verifying = None;
+                if let Some(proofs) = st.loaded.as_ref().and_then(|l| l.proofs.as_ref()) {
+                    match priority::Proof::current(proofs, app) {
+                        Ok(()) => st.result = Some(result),
+                        Err(key) => st.msg = Some((false, t(key))),
+                    }
+                }
+            }
+            TaskPoll::Failed(error) => {
+                st.verifying = None;
+                st.msg = Some((false, error));
+            }
+            TaskPoll::Cancelled => {
+                st.verifying = None;
+                st.msg = Some((false, t("db.load_cancelled")));
+            }
+        }
+    }
+    let running = st.job.is_some() || st.verifying.is_some();
 
     let tabs: Vec<(usize, String)> = (0..app.tabs.len())
         .filter(|&i| app.tabs[i].table.col_count() > 0)
@@ -605,12 +748,15 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
         egui::Panel::bottom("mergev_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if running {
                         ui.spinner();
                         ui.label(t("mergev.running"));
                     } else if let (Some(r), Some(l)) = (&mut st.result, &st.loaded) {
-                        let open = r.unresolved();
+                        let open = st
+                            .priority
+                            .as_ref()
+                            .map_or_else(|| r.unresolved(), |review| review.unresolved(r));
                         let btn =
                             ui.add_enabled(open == 0, egui::Button::new(t("mergev.open_result")));
                         if open == 0 {
@@ -620,7 +766,7 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
                                 t("mergev.open_result_disabled").replace("{n}", &open.to_string()),
                             );
                         }
-                        if !r.conflicts.is_empty() {
+                        if !r.conflicts.is_empty() && st.priority.is_none() {
                             egui::ComboBox::from_id_salt("mergev_take_from")
                                 .selected_text(
                                     l.labels.get(st.take_from).cloned().unwrap_or_default(),
@@ -642,7 +788,7 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
                                 }
                             }
                         }
-                    } else {
+                    } else if st.loaded.is_none() {
                         let btn = ui.add_enabled(ready, egui::Button::new(t("mergev.merge")));
                         if ready {
                             run = btn.on_hover_text(t("mergev.merge_hint")).clicked();
@@ -663,6 +809,10 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
                         {
                             st.loaded = None;
                             st.result = None;
+                            st.verifying = None;
+                            if let Some(review) = &mut st.priority {
+                                review.invalidate();
+                            }
                             st.msg = None;
                         }
                     });
@@ -672,6 +822,19 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
         egui::CentralPanel::default().show(ui, |ui| {
             if st.loaded.is_none() {
                 ui.label(t("mergev.hint"));
+                let mut verified = st.priority.is_some();
+                let can_verify = !running && st.git.is_none();
+                if ui
+                    .add_enabled(
+                        can_verify,
+                        egui::Checkbox::new(&mut verified, t("merge_priority.mode")),
+                    )
+                    .on_hover_text(t("merge_priority.mode_hint"))
+                    .on_disabled_hover_text(t("merge_priority.invalid_source"))
+                    .changed()
+                {
+                    st.priority = verified.then(priority::Review::default);
+                }
                 if st.git.is_some() {
                     ui.label(
                         RichText::new(t("mergev.git_detected")).color(ui.visuals().warn_fg_color),
@@ -694,24 +857,33 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
                     .id_salt("mergev_sources")
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        for (i, src) in st.sources.iter_mut().enumerate() {
-                            let (p, r) =
-                                source_row(ui, i, src, &mut st.original, &tabs, has_git, removable);
-                            if p {
-                                pick = Some(i);
+                        ui.add_enabled_ui(!running, |ui| {
+                            for (i, src) in st.sources.iter_mut().enumerate() {
+                                let (p, r) = source_row(
+                                    ui,
+                                    i,
+                                    src,
+                                    &mut st.original,
+                                    &tabs,
+                                    has_git,
+                                    removable,
+                                );
+                                if p {
+                                    pick = Some(i);
+                                }
+                                if r {
+                                    remove = Some(i);
+                                }
+                                ui.add_space(6.0);
                             }
-                            if r {
-                                remove = Some(i);
+                            if ui
+                                .button(t("mergev.add_version"))
+                                .on_hover_text(t("mergev.add_version_hint"))
+                                .clicked()
+                            {
+                                st.sources.push(MergeSource::File(None));
                             }
-                            ui.add_space(6.0);
-                        }
-                        if ui
-                            .button(t("mergev.add_version"))
-                            .on_hover_text(t("mergev.add_version_hint"))
-                            .clicked()
-                        {
-                            st.sources.push(MergeSource::File(None));
-                        }
+                        });
                     });
             } else {
                 let mut keys_changed = false;
@@ -719,13 +891,22 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
                     ui.label(RichText::new(t("mergev.keys")).strong())
                         .on_hover_text(t("mergev.keys_hint"));
                     let before = st.keys.clone();
-                    super::widgets::multi_col_picker(ui, "mergev_keys", &mut st.keys, &l.common);
+                    ui.add_enabled_ui(!running, |ui| {
+                        super::widgets::multi_col_picker(
+                            ui,
+                            "mergev_keys",
+                            &mut st.keys,
+                            &l.common,
+                        );
+                    });
                     keys_changed = before != st.keys;
                     if st.keys.is_empty() {
-                        ui.label(
-                            RichText::new(t("mergev.by_position"))
-                                .color(ui.visuals().weak_text_color()),
-                        );
+                        let key = if st.priority.is_some() {
+                            "merge_priority.need_identity"
+                        } else {
+                            "mergev.by_position"
+                        };
+                        ui.label(RichText::new(t(key)).color(ui.visuals().weak_text_color()));
                     }
                     if l.original.is_none() {
                         ui.label(
@@ -754,6 +935,9 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
                     ui.add_space(6.0);
                     if r.conflicts.is_empty() {
                         ui.label(t("mergev.conflicts_none"));
+                    } else if let Some(review) = &mut st.priority {
+                        priority_action = review.configure(ui, r, &l.labels);
+                        review.grid(ui, r, &l.labels);
                     } else {
                         conflict_grid(ui, r, &l.labels);
                     }
@@ -787,7 +971,78 @@ pub(crate) fn render_merge_versions_dialog(app: &mut OctaApp, ctx: &egui::Contex
     if run {
         app.spawn_merge_load(&mut st, ctx);
     }
-    if open_result && let Some(r) = &st.result {
+    if !close
+        && !matches!(priority_action, priority::Action::None)
+        && let (Some(review), Some(r), Some(l)) =
+            (st.priority.as_mut(), st.result.as_ref(), st.loaded.as_ref())
+    {
+        let result = l
+            .proofs
+            .as_deref()
+            .ok_or("merge_priority.changed")
+            .and_then(|proofs| priority::Proof::current(proofs, app))
+            .and_then(|()| match priority_action {
+                priority::Action::Preview => {
+                    review.preview(r);
+                    Ok(())
+                }
+                priority::Action::Confirm => review.confirm(r),
+                priority::Action::Evidence => {
+                    let keys: Vec<_> = st.keys.iter().map(|&i| l.common[i].clone()).collect();
+                    let evidence = priority::evidence(
+                        r,
+                        review,
+                        &l.labels,
+                        &keys,
+                        l.original_label.as_deref(),
+                    )?;
+                    app.open_priority_evidence(evidence);
+                    st.size = DialogSize::Minimized;
+                    Ok(())
+                }
+                priority::Action::None => Ok(()),
+            });
+        st.msg = result.err().map(|key| (false, t(key)));
+    }
+    if open_result && !close && st.priority.is_some() {
+        let finalised = (|| -> Result<_, String> {
+            let (Some(review), Some(r), Some(l)) =
+                (st.priority.as_ref(), st.result.as_mut(), st.loaded.as_ref())
+            else {
+                return Err(t("merge_priority.stale"));
+            };
+            let proofs = l
+                .proofs
+                .as_deref()
+                .ok_or_else(|| t("merge_priority.changed"))?;
+            priority::Proof::current(proofs, app).map_err(t)?;
+            if review.unresolved(r) != 0 {
+                return Err(t("merge_priority.stale"));
+            }
+            let keys: Vec<_> = st.keys.iter().map(|&i| l.common[i].clone()).collect();
+            // The evidence labels know which selections were manually
+            // made, so export it before materialising confirmed suggestions.
+            let evidence =
+                priority::evidence(r, review, &l.labels, &keys, l.original_label.as_deref())
+                    .map_err(t)?;
+            review.apply(r).map_err(t)?;
+            let (table, status) = r.finish_with_status().map_err(|e| format!("{e:#}"))?;
+            Ok((table, status, evidence))
+        })();
+        match finalised {
+            Ok((table, status, evidence)) => {
+                if evidence.row_count() > 0 {
+                    app.open_priority_evidence(evidence);
+                }
+                app.open_merge_result_tab(table, &status, None);
+                return;
+            }
+            Err(error) => st.msg = Some((false, error)),
+        }
+    } else if open_result
+        && !close
+        && let Some(r) = &st.result
+    {
         match r.finish_with_status() {
             Ok((table, status)) => {
                 app.open_merge_result_tab(table, &status, st.git.as_ref());

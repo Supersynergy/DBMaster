@@ -1,4 +1,4 @@
-//! `octa --merge FILE FILE [FILE...] [--merge-original FILE] [--merge-key
+//! `dbmaster --merge FILE FILE [FILE...] [--merge-original FILE] [--merge-key
 //! COLS] [--merge-prefer N] [--merge-out FILE] [--merge-format EXT]` - merge
 //! two or more versions of a table, optionally against their original.
 //!
@@ -14,9 +14,9 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use octa::data::DataTable;
-use octa::data::merge_versions::{conflict_table, merge_versions};
-use octa::formats::FormatRegistry;
+use dbmaster::data::DataTable;
+use dbmaster::data::merge_versions::{conflict_table, merge_versions};
+use dbmaster::formats::FormatRegistry;
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -98,7 +98,7 @@ fn reader<'r>(
     registry: &'r FormatRegistry,
     path: &Path,
     ext: Option<&str>,
-) -> anyhow::Result<&'r dyn octa::formats::FormatReader> {
+) -> anyhow::Result<&'r dyn dbmaster::formats::FormatReader> {
     let probe = match ext {
         Some(ext) => PathBuf::from(format!("merge.{ext}")),
         None => path.to_path_buf(),
@@ -112,7 +112,7 @@ fn read_as(path: &Path, ext: Option<&str>) -> anyhow::Result<DataTable> {
     match ext {
         Some(_) => {
             let table = reader(&FormatRegistry::new(), path, ext)?.read_file(path)?;
-            octa::formats::partial_reads::note(path, &table);
+            dbmaster::formats::partial_reads::note(path, &table);
             Ok(table)
         }
         None => super::read_table(path),

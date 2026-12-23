@@ -5,7 +5,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -38,7 +38,7 @@ pub(crate) fn render_new_table_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "new_table_header",
-            RichText::new(octa::i18n::t("new_table.title")),
+            RichText::new(dbmaster::i18n::t("new_table.title")),
             &mut size,
         ) {
             close = true;
@@ -50,7 +50,7 @@ pub(crate) fn render_new_table_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("new_table.hint"))
+                RichText::new(dbmaster::i18n::t("new_table.hint"))
                     .size(11.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -58,7 +58,7 @@ pub(crate) fn render_new_table_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             // Typed, never dragged: a DragValue shows a left/right resize
             // arrow on hover.
             let bad = egui::Color32::from_rgb(220, 80, 80);
-            octa::ui::control_row::control_grid(ui, "new_table_grid", |ui| {
+            dbmaster::ui::control_row::control_grid(ui, "new_table_grid", |ui| {
                 for (label, hint, buf, range) in [
                     (
                         "new_table.columns",
@@ -73,38 +73,38 @@ pub(crate) fn render_new_table_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         &NEW_TABLE_ROWS,
                     ),
                 ] {
-                    ui.label(octa::i18n::t(label));
-                    let ok = octa::ui::settings::parse_comma_number(buf)
+                    ui.label(dbmaster::i18n::t(label));
+                    let ok = dbmaster::ui::settings::parse_comma_number(buf)
                         .is_ok_and(|n| range.contains(&n));
                     let mut edit = egui::TextEdit::singleline(buf);
                     if !ok {
                         edit = edit.text_color(bad);
                     }
-                    octa::ui::control_row::control_text_edit(ui, 90.0, edit)
-                        .on_hover_text(octa::i18n::t(hint));
+                    dbmaster::ui::control_row::control_text_edit(ui, 90.0, edit)
+                        .on_hover_text(dbmaster::i18n::t(hint));
                     ui.end_row();
                 }
             });
 
             ui.add_space(8.0);
             let shape = state.shape();
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .add_enabled(
                         shape.is_some(),
-                        egui::Button::new(octa::i18n::t("new_table.create")),
+                        egui::Button::new(dbmaster::i18n::t("new_table.create")),
                     )
-                    .on_hover_text(octa::i18n::t("new_table.create_hint"))
-                    .on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(
-                        &octa::i18n::t("new_table.create_hint"),
-                        &octa::i18n::t("new_table.invalid_hint"),
+                    .on_hover_text(dbmaster::i18n::t("new_table.create_hint"))
+                    .on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(
+                        &dbmaster::i18n::t("new_table.create_hint"),
+                        &dbmaster::i18n::t("new_table.invalid_hint"),
                     ))
                     .clicked()
                 {
                     create = shape;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });

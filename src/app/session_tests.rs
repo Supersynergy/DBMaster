@@ -58,7 +58,7 @@ fn session_file_round_trips() {
 /// for the passphrase again), never from its plain temporary copy.
 #[test]
 fn a_protected_tab_is_saved_as_its_zip() {
-    let temp = std::sync::Arc::new(octa::formats::encrypt::ProtectedTempDir::new().unwrap());
+    let temp = std::sync::Arc::new(dbmaster::formats::encrypt::ProtectedTempDir::new().unwrap());
     let temp_file = temp.path().join("report.csv");
     let mut tab = TabState::new(Default::default());
     tab.table.source_path = Some(temp_file.to_string_lossy().into_owned());
@@ -101,7 +101,7 @@ fn app_with_files(paths: &[&str]) -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
         AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs.clear();
     for p in paths {

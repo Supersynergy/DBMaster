@@ -14,8 +14,8 @@ use dta::stata::dta::variable_type::VariableType;
 use dta::stata::missing_value::MissingValue;
 use dta::stata::stata_double::StataDouble;
 use dta::stata::stata_long::StataLong;
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::FormatRegistry;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::FormatRegistry;
 
 fn make_dta(dir: &TempDir) -> std::path::PathBuf {
     let path = dir.path().join("sample.dta");

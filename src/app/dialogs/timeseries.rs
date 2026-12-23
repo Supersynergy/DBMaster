@@ -6,17 +6,17 @@
 //! - **Rolling window**: add a column holding the aggregate of the last N rows,
 //!   in a chosen order, e.g. a 7-day moving average.
 //!
-//! The SQL comes from the pure `octa::data::timeseries` builders, which the CLI
+//! The SQL comes from the pure `dbmaster::data::timeseries` builders, which the CLI
 //! and the MCP tools use too, so all three surfaces emit identical queries.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::timeseries::{
+use dbmaster::data::timeseries::{
     Interval, ResampleSpec, RollingSpec, TimeAgg, build_resample_sql, build_rolling_sql,
     explain_resample, explain_rolling,
 };
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::widgets::{
     PREVIEW_RESULT_ROWS, PREVIEW_SOURCE_ROWS, col_combo, col_combo_ordered, multi_col_picker,
@@ -82,7 +82,7 @@ pub(crate) fn render_timeseries_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "timeseries_header",
-            RichText::new(octa::i18n::t("timeseries.title")),
+            RichText::new(dbmaster::i18n::t("timeseries.title")),
             &mut size,
         ) {
             close = true;
@@ -95,21 +95,21 @@ pub(crate) fn render_timeseries_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("timeseries_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let ready = build_sql(&st, &schema);
                     // One Rolling question at a time.
                     let asking = st.rolling_ask.is_some();
                     let b = ui.add_enabled(
                         ready.is_ok() && !asking,
-                        egui::Button::new(octa::i18n::t("timeseries.apply")),
+                        egui::Button::new(dbmaster::i18n::t("timeseries.apply")),
                     );
-                    let hint = octa::i18n::t("timeseries.apply_hint");
+                    let hint = dbmaster::i18n::t("timeseries.apply_hint");
                     let b = match (&ready, asking) {
                         (_, true) => {
-                            b.on_disabled_hover_text(octa::i18n::t("pushdown.rolling_title"))
+                            b.on_disabled_hover_text(dbmaster::i18n::t("pushdown.rolling_title"))
                         }
                         (Err(why), false) => {
-                            b.on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(&hint, why))
+                            b.on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(&hint, why))
                         }
                         (Ok(_), false) => b.on_hover_text(&hint),
                     };
@@ -128,8 +128,8 @@ pub(crate) fn render_timeseries_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(octa::i18n::t("common.cancel"))
-                            .on_hover_text(octa::i18n::t("timeseries.cancel_hint"))
+                            .button(dbmaster::i18n::t("common.cancel"))
+                            .on_hover_text(dbmaster::i18n::t("timeseries.cancel_hint"))
                             .clicked()
                         {
                             close = true;
@@ -139,19 +139,19 @@ pub(crate) fn render_timeseries_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 ui.selectable_value(
                     &mut st.kind,
                     TimeseriesKind::Resample,
-                    octa::i18n::t("timeseries.resample"),
+                    dbmaster::i18n::t("timeseries.resample"),
                 )
-                .on_hover_text(octa::i18n::t("timeseries.resample_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.resample_hint"));
                 ui.selectable_value(
                     &mut st.kind,
                     TimeseriesKind::Rolling,
-                    octa::i18n::t("timeseries.rolling"),
+                    dbmaster::i18n::t("timeseries.rolling"),
                 )
-                .on_hover_text(octa::i18n::t("timeseries.rolling_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.rolling_hint"));
             });
             ui.separator();
             match st.kind {
@@ -175,24 +175,24 @@ pub(crate) fn render_timeseries_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             match &st.preview {
                 Some(Ok(table)) => {
                     ui.label(
-                        RichText::new(octa::i18n::t("timeseries.preview"))
+                        RichText::new(dbmaster::i18n::t("timeseries.preview"))
                             .strong()
                             .size(11.0),
                     );
                     let typed = st
                         .time_col
                         .and_then(|i| col_types.get(i))
-                        .is_some_and(|t| octa::db::pushdown::dialect::is_time_type(t));
+                        .is_some_and(|t| dbmaster::db::pushdown::dialect::is_time_type(t));
                     if on_server && st.kind == TimeseriesKind::Resample && typed {
-                        ui.weak(octa::i18n::t("pushdown.preview_loaded").replace(
+                        ui.weak(dbmaster::i18n::t("pushdown.preview_loaded").replace(
                             "{loaded}",
-                            &octa::ui::status_bar::format_number(loaded_rows),
+                            &dbmaster::ui::status_bar::format_number(loaded_rows),
                         ));
                     }
                     render_preview_grid(ui, "ts", table);
                 }
                 Some(Err(e)) => {
-                    octa::ui::message::selectable_message_sized(
+                    dbmaster::ui::message::selectable_message_sized(
                         ui,
                         ui.visuals().error_fg_color,
                         e,
@@ -201,7 +201,7 @@ pub(crate) fn render_timeseries_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 }
                 None => {
                     ui.label(
-                        RichText::new(octa::i18n::t("timeseries.preview_none"))
+                        RichText::new(dbmaster::i18n::t("timeseries.preview_none"))
                             .size(10.0)
                             .color(ui.visuals().weak_text_color()),
                     );
@@ -236,15 +236,15 @@ fn resample_body(
     egui::Grid::new("timeseries_resample_grid")
         .num_columns(2)
         .show(ui, |ui| {
-            octa::ui::control_row::pin_control_height(ui);
-            ui.label(octa::i18n::t("timeseries.time_col"))
-                .on_hover_text(octa::i18n::t("timeseries.time_col_hint"));
+            dbmaster::ui::control_row::pin_control_height(ui);
+            ui.label(dbmaster::i18n::t("timeseries.time_col"))
+                .on_hover_text(dbmaster::i18n::t("timeseries.time_col_hint"));
             col_combo_ordered(ui, "ts_time", &mut st.time_col, cols, Some(time_order))
-                .on_hover_text(octa::i18n::t("timeseries.time_col_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.time_col_hint"));
             ui.end_row();
 
-            ui.label(octa::i18n::t("timeseries.interval"))
-                .on_hover_text(octa::i18n::t("timeseries.interval_hint"));
+            ui.label(dbmaster::i18n::t("timeseries.interval"))
+                .on_hover_text(dbmaster::i18n::t("timeseries.interval_hint"));
             egui::ComboBox::from_id_salt("ts_interval")
                 .selected_text(interval_label(st.interval))
                 .show_ui(ui, |ui| {
@@ -253,29 +253,29 @@ fn resample_body(
                     }
                 })
                 .response
-                .on_hover_text(octa::i18n::t("timeseries.interval_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.interval_hint"));
             ui.end_row();
 
-            ui.label(octa::i18n::t("timeseries.agg"))
-                .on_hover_text(octa::i18n::t("timeseries.agg_hint"));
+            ui.label(dbmaster::i18n::t("timeseries.agg"))
+                .on_hover_text(dbmaster::i18n::t("timeseries.agg_hint"));
             agg_combo(ui, "ts_agg_resample", &mut st.agg, allowed)
-                .on_hover_text(octa::i18n::t("timeseries.agg_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.agg_hint"));
             ui.end_row();
         });
 
     ui.add_space(6.0);
-    ui.label(RichText::new(octa::i18n::t("timeseries.value_cols")).strong())
-        .on_hover_text(octa::i18n::t("timeseries.value_cols_hint"));
+    ui.label(RichText::new(dbmaster::i18n::t("timeseries.value_cols")).strong())
+        .on_hover_text(dbmaster::i18n::t("timeseries.value_cols_hint"));
     ui.scope(|ui| multi_col_picker(ui, "ts_values", &mut st.value_cols, cols))
         .response
-        .on_hover_text(octa::i18n::t("timeseries.value_cols_hint"));
+        .on_hover_text(dbmaster::i18n::t("timeseries.value_cols_hint"));
 
     ui.add_space(6.0);
-    ui.label(RichText::new(octa::i18n::t("timeseries.group_by")).strong())
-        .on_hover_text(octa::i18n::t("timeseries.group_by_hint"));
+    ui.label(RichText::new(dbmaster::i18n::t("timeseries.group_by")).strong())
+        .on_hover_text(dbmaster::i18n::t("timeseries.group_by_hint"));
     ui.scope(|ui| multi_col_picker(ui, "ts_group", &mut st.group_cols, cols))
         .response
-        .on_hover_text(octa::i18n::t("timeseries.group_by_hint"));
+        .on_hover_text(dbmaster::i18n::t("timeseries.group_by_hint"));
 }
 
 fn rolling_body(
@@ -288,42 +288,42 @@ fn rolling_body(
     egui::Grid::new("timeseries_rolling_grid")
         .num_columns(2)
         .show(ui, |ui| {
-            ui.label(octa::i18n::t("timeseries.order_col"))
-                .on_hover_text(octa::i18n::t("timeseries.order_col_hint"));
+            ui.label(dbmaster::i18n::t("timeseries.order_col"))
+                .on_hover_text(dbmaster::i18n::t("timeseries.order_col_hint"));
             col_combo_ordered(ui, "ts_order", &mut st.order_col, cols, Some(time_order))
-                .on_hover_text(octa::i18n::t("timeseries.order_col_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.order_col_hint"));
             ui.end_row();
 
-            ui.label(octa::i18n::t("timeseries.value_col"))
-                .on_hover_text(octa::i18n::t("timeseries.value_col_hint"));
+            ui.label(dbmaster::i18n::t("timeseries.value_col"))
+                .on_hover_text(dbmaster::i18n::t("timeseries.value_col_hint"));
             col_combo(ui, "ts_roll_value", &mut st.roll_value_col, cols)
-                .on_hover_text(octa::i18n::t("timeseries.value_col_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.value_col_hint"));
             ui.end_row();
 
-            ui.label(octa::i18n::t("timeseries.window"))
-                .on_hover_text(octa::i18n::t("timeseries.window_hint"));
+            ui.label(dbmaster::i18n::t("timeseries.window"))
+                .on_hover_text(dbmaster::i18n::t("timeseries.window_hint"));
             ui.add(egui::TextEdit::singleline(&mut st.window_text).desired_width(80.0))
-                .on_hover_text(octa::i18n::t("timeseries.window_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.window_hint"));
             ui.end_row();
 
-            ui.label(octa::i18n::t("timeseries.agg"))
-                .on_hover_text(octa::i18n::t("timeseries.agg_hint"));
+            ui.label(dbmaster::i18n::t("timeseries.agg"))
+                .on_hover_text(dbmaster::i18n::t("timeseries.agg_hint"));
             agg_combo(ui, "ts_agg_rolling", &mut st.agg, allowed)
-                .on_hover_text(octa::i18n::t("timeseries.agg_hint"));
+                .on_hover_text(dbmaster::i18n::t("timeseries.agg_hint"));
             ui.end_row();
         });
 
     ui.add_space(6.0);
-    ui.label(RichText::new(octa::i18n::t("timeseries.partition_by")).strong())
-        .on_hover_text(octa::i18n::t("timeseries.partition_by_hint"));
+    ui.label(RichText::new(dbmaster::i18n::t("timeseries.partition_by")).strong())
+        .on_hover_text(dbmaster::i18n::t("timeseries.partition_by_hint"));
     ui.scope(|ui| multi_col_picker(ui, "ts_partition", &mut st.partition_cols, cols))
         .response
-        .on_hover_text(octa::i18n::t("timeseries.partition_by_hint"));
+        .on_hover_text(dbmaster::i18n::t("timeseries.partition_by_hint"));
 }
 
 /// The aggregates every chosen value column allows: a clock time has no sum
 /// or mean.
-fn allowed_aggs(value_cols: &[usize], schema: &[octa::data::ColumnInfo]) -> &'static [TimeAgg] {
+fn allowed_aggs(value_cols: &[usize], schema: &[dbmaster::data::ColumnInfo]) -> &'static [TimeAgg] {
     value_cols
         .iter()
         .filter_map(|&i| schema.get(i))
@@ -352,7 +352,7 @@ fn agg_combo(
 }
 
 fn interval_label(i: Interval) -> String {
-    octa::i18n::t(match i {
+    dbmaster::i18n::t(match i {
         Interval::Minute => "timeseries.int_minute",
         Interval::Hour => "timeseries.int_hour",
         Interval::Day => "timeseries.int_day",
@@ -364,7 +364,7 @@ fn interval_label(i: Interval) -> String {
 }
 
 fn agg_label(a: TimeAgg) -> String {
-    octa::i18n::t(match a {
+    dbmaster::i18n::t(match a {
         TimeAgg::Sum => "timeseries.agg_sum",
         TimeAgg::Mean => "timeseries.agg_mean",
         TimeAgg::Min => "timeseries.agg_min",
@@ -377,7 +377,7 @@ fn agg_label(a: TimeAgg) -> String {
 
 /// Column indices with the date-like ones first, so the time picker opens on
 /// something plausible instead of column 0.
-pub(super) fn time_column_order(table: &octa::data::DataTable) -> Vec<usize> {
+pub(super) fn time_column_order(table: &dbmaster::data::DataTable) -> Vec<usize> {
     let (mut dated, mut rest): (Vec<usize>, Vec<usize>) = (0..table.col_count()).partition(|&c| {
         table
             .columns
@@ -391,14 +391,14 @@ pub(super) fn time_column_order(table: &octa::data::DataTable) -> Vec<usize> {
 
 /// Resolve the state's column indices to names and defer to the pure builders.
 /// The `Err` text doubles as the "why is Create tab disabled" note.
-fn build_sql(st: &TimeseriesState, schema: &[octa::data::ColumnInfo]) -> Result<String, String> {
+fn build_sql(st: &TimeseriesState, schema: &[dbmaster::data::ColumnInfo]) -> Result<String, String> {
     let name = |i: usize| schema.get(i).map(|c| c.name.clone()).unwrap_or_default();
     match st.kind {
         TimeseriesKind::Resample => {
             let spec = ResampleSpec {
                 time_col: name(
                     st.time_col
-                        .ok_or_else(|| octa::i18n::t("timeseries.need_time"))?,
+                        .ok_or_else(|| dbmaster::i18n::t("timeseries.need_time"))?,
                 ),
                 value_cols: st.value_cols.iter().map(|&i| name(i)).collect(),
                 interval: st.interval,
@@ -413,15 +413,15 @@ fn build_sql(st: &TimeseriesState, schema: &[octa::data::ColumnInfo]) -> Result<
                 .trim()
                 .replace([',', '.', ' '], "")
                 .parse()
-                .map_err(|_| octa::i18n::t("timeseries.bad_window"))?;
+                .map_err(|_| dbmaster::i18n::t("timeseries.bad_window"))?;
             let spec = RollingSpec {
                 order_col: name(
                     st.order_col
-                        .ok_or_else(|| octa::i18n::t("timeseries.need_order"))?,
+                        .ok_or_else(|| dbmaster::i18n::t("timeseries.need_order"))?,
                 ),
                 value_col: name(
                     st.roll_value_col
-                        .ok_or_else(|| octa::i18n::t("timeseries.need_value"))?,
+                        .ok_or_else(|| dbmaster::i18n::t("timeseries.need_value"))?,
                 ),
                 window,
                 agg: st.agg,
@@ -433,13 +433,13 @@ fn build_sql(st: &TimeseriesState, schema: &[octa::data::ColumnInfo]) -> Result<
 }
 
 /// Plain-language sentence describing the configured reshape, deferring to the
-/// pure `octa::data::timeseries` explain helpers.
+/// pure `dbmaster::data::timeseries` explain helpers.
 fn explain_text(st: &TimeseriesState, cols: &[String]) -> String {
     let name = |i: usize| cols.get(i).cloned().unwrap_or_default();
     match st.kind {
         TimeseriesKind::Resample => {
             let Some(time_col) = st.time_col else {
-                return octa::i18n::t("timeseries.need_time");
+                return dbmaster::i18n::t("timeseries.need_time");
             };
             explain_resample(&ResampleSpec {
                 time_col: name(time_col),
@@ -451,7 +451,7 @@ fn explain_text(st: &TimeseriesState, cols: &[String]) -> String {
         }
         TimeseriesKind::Rolling => {
             let (Some(order_col), Some(value_col)) = (st.order_col, st.roll_value_col) else {
-                return octa::i18n::t("timeseries.need_order");
+                return dbmaster::i18n::t("timeseries.need_order");
             };
             explain_rolling(&RollingSpec {
                 order_col: name(order_col),
@@ -488,14 +488,14 @@ fn preview_key(st: &TimeseriesState) -> u64 {
 fn compute_preview(
     app: &OctaApp,
     st: &TimeseriesState,
-) -> Option<Result<octa::data::DataTable, String>> {
+) -> Option<Result<dbmaster::data::DataTable, String>> {
     let sql = build_sql(st, &app.tabs[app.active_tab].table.columns).ok()?;
     let mut snap = app.tabs[app.active_tab].table.clone();
     snap.apply_edits();
     snap.rows.truncate(PREVIEW_SOURCE_ROWS);
     snap.source_path = None;
     snap.total_rows = None;
-    match octa::sql::run_query(&snap, &sql) {
+    match dbmaster::sql::run_query(&snap, &sql) {
         Ok(outcome) => {
             let mut table = outcome.table;
             table.rows.truncate(PREVIEW_RESULT_ROWS);
@@ -524,15 +524,15 @@ fn execute_timeseries(
         }
     };
     let verb = match st.kind {
-        TimeseriesKind::Resample => octa::i18n::t("timeseries.resample"),
-        TimeseriesKind::Rolling => octa::i18n::t("timeseries.rolling"),
+        TimeseriesKind::Resample => dbmaster::i18n::t("timeseries.resample"),
+        TimeseriesKind::Rolling => dbmaster::i18n::t("timeseries.rolling"),
     };
     let Some(src) = app.active_server_source() else {
-        app.open_reshape_tab_local(&sql, &verb, "timeseries.failed", None);
+        app.open_reshape_tab_local(&sql, &verb, "timeseries.failed", None, None);
         return true;
     };
     let tab = &app.tabs[app.active_tab];
-    let loaded = octa::ui::status_bar::format_number(tab.table.rows.len());
+    let loaded = dbmaster::ui::status_bar::format_number(tab.table.rows.len());
     let name = |i: Option<usize>| i.and_then(|i| cols.get(i)).cloned().unwrap_or_default();
     let names = |v: &[usize]| {
         v.iter()
@@ -550,17 +550,17 @@ fn execute_timeseries(
         .map(|c| c.data_type.as_str())
         .collect();
     let sums = matches!(st.agg, TimeAgg::Sum | TimeAgg::Mean);
-    if octa::db::pushdown::sums_time_locally(sums, &value_types) {
+    if dbmaster::db::pushdown::sums_time_locally(sums, &value_types) {
         let column = value_cols
             .iter()
             .filter_map(|&i| tab.table.columns.get(i))
-            .find(|c| octa::data::times::TimeKind::of_type(&c.data_type).is_some())
+            .find(|c| dbmaster::data::times::TimeKind::of_type(&c.data_type).is_some())
             .map(|c| c.name.clone())
             .unwrap_or_default();
-        let reason = octa::i18n::t("pushdown.time_sum_loaded")
+        let reason = dbmaster::i18n::t("pushdown.time_sum_loaded")
             .replace("{loaded}", &loaded)
             .replace("{column}", &column);
-        app.open_reshape_tab_local(&sql, &verb, "timeseries.failed", Some(reason));
+        app.open_reshape_tab_local(&sql, &verb, "timeseries.failed", Some(reason), None);
         return true;
     }
     match st.kind {
@@ -570,11 +570,11 @@ fn execute_timeseries(
                 .and_then(|i| tab.table.columns.get(i))
                 .map(|c| c.data_type.clone())
                 .unwrap_or_default();
-            if !octa::db::pushdown::dialect::is_time_type(&time_type) {
-                let reason = octa::i18n::t("pushdown.time_text_loaded")
+            if !dbmaster::db::pushdown::dialect::is_time_type(&time_type) {
+                let reason = dbmaster::i18n::t("pushdown.time_text_loaded")
                     .replace("{loaded}", &loaded)
                     .replace("{column}", &name(st.time_col));
-                app.open_reshape_tab_local(&sql, &verb, "timeseries.failed", Some(reason));
+                app.open_reshape_tab_local(&sql, &verb, "timeseries.failed", Some(reason), None);
                 return true;
             }
             let spec = ResampleSpec {
@@ -616,13 +616,13 @@ fn execute_timeseries(
             };
             let source = SourceKey::of(origin);
             let tie = match origin.identity.as_ref() {
-                Some(octa::db::write_back::RowIdentity::Key(k)) => k.clone(),
+                Some(dbmaster::db::write_back::RowIdentity::Key(k)) => k.clone(),
                 _ => Vec::new(),
             };
-            let server_ok = octa::db::pushdown::timeseries::rolling_supported(src.engine(), st.agg);
+            let server_ok = dbmaster::db::pushdown::timeseries::rolling_supported(src.engine(), st.agg);
             let count_src = src.clone();
             let count = app.spawn_server_task(src.conn.clone(), verb.clone(), move |c, stop| {
-                octa::db::pushdown::count_rows(c, &count_src, stop)
+                dbmaster::db::pushdown::count_rows(c, &count_src, stop)
             });
             st.rolling_ask = Some(RollingAsk {
                 count: Some(count),
@@ -662,7 +662,7 @@ fn render_rolling_ask(app: &mut OctaApp, ctx: &egui::Context, st: &mut Timeserie
             }
             TaskPoll::Cancelled => {
                 ask.count = None;
-                ask.total = Some(Err(octa::i18n::t("pushdown.cancelled")));
+                ask.total = Some(Err(dbmaster::i18n::t("pushdown.cancelled")));
             }
             TaskPoll::Failed(e) => {
                 ask.count = None;
@@ -670,8 +670,8 @@ fn render_rolling_ask(app: &mut OctaApp, ctx: &egui::Context, st: &mut Timeserie
             }
         }
     }
-    let n = octa::ui::status_bar::format_number;
-    let cap = octa::db::pushdown::lookups::fetch_cap(octa::formats::initial_load_rows());
+    let n = dbmaster::ui::status_bar::format_number;
+    let cap = dbmaster::db::pushdown::lookups::fetch_cap(dbmaster::formats::initial_load_rows());
     let engine = ask.src.engine();
     enum Answer {
         Server,
@@ -685,74 +685,74 @@ fn render_rolling_ask(app: &mut OctaApp, ctx: &egui::Context, st: &mut Timeserie
         .collapsible(false)
         .resizable(false)
         .order(egui::Order::Foreground)
-        .default_pos(octa::ui::settings::center_on_first_show(
+        .default_pos(dbmaster::ui::settings::center_on_first_show(
             ctx,
             egui::vec2(440.0, 200.0),
         ))
         .default_width(440.0)
         .show(ctx, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("pushdown.rolling_title"))
+                RichText::new(dbmaster::i18n::t("pushdown.rolling_title"))
                     .strong()
                     .size(16.0),
             );
             ui.add_space(6.0);
             match &ask.total {
                 None => {
-                    octa::ui::control_row::control_row(ui, |ui| {
+                    dbmaster::ui::control_row::control_row(ui, |ui| {
                         ui.spinner();
-                        ui.weak(octa::i18n::t("dbview.facet_counting"));
+                        ui.weak(dbmaster::i18n::t("dbview.facet_counting"));
                     });
                 }
                 Some(Ok(total)) => {
-                    ui.label(octa::i18n::t("pushdown.rolling_body").replace("{total}", &n(*total)));
+                    ui.label(dbmaster::i18n::t("pushdown.rolling_body").replace("{total}", &n(*total)));
                     if *total > cap {
                         ui.label(
-                            octa::i18n::t("pushdown.rolling_capped").replace("{cap}", &n(cap)),
+                            dbmaster::i18n::t("pushdown.rolling_capped").replace("{cap}", &n(cap)),
                         );
                     }
                 }
                 Some(Err(e)) => {
                     let colour = ui.visuals().error_fg_color;
-                    octa::ui::message::selectable_message(
+                    dbmaster::ui::message::selectable_message(
                         ui,
                         colour,
-                        &format!("{} {e}", octa::i18n::t("pushdown.rolling_count_failed")),
+                        &format!("{} {e}", dbmaster::i18n::t("pushdown.rolling_count_failed")),
                     );
                 }
             }
             ui.add_space(8.0);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 let counted = matches!(ask.total, Some(Ok(_)));
                 let b = ui.add_enabled(
                     counted && ask.server_ok,
-                    egui::Button::new(octa::i18n::t("pushdown.rolling_server")),
+                    egui::Button::new(dbmaster::i18n::t("pushdown.rolling_server")),
                 );
                 let b = if !ask.server_ok {
                     b.on_disabled_hover_text(
-                        octa::i18n::t("pushdown.rolling_engine_hint")
+                        dbmaster::i18n::t("pushdown.rolling_engine_hint")
                             .replace("{engine}", engine.label()),
                     )
                 } else if counted {
-                    b.on_hover_text(octa::i18n::t("pushdown.rolling_server_hint"))
+                    b.on_hover_text(dbmaster::i18n::t("pushdown.rolling_server_hint"))
                 } else if ask.total.is_none() {
-                    b.on_disabled_hover_text(octa::i18n::t("dbview.facet_counting"))
+                    b.on_disabled_hover_text(dbmaster::i18n::t("dbview.facet_counting"))
                 } else {
-                    b.on_disabled_hover_text(octa::i18n::t("pushdown.rolling_count_failed"))
+                    b.on_disabled_hover_text(dbmaster::i18n::t("pushdown.rolling_count_failed"))
                 };
                 if b.clicked() {
                     answer = Some(Answer::Server);
                 }
                 if ui
-                    .button(octa::i18n::t("pushdown.use_loaded"))
-                    .on_hover_text(octa::i18n::t("pushdown.rolling_loaded_hint"))
+                    .button(dbmaster::i18n::t("pushdown.use_loaded"))
+                    .on_hover_text(dbmaster::i18n::t("pushdown.rolling_loaded_hint"))
                     .clicked()
                 {
                     answer = Some(Answer::Loaded);
                 }
                 if ui
-                    .button(octa::i18n::t("common.cancel"))
-                    .on_hover_text(octa::i18n::t("pushdown.prompt_cancel_hint"))
+                    .button(dbmaster::i18n::t("common.cancel"))
+                    .on_hover_text(dbmaster::i18n::t("pushdown.prompt_cancel_hint"))
                     .clicked()
                 {
                     answer = Some(Answer::Cancel);
@@ -774,7 +774,7 @@ fn render_rolling_ask(app: &mut OctaApp, ctx: &egui::Context, st: &mut Timeserie
     // Back to the tab the question was asked for.
     let Some(idx) = ask.source.find(&app.tabs) else {
         app.status_message = Some((
-            octa::i18n::t("pushdown.source_closed_hint"),
+            dbmaster::i18n::t("pushdown.source_closed_hint"),
             std::time::Instant::now(),
         ));
         return false;
@@ -784,12 +784,13 @@ fn render_rolling_ask(app: &mut OctaApp, ctx: &egui::Context, st: &mut Timeserie
         Answer::Cancel => false,
         Answer::Loaded => {
             let loaded = app.tabs[idx].table.rows.len();
-            let reason = octa::i18n::t("pushdown.rolling_local").replace("{loaded}", &n(loaded));
+            let reason = dbmaster::i18n::t("pushdown.rolling_local").replace("{loaded}", &n(loaded));
             app.open_reshape_tab_local(
                 &ask.job.local_sql,
                 &ask.job.label,
                 ask.job.failed_key,
                 Some(reason),
+                None,
             );
             true
         }

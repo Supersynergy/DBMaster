@@ -1,9 +1,9 @@
 //! Excel formulas: read them alongside the values, and put them back only when
 //! asked and only where they still mean something.
 
-use octa::data::CellValue;
-use octa::formats::write_options::WriteOptions;
-use octa::formats::{FormatReader, excel_reader::ExcelReader};
+use dbmaster::data::CellValue;
+use dbmaster::formats::write_options::WriteOptions;
+use dbmaster::formats::{FormatReader, excel_reader::ExcelReader};
 
 /// A sheet with a header, two literal columns and a third that is computed.
 fn workbook_with_formulas(path: &std::path::Path) {
@@ -60,7 +60,7 @@ fn formulas_are_read_alongside_the_values() {
     let table = ExcelReader.read_file(&path).unwrap();
     assert_eq!(table.row_count(), 3);
     // The value is what Excel computed and stored; the formula rides beside it.
-    assert_eq!(table.get(0, 2), Some(&CellValue::Float(3.0)));
+    assert_eq!(table.get(0, 2), Some(&CellValue::Int(3)));
     assert_eq!(table.formula(0, 2), Some("=A2*B2"));
     assert_eq!(table.formula(2, 2), Some("=A4*B4"));
     // Literal cells have none, and the map is sparse rather than a second grid.
@@ -85,7 +85,7 @@ fn a_plain_save_writes_values_not_formulas() {
         "formulas must not appear unless asked for"
     );
     let back = ExcelReader.read_file(&out).unwrap();
-    assert_eq!(back.get(0, 2), Some(&CellValue::Float(3.0)));
+    assert_eq!(back.get(0, 2), Some(&CellValue::Int(3)));
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn preserving_formulas_writes_them_back() {
     // And the value Octa showed rides along as the cached result, so the file
     // does not read as zeros until something recalculates it.
     let back = ExcelReader.read_file(&out).unwrap();
-    assert_eq!(back.get(0, 2), Some(&CellValue::Float(3.0)));
+    assert_eq!(back.get(0, 2), Some(&CellValue::Int(3)));
     assert_eq!(back.formula(0, 2), Some("=A2*B2"));
 }
 

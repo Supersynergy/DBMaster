@@ -1,12 +1,12 @@
 use super::*;
 use egui::accesskit::{Action, ActionRequest, NodeId, Role, TreeId, TreeUpdate};
-use octa::data::{CellValue as C, DataTable, SearchResultMode};
+use dbmaster::data::{CellValue as C, DataTable, SearchResultMode};
 
 fn fixture() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
         Default::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.search_result_mode = SearchResultMode::Filter;
     app.tabs[0].table = DataTable {
@@ -47,7 +47,7 @@ fn state(app: &OctaApp, text: &str) -> ValueFill {
 
 #[test]
 fn fill_from_blank_selection_survives_xlsx_and_csv_and_undoes_as_one_step() {
-    use octa::formats::{FormatReader, csv_reader::CsvReader, excel_reader::ExcelReader};
+    use dbmaster::formats::{FormatReader, csv_reader::CsvReader, excel_reader::ExcelReader};
     let mut app = fixture();
     let tab = &mut app.tabs[0];
     tab.search_text = "visible".into();
@@ -324,7 +324,7 @@ fn escape_discards_the_preview_without_editing() {
 
 #[test]
 fn pasted_multiline_value_is_previewed_written_and_reopened_without_flattening() {
-    use octa::formats::{FormatReader, csv_reader::CsvReader, excel_reader::ExcelReader};
+    use dbmaster::formats::{FormatReader, csv_reader::CsvReader, excel_reader::ExcelReader};
 
     let mut app = fixture();
     let ctx = egui::Context::default();

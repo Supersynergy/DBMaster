@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value};
 
-use octa::data::CellValue;
+use dbmaster::data::CellValue;
 
 use super::{PendingTabEdit, ResolvedOp, ToolContext};
 
@@ -87,7 +87,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     })?;
     if !ctx.allow_existing_writes {
         anyhow::bail!(
-            "Modifying open data is turned off: this profile's \"Allow writes\" is off, or Octa is \
+            "Modifying open data is turned off: this profile's \"Allow writes\" is off, or DBMaster is \
              in Read-only mode. Nothing was changed. Offer to save the result to a new file instead."
         );
     }
@@ -110,7 +110,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     // down later only reaches the status bar, after this has reported success.
     if snap.read_only {
         anyhow::bail!(
-            "\"{}\" is read-only in Octa right now, so nothing was changed: Read-only mode is on, \
+            "\"{}\" is read-only in DBMaster right now, so nothing was changed: Read-only mode is on, \
              it is a database table without write access, or a job is still using its rows. Offer \
              to save the result to a new file instead.",
             p.open_tab
@@ -130,7 +130,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     for op in &p.ops {
         match op {
             OpSpec::AddColumn { name, expression } => {
-                let (values, type_name) = octa::data::compute_column_values(table, expression)?;
+                let (values, type_name) = dbmaster::data::compute_column_values(table, expression)?;
                 resolved.push(ResolvedOp::AddColumn {
                     name: name.clone(),
                     type_name,
@@ -270,7 +270,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
 }
 
 /// Resolve a [`ColRef`] to a column index, bounds-checked.
-fn col_index(table: &octa::data::DataTable, c: &ColRef) -> anyhow::Result<usize> {
+fn col_index(table: &dbmaster::data::DataTable, c: &ColRef) -> anyhow::Result<usize> {
     match c {
         ColRef::Index(i) => {
             if *i >= table.col_count() {

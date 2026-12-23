@@ -4,7 +4,7 @@ Scan a folder of data files and report which of them disagree about
 their columns. Read-only, so it stays available under
 `--mcp-read-only`.
 
-CLI mirror: [`octa --schema-drift`](../../cli/schema-drift.md).
+CLI mirror: [`dbmaster --schema-drift`](../../cli/schema-drift.md).
 
 ## When to use
 
@@ -93,7 +93,7 @@ variants or which some variant lacks entirely.
 
 ## See also
 
-- [`octa --schema-drift`](../../cli/schema-drift.md), the CLI mirror,
+- [`dbmaster --schema-drift`](../../cli/schema-drift.md), the CLI mirror,
   which exits 1 on drift for CI gating.
 - [`compare_schemas`](compare_schemas.md): two files, side by side.
 - [`validate_against_schema`](validate_against_schema.md): one file

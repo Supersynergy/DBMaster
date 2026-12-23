@@ -5,7 +5,8 @@
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::data::{MarkColor, MarkKey};
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 
@@ -56,20 +57,38 @@ impl OctaApp {
             self.tabs[self.active_tab].table.discard_edits();
         }
         if action.toggle_first_row_header && !ro {
-            if octa::data::header_rows::has_real_header(&self.tabs[self.active_tab].table.columns) {
+            if dbmaster::data::header_rows::has_real_header(&self.tabs[self.active_tab].table.columns) {
                 self.apply_header_is_data();
             } else {
                 self.apply_header_rows(0, 0);
             }
         }
+        // One undo step per click, however many keys share a colour.
+        let mut by_colour: Vec<(MarkColor, Vec<MarkKey>)> = Vec::new();
         for (key, color) in action.set_marks.iter().cloned() {
-            self.tabs[self.active_tab].table.set_mark(key, color);
+            match by_colour.iter_mut().find(|(c, _)| *c == color) {
+                Some((_, keys)) => keys.push(key),
+                None => by_colour.push((color, vec![key])),
+            }
         }
-        for key in action.clear_marks.iter().cloned() {
-            self.tabs[self.active_tab].table.clear_mark(key);
+        if let [(color, keys)] = by_colour.as_slice() {
+            self.tabs[self.active_tab]
+                .table
+                .set_marks(keys.clone(), *color);
+        } else {
+            for (key, color) in action.set_marks.iter().cloned() {
+                self.tabs[self.active_tab].table.set_mark(key, color);
+            }
         }
+        self.tabs[self.active_tab]
+            .table
+            .clear_marks(action.clear_marks.iter().cloned());
         if action.clear_all_marks {
             self.tabs[self.active_tab].table.clear_all_marks();
+        }
+        if action.clear_all_marks || !action.set_marks.is_empty() || !action.clear_marks.is_empty()
+        {
+            self.tabs[self.active_tab].configured_colours_changed();
         }
         if action.undo && !ro {
             self.do_undo();

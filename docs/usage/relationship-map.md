@@ -10,6 +10,42 @@ match.
 It answers the question you have when someone hands you a folder of
 exports and no diagram.
 
+
+## Check keys in large files
+
+Open two large DuckDB tables in separate tabs.
+In the Relationship map, choose **Check keys in large files**. Pick the left
+and right table (they can be in separate files) and choose the matching
+columns in order. **Check keys** starts with a page of rows that have no
+exact counterpart. Switch sides or select **Null or blank key** to see a
+different set. **Count all rows** requests exact totals for that side.
+**Open original** rechecks both source files and opens the row in a new
+read-only tab. The check covers the stored tables, not any tab filters.
+Corresponding key types must match; text compares exactly and is not
+normalised. This does not declare or edit a relationship.
+
+**Save checked relationship...** writes a new JSON file with the exact key
+pairs, their native types and opaque identities for both original local
+source files. It contains no database path, row identifier or row value.
+Keep the file for use with those same sources on this machine. Reopen
+both original DuckDB tables, choose **Open saved relationship...** and
+then **Check keys**. A renamed or missing key, changed type or different
+file is refused. When the same files have new data, a fresh check uses
+that data rather than restoring old results. This does not certify key
+uniqueness. An existing JSON file is not overwritten.
+
+**Measure key uniqueness** checks both complete tables, without applying
+tab filters. Each distinct non-blank key tuple is counted once; the
+result shows how many distinct keys occur more than once and the
+largest group size. A tuple with a null or blank part is counted
+separately. When you save a new relationship file after measuring,
+DBMaster includes the aggregate measurements as a baseline. To
+compare it with fresh data, open that saved relationship, check its
+keys and measure again. Matching counts do not prove that the
+individual keys are unchanged. Older files without a measurement
+remain usable, but have no numbers to compare.
+
+
 ## What decides a line
 
 The same ranking as the [Join Key Finder](join-key-finder.md), which is
@@ -121,7 +157,8 @@ its constraint name in the tooltip.
 Because nothing was measured, the chips read **FK** rather than a score.
 A declaration and a fact are not the same thing:
 
-- Postgres, MySQL, SQL Server, Oracle and Exasol **enforce** their foreign keys,
+- Postgres, MySQL, SQL Server, Oracle, Exasol, CockroachDB, YugabyteDB and
+  SAP HANA **enforce** their foreign keys,
   so a line from those servers is also true of the rows.
 - Redshift, Snowflake, Databricks and BigQuery **accept a declaration
   and enforce nothing**. A child value pointing at a parent that does
@@ -209,15 +246,15 @@ dialog, and Measure. Those need Octa.
 ## Command line
 
 ```bash
-octa --relationships ./exports
-octa --relationships ./exports --recursive
+dbmaster --relationships ./exports
+dbmaster --relationships ./exports --recursive
 ```
 
 Prints the ranked pairs best first, with the same numbers the map draws
 and both orphan counts:
 
 ```console
-$ octa --relationships ./example
+$ dbmaster --relationships ./example
 left_table     left_column  right_table  right_column  score  overlap  left_orphans  left_values  right_orphans  right_values
 customers.csv  id           orders.csv   cust_id       1      1        1             4            0              3
 customers.csv  status       orders.csv   status        0.5    1        0             2            0              2
@@ -252,3 +289,58 @@ Assistant can call as well.
   scan draws the map and leaves the joining to you.
 - Expanding a box is remembered for as long as the map is; a new Scan
   folds every box back, because the tables may be different ones.
+
+## Follow one row through a relationship path
+
+Select the starting row in an open, fully loaded table. In **Relationship
+map**, choose **Follow relationship path**. Add a step for each table you
+want to reach. For every step, choose both key columns, adding more pairs
+when the relationship uses a composite key. You can, for example, follow
+a person to their company and then to a location. A line suggested by the
+map's sample does not select or confirm a key.
+
+After a **Database** map scan, declared foreign keys are offered between
+loaded PostgreSQL and MySQL tabs from the same connector. If the connection
+changed or reconnected, reopen the tabs and scan again. Other sources, including
+local DuckDB and SQLite files, use explicit manual pairs. All columns of a
+declared key are used together. The arrow shows the direction of your path, including
+the reverse direction of a declared key if selected. Other open tabs use
+manually chosen pairs. **Check and follow** confirms the choice for this run;
+it does not save a relationship or modify any source.
+
+Text keys compare exactly (including case, spaces and leading zeroes).
+Whole numbers and booleans are not converted to text. NULLs and blank keys
+do not match. Multiple target rows remain separate paths, including paths
+that reach the same final row. An incomplete tab or server-filtered view
+cannot stand in for the whole table. A limit stops the run instead of claiming
+that further paths do not exist. You can trace up to eight steps; at most 128
+example paths are shown per step.
+
+**Open row** rechecks the path and the chosen record, then selects the row
+in its original tab. If the record changed, check again. If a local filter
+hides it, change that filter yourself; the map does not clear it.
+
+## Compare two paths, then calculate from one
+
+Start with the same selected row throughout. Set up the first route and
+choose **Check and keep as path A**. Change the step sequence or key pairs
+for path B, then choose **Compare relationship paths**. **Edit a copy of
+path A** restores its steps for editing without replacing the confirmed
+definition until you save A again.
+
+The comparison keeps the two routes and their key pairs visible. For a
+shared destination tab it reports the rows reached by both, only A or
+only B. Equal field values in different tabs do not identify the same
+record. A route stopped at a limit, with an invalid input key or with an
+unavailable source cannot prove that the other path's results are absent.
+Different routes to the same destination row stay distinct when counting
+paths.
+
+Choose **Confirm path A** or **Confirm path B** before calculating. Only a
+fully checked choice is eligible. You can count distinct destination rows,
+count paths to those rows, or sum a selected column once per destination
+row. The sum uses exact decimal arithmetic and skips blank amounts;
+invalid amounts are reported rather than silently discarded. A replaced
+tab or changed source blocks a stale confirmation. The calculation is for
+the starting row, belongs to the current session, and writes nothing back
+to any table.

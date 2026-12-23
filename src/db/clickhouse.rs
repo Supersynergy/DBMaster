@@ -164,19 +164,13 @@ fn post_statement(
 }
 
 /// A per-statement id, sent as ClickHouse's `query_id` URL parameter so a
-/// later `KILL QUERY` can target exactly this statement. Unique per
-/// connection, which is all `KILL QUERY` needs; no new dependency for a
-/// value nothing else ever reads.
+/// later `KILL QUERY` can target exactly this statement. Random, not the
+/// time: two statements sent in one clock step would be one to `KILL QUERY`.
 fn new_query_id() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("octa-{nanos:x}")
+    format!("octa-{:032x}", rand::random::<u128>())
 }
 
-/// `KILL QUERY` for one query id. The id is ours (a generated timestamp)
+/// `KILL QUERY` for one query id. The id is ours (random digits)
 /// rather than user input, but it is still quoted properly: a SQL string
 /// built by concatenation should never depend on its input being safe.
 fn kill_query_sql(query_id: &str) -> String {

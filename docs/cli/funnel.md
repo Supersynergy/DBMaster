@@ -4,7 +4,7 @@ Count how many people get through a series of steps in a file, in order, and
 print one row per step to stdout. The input file is never modified.
 
 ```
-octa --funnel FILE --funnel-who COL --funnel-event COL --funnel-steps A,B,C
+dbmaster --funnel FILE --funnel-who COL --funnel-event COL --funnel-steps A,B,C
      [--funnel-when COL] [--funnel-within-days DAYS] [-f tsv|json|csv]
 ```
 
@@ -28,7 +28,7 @@ or no readable date are left out, and their number is printed on stderr.
 ## Example
 
 ```
-$ octa --funnel events.csv --funnel-who user --funnel-event event \
+$ dbmaster --funnel events.csv --funnel-who user --funnel-event event \
        --funnel-when at --funnel-steps view,cart,pay
 step users share_of_first share_of_previous dropped
 view 3 100.0 100.0 0

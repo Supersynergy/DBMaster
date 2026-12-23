@@ -21,7 +21,7 @@ pub(crate) fn render_round_save_prompt_dialog(app: &mut OctaApp, ctx: &egui::Con
     // it so the new resizable defaults take effect.
     // No close 'x' (no `.open`): this is a forced-choice prompt dismissed by
     // its own buttons, matching the other confirmation dialogs.
-    egui::Window::new(octa::i18n::t("dialog.round_title"))
+    egui::Window::new(dbmaster::i18n::t("dialog.round_title"))
         .id(egui::Id::new("octa_round_save_dialog_v2"))
         .resizable([true, true])
         .collapsible(false)
@@ -37,24 +37,24 @@ pub(crate) fn render_round_save_prompt_dialog(app: &mut OctaApp, ctx: &egui::Con
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.label(octa::i18n::t("dialog.round_body"));
+                    ui.label(dbmaster::i18n::t("dialog.round_body"));
                     ui.add_space(10.0);
-                    octa::ui::control_row::control_line(ui, |ui| {
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
                         if ui
-                            .button(octa::i18n::t("dialog.round_save_rounded"))
-                            .on_hover_text(octa::i18n::t("dialog.round_save_rounded_hint"))
+                            .button(dbmaster::i18n::t("dialog.round_save_rounded"))
+                            .on_hover_text(dbmaster::i18n::t("dialog.round_save_rounded_hint"))
                             .clicked()
                         {
                             decision = Some(true);
                         }
                         if ui
-                            .button(octa::i18n::t("dialog.round_save_full"))
-                            .on_hover_text(octa::i18n::t("dialog.round_save_full_hint"))
+                            .button(dbmaster::i18n::t("dialog.round_save_full"))
+                            .on_hover_text(dbmaster::i18n::t("dialog.round_save_full_hint"))
                             .clicked()
                         {
                             decision = Some(false);
                         }
-                        if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                             cancel = true;
                         }
                     });

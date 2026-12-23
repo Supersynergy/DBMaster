@@ -3,8 +3,10 @@ use crate::formats::FormatReader;
 use anyhow::Result;
 use std::path::Path;
 
-use arrow::array::*;
-use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
+// orc-rust's own arrow, see Cargo.toml.
+use arrow58 as arrow;
+use arrow58::array::*;
+use arrow58::datatypes::{DataType, Field, Schema, TimeUnit};
 
 pub struct OrcReader;
 
@@ -287,7 +289,7 @@ fn build_orc_schema(table: &DataTable) -> arrow::datatypes::SchemaRef {
             // satisfy both.** `orc-rust`'s `create_encoder` covers signed
             // ints, floats, bool, Utf8 and Binary and `unimplemented!()`s the
             // rest, so naming anything else *panics the process* - which is
-            // what a date column used to do to `octa --convert`. And
+            // what a date column used to do to `dbmaster --convert`. And
             // `build_record_batch` below builds arrays for Boolean, Int32,
             // Int64, Float32, Float64, Binary and Utf8 only, so naming an
             // `Int8` or `Int16` produced a Utf8 array against an Int8 schema

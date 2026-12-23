@@ -43,11 +43,11 @@ fn every_control_on_a_line_has_one_height_and_centre() {
 /// One Ctrl+Z takes the whole conditional column back, not one cell of it.
 #[test]
 fn a_conditional_column_is_one_undo_step() {
-    use octa::data::{CellValue, ColumnInfo};
+    use dbmaster::data::{CellValue, ColumnInfo};
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let tab = &mut app.tabs[0];
     tab.table.columns = vec![ColumnInfo {

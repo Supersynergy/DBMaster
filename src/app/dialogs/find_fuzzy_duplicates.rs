@@ -2,24 +2,25 @@
 //! columns to compare, a method, a threshold, normalisation toggles, an
 //! optional blocking column, and a row cap; **Find** runs the O(n^2) scan on a
 //! background thread (mirroring the multi-search worker) with a **Cancel**
-//! button. When the worker finishes, the chosen output is applied once: either
-//! orange row highlights on the active table, or a clustered report in a new
-//! tab.
+//! button. When the worker finishes, the chosen output is applied once: a
+//! cluster column, orange row highlights on the active table, a clustered
+//! report in a new tab, or a merge of each cluster into one row, which waits
+//! for **Merge now** so the counts are seen first.
 //!
-//! The scan itself is the pure [`octa::data::fuzzy_duplicates::find_fuzzy_duplicates`].
+//! The scan itself is the pure [`dbmaster::data::fuzzy_duplicates::find_fuzzy_duplicates`].
 
 use std::sync::atomic::Ordering;
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::fuzzy_duplicates::{
+use dbmaster::data::fuzzy_duplicates::{
     FuzzyDupConfig, FuzzyResult, SimilarityMethod, find_fuzzy_duplicates,
 };
-use octa::data::{CellValue, ColumnInfo, DataTable, MarkColor, MarkKey};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable, MarkColor, MarkKey};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
-use crate::app::state::{FuzzyDuplicatesState, OctaApp, TabState};
+use crate::app::state::{FuzzyDuplicatesState, OctaApp, PendingMerge, TabState};
 
 pub(crate) fn render_find_fuzzy_duplicates_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     if app.fuzzy_duplicates_dialog.is_none() {
@@ -36,6 +37,10 @@ pub(crate) fn render_find_fuzzy_duplicates_dialog(app: &mut OctaApp, ctx: &egui:
     let mut close = false;
     let mut run = false;
     let mut cancel = false;
+    let mut merge_now = false;
+    let mut cancel_merge = false;
+    let readonly = app.is_readonly();
+    let large = app.tabs[app.active_tab].large.is_some();
     let mut st = app.fuzzy_duplicates_dialog.take().unwrap();
     let mut size = st.size;
     let minimized = size == DialogSize::Minimized;
@@ -57,7 +62,7 @@ pub(crate) fn render_find_fuzzy_duplicates_dialog(app: &mut OctaApp, ctx: &egui:
         if dialog_header(
             ui,
             "fuzzy_header",
-            RichText::new(octa::i18n::t("fuzzy_dup.title")),
+            RichText::new(dbmaster::i18n::t("fuzzy_dup.title")),
             &mut size,
         ) {
             close = true;
@@ -70,32 +75,56 @@ pub(crate) fn render_find_fuzzy_duplicates_dialog(app: &mut OctaApp, ctx: &egui:
         egui::Panel::bottom("fuzzy_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if is_running {
+                if let Some(p) = &st.pending_merge {
+                    ui.label(
+                        dbmaster::i18n::t("merge.confirm")
+                            .replace("{rows}", &dbmaster::ui::status_bar::format_number(p.rows))
+                            .replace(
+                                "{groups}",
+                                &dbmaster::ui::status_bar::format_number(p.groups.len()),
+                            ),
+                    );
+                }
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if st.pending_merge.is_some() {
+                        if ui
+                            .button(dbmaster::i18n::t("merge.merge_now"))
+                            .on_hover_text(dbmaster::i18n::t("merge.merge_now_hint"))
+                            .clicked()
+                        {
+                            merge_now = true;
+                        }
+                        if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
+                            cancel_merge = true;
+                        }
+                    } else if is_running {
                         ui.add(egui::Spinner::new());
-                        ui.label(octa::i18n::t("fuzzy_dup.running"));
-                        if ui.button(octa::i18n::t("fuzzy_dup.cancel")).clicked() {
+                        ui.label(dbmaster::i18n::t("fuzzy_dup.running"));
+                        if ui.button(dbmaster::i18n::t("fuzzy_dup.cancel")).clicked() {
                             cancel = true;
                         }
                     } else {
                         let can_run = !st.key_cols.is_empty()
-                            && (st.out_cluster_col || st.out_highlight || st.out_new_tab);
+                            && (st.out_cluster_col
+                                || st.out_highlight
+                                || st.out_new_tab
+                                || st.out_merge);
                         if ui
-                            .add_enabled(can_run, egui::Button::new(octa::i18n::t("fuzzy_dup.run")))
+                            .add_enabled(can_run, egui::Button::new(dbmaster::i18n::t("fuzzy_dup.run")))
                             .clicked()
                         {
                             run = true;
                         }
                         if !can_run {
                             ui.label(
-                                RichText::new(octa::i18n::t("fuzzy_dup.select_one"))
+                                RichText::new(dbmaster::i18n::t("fuzzy_dup.select_one"))
                                     .size(10.0)
                                     .color(ui.visuals().weak_text_color()),
                             );
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.close")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                             close = true;
                         }
                     });
@@ -107,16 +136,23 @@ pub(crate) fn render_find_fuzzy_duplicates_dialog(app: &mut OctaApp, ctx: &egui:
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new(octa::i18n::t("fuzzy_dup.desc"))
+                        RichText::new(dbmaster::i18n::t("fuzzy_dup.desc"))
                             .size(10.0)
                             .color(ui.visuals().weak_text_color()),
                     );
                     ui.add_space(6.0);
-                    controls(ui, &mut st, &col_names);
+                    controls(
+                        ui,
+                        &mut st,
+                        &col_names,
+                        &app.tabs[app.active_tab].table,
+                        readonly,
+                        large,
+                    );
 
                     if let Some(err) = &st.error {
                         ui.add_space(6.0);
-                        octa::ui::message::selectable_message_sized(
+                        dbmaster::ui::message::selectable_message_sized(
                             ui,
                             ui.visuals().error_fg_color,
                             err,
@@ -134,6 +170,12 @@ pub(crate) fn render_find_fuzzy_duplicates_dialog(app: &mut OctaApp, ctx: &egui:
 
     if cancel {
         st.cancel.store(true, Ordering::Relaxed);
+    }
+    if merge_now {
+        confirm_merge(app, &mut st);
+    }
+    if cancel_merge {
+        st.pending_merge = None;
     }
     if run {
         start_scan(app, &mut st, &col_names);
@@ -167,11 +209,18 @@ pub(crate) fn render_find_fuzzy_duplicates_dialog(app: &mut OctaApp, ctx: &egui:
 
 /// The picker controls (column checklist, method, threshold, normalisation,
 /// blocking, row cap, output mode).
-fn controls(ui: &mut egui::Ui, st: &mut FuzzyDuplicatesState, cols: &[String]) {
-    ui.label(RichText::new(octa::i18n::t("fuzzy_dup.key_columns")).strong())
-        .on_hover_text(octa::i18n::t("fuzzy_dup.key_columns_help"));
+fn controls(
+    ui: &mut egui::Ui,
+    st: &mut FuzzyDuplicatesState,
+    cols: &[String],
+    table: &DataTable,
+    readonly: bool,
+    large: bool,
+) {
+    ui.label(RichText::new(dbmaster::i18n::t("fuzzy_dup.key_columns")).strong())
+        .on_hover_text(dbmaster::i18n::t("fuzzy_dup.key_columns_help"));
     ui.label(
-        RichText::new(octa::i18n::t("fuzzy_dup.key_columns_help"))
+        RichText::new(dbmaster::i18n::t("fuzzy_dup.key_columns_help"))
             .size(10.0)
             .color(ui.visuals().weak_text_color()),
     );
@@ -193,8 +242,8 @@ fn controls(ui: &mut egui::Ui, st: &mut FuzzyDuplicatesState, cols: &[String]) {
         });
     ui.separator();
 
-    octa::ui::control_row::control_line(ui, |ui| {
-        ui.label(octa::i18n::t("fuzzy_dup.method"));
+    dbmaster::ui::control_row::control_line(ui, |ui| {
+        ui.label(dbmaster::i18n::t("fuzzy_dup.method"));
         egui::ComboBox::from_id_salt("fuzzy_method")
             .selected_text(method_label(st.method))
             .show_ui(ui, |ui| {
@@ -217,50 +266,50 @@ fn controls(ui: &mut egui::Ui, st: &mut FuzzyDuplicatesState, cols: &[String]) {
     });
 
     ui.horizontal(|ui| {
-        ui.label(octa::i18n::t("fuzzy_dup.threshold"))
-            .on_hover_text(octa::i18n::t("fuzzy_dup.threshold_help"));
+        ui.label(dbmaster::i18n::t("fuzzy_dup.threshold"))
+            .on_hover_text(dbmaster::i18n::t("fuzzy_dup.threshold_help"));
         // No DragValue value box (it shows a horizontal-resize cursor); render
         // a plain slider plus a percent label instead.
         ui.add(egui::Slider::new(&mut st.threshold_pct, 50.0..=100.0).show_value(false))
-            .on_hover_text(octa::i18n::t("fuzzy_dup.threshold_help"));
+            .on_hover_text(dbmaster::i18n::t("fuzzy_dup.threshold_help"));
         ui.label(format!("{:.0}%", st.threshold_pct));
     });
     ui.label(
-        RichText::new(octa::i18n::t("fuzzy_dup.threshold_help"))
+        RichText::new(dbmaster::i18n::t("fuzzy_dup.threshold_help"))
             .size(10.0)
             .color(ui.visuals().weak_text_color()),
     );
 
-    ui.label(octa::i18n::t("fuzzy_dup.normalize"));
+    ui.label(dbmaster::i18n::t("fuzzy_dup.normalize"));
     ui.horizontal(|ui| {
         ui.checkbox(
             &mut st.normalize.lower,
-            octa::i18n::t("fuzzy_dup.norm_lower"),
+            dbmaster::i18n::t("fuzzy_dup.norm_lower"),
         );
         ui.checkbox(
             &mut st.normalize.collapse_ws,
-            octa::i18n::t("fuzzy_dup.norm_ws"),
+            dbmaster::i18n::t("fuzzy_dup.norm_ws"),
         );
         ui.checkbox(
             &mut st.normalize.strip_punct,
-            octa::i18n::t("fuzzy_dup.norm_punct"),
+            dbmaster::i18n::t("fuzzy_dup.norm_punct"),
         );
     });
 
-    octa::ui::control_row::control_line(ui, |ui| {
-        ui.label(octa::i18n::t("fuzzy_dup.block_on"))
-            .on_hover_text(octa::i18n::t("fuzzy_dup.block_help"));
+    dbmaster::ui::control_row::control_line(ui, |ui| {
+        ui.label(dbmaster::i18n::t("fuzzy_dup.block_on"))
+            .on_hover_text(dbmaster::i18n::t("fuzzy_dup.block_help"));
         let label = st
             .block_col
             .and_then(|c| cols.get(c).cloned())
-            .unwrap_or_else(|| octa::i18n::t("fuzzy_dup.block_none"));
+            .unwrap_or_else(|| dbmaster::i18n::t("fuzzy_dup.block_none"));
         egui::ComboBox::from_id_salt("fuzzy_block")
             .selected_text(label)
             .show_ui(ui, |ui| {
                 if ui
                     .selectable_label(
                         st.block_col.is_none(),
-                        octa::i18n::t("fuzzy_dup.block_none"),
+                        dbmaster::i18n::t("fuzzy_dup.block_none"),
                     )
                     .clicked()
                 {
@@ -273,42 +322,74 @@ fn controls(ui: &mut egui::Ui, st: &mut FuzzyDuplicatesState, cols: &[String]) {
                 }
             })
             .response
-            .on_hover_text(octa::i18n::t("fuzzy_dup.block_help"));
+            .on_hover_text(dbmaster::i18n::t("fuzzy_dup.block_help"));
     });
     ui.label(
-        RichText::new(octa::i18n::t("fuzzy_dup.block_help"))
+        RichText::new(dbmaster::i18n::t("fuzzy_dup.block_help"))
             .size(10.0)
             .color(ui.visuals().weak_text_color()),
     );
 
-    octa::ui::control_row::control_line(ui, |ui| {
-        ui.label(octa::i18n::t("fuzzy_dup.max_rows"));
+    dbmaster::ui::control_row::control_line(ui, |ui| {
+        ui.label(dbmaster::i18n::t("fuzzy_dup.max_rows"));
         ui.add(egui::TextEdit::singleline(&mut st.max_rows_text).desired_width(80.0));
     });
 
     ui.separator();
-    ui.label(RichText::new(octa::i18n::t("fuzzy_dup.output")).strong());
-    ui.checkbox(
-        &mut st.out_cluster_col,
-        octa::i18n::t("fuzzy_dup.out_cluster_col"),
-    );
-    ui.checkbox(&mut st.out_highlight, octa::i18n::t("fuzzy_dup.highlight"));
-    ui.checkbox(&mut st.out_new_tab, octa::i18n::t("fuzzy_dup.new_tab"));
+    ui.label(RichText::new(dbmaster::i18n::t("fuzzy_dup.output")).strong());
+    // A merge removes rows, so the two outputs that point at rows by their
+    // place in the table make no sense beside it.
+    ui.add_enabled(
+        !st.out_merge,
+        egui::Checkbox::new(
+            &mut st.out_cluster_col,
+            dbmaster::i18n::t("fuzzy_dup.out_cluster_col"),
+        ),
+    )
+    .on_disabled_hover_text(dbmaster::i18n::t("merge.greyed_by_merge"));
+    ui.add_enabled(
+        !st.out_merge,
+        egui::Checkbox::new(&mut st.out_highlight, dbmaster::i18n::t("fuzzy_dup.highlight")),
+    )
+    .on_disabled_hover_text(dbmaster::i18n::t("merge.greyed_by_merge"));
+    ui.checkbox(&mut st.out_new_tab, dbmaster::i18n::t("fuzzy_dup.new_tab"));
+    ui.add_enabled(
+        !readonly && !large,
+        egui::Checkbox::new(&mut st.out_merge, dbmaster::i18n::t("merge.out_merge")),
+    )
+    .on_hover_text(dbmaster::i18n::t("merge.out_merge_hint"))
+    .on_disabled_hover_text(dbmaster::i18n::t(if large {
+        "dialog.fd_filter_large"
+    } else {
+        "transform.readonly"
+    }));
+    if st.out_merge {
+        st.out_cluster_col = false;
+        st.out_highlight = false;
+        ui.indent("fuzzy_merge", |ui| {
+            crate::app::dialogs::merge_rules::merge_rules_ui(
+                ui,
+                "fuzzy_merge",
+                &mut st.merge,
+                table,
+            );
+        });
+    }
 }
 
 fn method_label(m: SimilarityMethod) -> String {
     match m {
-        SimilarityMethod::EditRatio => octa::i18n::t("similarity_method.edit_ratio"),
-        SimilarityMethod::JaroWinkler => octa::i18n::t("similarity_method.jaro_winkler"),
-        SimilarityMethod::TokenSet => octa::i18n::t("similarity_method.token_set"),
+        SimilarityMethod::EditRatio => dbmaster::i18n::t("similarity_method.edit_ratio"),
+        SimilarityMethod::JaroWinkler => dbmaster::i18n::t("similarity_method.jaro_winkler"),
+        SimilarityMethod::TokenSet => dbmaster::i18n::t("similarity_method.token_set"),
     }
 }
 
 fn method_hint(m: SimilarityMethod) -> String {
     match m {
-        SimilarityMethod::EditRatio => octa::i18n::t("fuzzy_dup.method_edit_hint"),
-        SimilarityMethod::JaroWinkler => octa::i18n::t("fuzzy_dup.method_jw_hint"),
-        SimilarityMethod::TokenSet => octa::i18n::t("fuzzy_dup.method_token_hint"),
+        SimilarityMethod::EditRatio => dbmaster::i18n::t("fuzzy_dup.method_edit_hint"),
+        SimilarityMethod::JaroWinkler => dbmaster::i18n::t("fuzzy_dup.method_jw_hint"),
+        SimilarityMethod::TokenSet => dbmaster::i18n::t("fuzzy_dup.method_token_hint"),
     }
 }
 
@@ -344,7 +425,7 @@ fn start_scan(app: &mut OctaApp, st: &mut FuzzyDuplicatesState, _cols: &[String]
     let running = st.running.clone();
     let cancel = st.cancel.clone();
 
-    let task = app.long_tasks.start(octa::i18n::t("fuzzy_dup.title"));
+    let task = app.long_tasks.start(dbmaster::i18n::t("fuzzy_dup.title"));
     let handle = std::thread::spawn(move || {
         let _task = task;
         // Clears `running` however the worker ends: a panic here used to
@@ -358,8 +439,48 @@ fn start_scan(app: &mut OctaApp, st: &mut FuzzyDuplicatesState, _cols: &[String]
     st.handle = Some(handle);
 }
 
-/// Apply the finished scan's outputs (cluster column / highlight / new tab) and
-/// report. Any combination of the three output checkboxes may be set.
+/// Each cluster's rows, ascending, clusters by their first row.
+pub(crate) fn fuzzy_groups(res: &FuzzyResult) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = res
+        .clusters
+        .iter()
+        .map(|c| {
+            let mut rows = c.rows.clone();
+            rows.sort_unstable();
+            rows
+        })
+        .filter(|rows| rows.len() > 1)
+        .collect();
+    groups.sort_by_key(|g| g[0]);
+    groups
+}
+
+/// Merge now: the pending groups on the tab they were found in, unless that
+/// tab is gone or its table changed since the scan.
+pub(crate) fn confirm_merge(app: &mut OctaApp, st: &mut FuzzyDuplicatesState) {
+    if app.is_readonly() {
+        return;
+    }
+    let Some(p) = st.pending_merge.take() else {
+        return;
+    };
+    let Some(idx) = app.tabs.iter().position(|t| t.id == p.tab) else {
+        st.error = Some(dbmaster::i18n::t("merge.table_changed"));
+        return;
+    };
+    let table = &app.tabs[idx].table;
+    if table.row_count() != p.row_count || table.undo_stack.len() != p.undo_len {
+        st.error = Some(dbmaster::i18n::t("merge.table_changed"));
+        return;
+    }
+    app.active_tab = idx;
+    let draft = st.merge.clone();
+    let _ = crate::app::dialogs::find_duplicates::merge_groups(app, p.groups, &draft);
+}
+
+/// Apply the finished scan's outputs (cluster column / highlight / new tab /
+/// a pending merge) and report. Any combination of the output checkboxes may
+/// be set, except that a merge greys the cluster column and highlight.
 fn apply_output(app: &mut OctaApp, st: &mut FuzzyDuplicatesState, col_names: &[String]) {
     let res: Option<FuzzyResult> = st.result.lock().ok().and_then(|mut s| s.take());
     let Some(res) = res else {
@@ -367,14 +488,14 @@ fn apply_output(app: &mut OctaApp, st: &mut FuzzyDuplicatesState, col_names: &[S
     };
 
     let mut summary = if res.clusters.is_empty() {
-        octa::i18n::t("fuzzy_dup.no_results")
+        dbmaster::i18n::t("fuzzy_dup.no_results")
     } else {
-        octa::i18n::t("fuzzy_dup.found").replace("{n}", &res.clusters.len().to_string())
+        dbmaster::i18n::t("fuzzy_dup.found").replace("{n}", &res.clusters.len().to_string())
     };
     if res.capped {
         summary.push(' ');
         summary.push_str(
-            &octa::i18n::t("fuzzy_dup.capped_note").replace("{n}", &res.compared_rows.to_string()),
+            &dbmaster::i18n::t("fuzzy_dup.capped_note").replace("{n}", &res.compared_rows.to_string()),
         );
     }
 
@@ -384,7 +505,7 @@ fn apply_output(app: &mut OctaApp, st: &mut FuzzyDuplicatesState, col_names: &[S
     // Through `clear_mark`, not `marks.remove`: the direct removal skipped the
     // undo stack, so Ctrl+Z after a second run put marks back that the second
     // run had already taken away.
-    if st.out_highlight {
+    if st.out_highlight && !st.out_merge {
         let prev = std::mem::take(&mut st.last_highlight_rows);
         for r in prev {
             app.tabs[active].table.clear_mark(MarkKey::Row(r));
@@ -399,12 +520,26 @@ fn apply_output(app: &mut OctaApp, st: &mut FuzzyDuplicatesState, col_names: &[S
             }
         }
         st.last_highlight_rows = marked;
+        app.tabs[active].configured_colours_changed();
     }
 
     // cluster_id (+ score) columns on the active table, one undo step.
-    if st.out_cluster_col && !res.clusters.is_empty() {
+    if st.out_cluster_col && !st.out_merge && !res.clusters.is_empty() {
         add_cluster_columns(&mut app.tabs[active].table, &res);
         app.tabs[active].table_state.widths_initialized = false;
+    }
+
+    st.pending_merge = None;
+    if st.out_merge && !res.clusters.is_empty() {
+        let groups = fuzzy_groups(&res);
+        let table = &app.tabs[active].table;
+        st.pending_merge = Some(PendingMerge {
+            tab: app.tabs[active].id,
+            rows: groups.iter().map(Vec::len).sum(),
+            groups,
+            row_count: table.row_count(),
+            undo_len: table.undo_stack.len(),
+        });
     }
 
     if st.out_new_tab && !res.clusters.is_empty() {
@@ -413,7 +548,10 @@ fn apply_output(app: &mut OctaApp, st: &mut FuzzyDuplicatesState, col_names: &[S
         new_tab.table = report;
         new_tab.filter_dirty = true;
         app.tabs.push(new_tab);
-        app.active_tab = app.tabs.len() - 1;
+        // A pending merge works on the scanned tab: stay there.
+        if st.pending_merge.is_none() {
+            app.active_tab = app.tabs.len() - 1;
+        }
     }
 
     app.tabs[app.active_tab].filter_dirty = true;
@@ -462,11 +600,11 @@ fn add_cluster_columns(tbl: &mut DataTable, res: &FuzzyResult) {
 fn build_cluster_report(src: &DataTable, res: &FuzzyResult, col_names: &[String]) -> DataTable {
     let mut columns = Vec::with_capacity(col_names.len() + 2);
     columns.push(ColumnInfo {
-        name: octa::i18n::t("fuzzy_dup.col_cluster"),
+        name: dbmaster::i18n::t("fuzzy_dup.col_cluster"),
         data_type: "Int64".to_string(),
     });
     columns.push(ColumnInfo {
-        name: octa::i18n::t("fuzzy_dup.col_score"),
+        name: dbmaster::i18n::t("fuzzy_dup.col_score"),
         data_type: "Utf8".to_string(),
     });
     for c in &src.columns {
@@ -490,7 +628,11 @@ fn build_cluster_report(src: &DataTable, res: &FuzzyResult, col_names: &[String]
     DataTable {
         columns,
         rows,
-        format_name: Some(octa::i18n::t("fuzzy_dup.title")),
+        format_name: Some(dbmaster::i18n::t("fuzzy_dup.title")),
         ..DataTable::empty()
     }
 }
+
+#[cfg(test)]
+#[path = "find_fuzzy_duplicates_tests.rs"]
+mod tests;

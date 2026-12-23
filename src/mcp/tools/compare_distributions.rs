@@ -1,5 +1,5 @@
 //! MCP tool: `compare_distributions` - do two columns come from the same
-//! population? Thin wrapper over `octa::data::distribution_compare`.
+//! population? Thin wrapper over `dbmaster::data::distribution_compare`.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::distribution_compare::{Outcome, compare_columns};
+use dbmaster::data::distribution_compare::{Outcome, compare_columns};
 
 use crate::mcp::OctaMcpServer;
 
@@ -68,7 +68,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     let first = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;
     // No second source named means both columns live in the first table, which

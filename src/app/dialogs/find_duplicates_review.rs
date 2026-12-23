@@ -4,11 +4,11 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use eframe::egui;
-use octa::data::dedupe::{KeepWhich, dedupe_dropped_indices};
-use octa::data::{CellValue, ViewMode};
-use octa::i18n::t;
-use octa::ui::control_row::control_line;
-use octa::ui::menu_entry::disabled_tip;
+use dbmaster::data::dedupe::{KeepWhich, dedupe_dropped_indices};
+use dbmaster::data::{CellValue, ViewMode};
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::control_line;
+use dbmaster::ui::menu_entry::disabled_tip;
 
 use crate::app::sql_panel::DataStamp;
 use crate::app::state::{OctaApp, TabState};
@@ -106,7 +106,7 @@ fn plan_indices(tab: &TabState, keys: &[usize], keep: KeepWhich) -> Result<Vec<u
 }
 
 fn hidden(tab: &TabState, row: usize) -> bool {
-    tab.table.hidden_rows.contains(&row) || tab.filtered_rows.binary_search(&row).is_err()
+    tab.table.hidden_rows.contains(&row) || tab.visible_row_position(row).is_none()
 }
 
 fn same_cell(a: Option<&CellValue>, b: Option<&CellValue>) -> bool {

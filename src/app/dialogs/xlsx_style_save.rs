@@ -17,7 +17,7 @@ pub(crate) fn render_xlsx_style_save_dialog(app: &mut OctaApp, ctx: &egui::Conte
     let mut decision: Option<bool> = None;
     let mut remember = app.xlsx_style_remember;
 
-    egui::Window::new(octa::i18n::t("dialog.xstyle_title"))
+    egui::Window::new(dbmaster::i18n::t("dialog.xstyle_title"))
         .id(egui::Id::new("octa_xlsx_style_save_dialog_v1"))
         .resizable([true, true])
         .collapsible(false)
@@ -31,16 +31,16 @@ pub(crate) fn render_xlsx_style_save_dialog(app: &mut OctaApp, ctx: &egui::Conte
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.label(octa::i18n::t("dialog.xstyle_body"));
+                    ui.label(dbmaster::i18n::t("dialog.xstyle_body"));
                     ui.add_space(8.0);
-                    ui.checkbox(&mut remember, octa::i18n::t("dialog.xstyle_remember"))
-                        .on_hover_text(octa::i18n::t("dialog.xstyle_remember_hint"));
+                    ui.checkbox(&mut remember, dbmaster::i18n::t("dialog.xstyle_remember"))
+                        .on_hover_text(dbmaster::i18n::t("dialog.xstyle_remember_hint"));
                     ui.add_space(8.0);
-                    octa::ui::control_row::control_line(ui, |ui| {
-                        if ui.button(octa::i18n::t("dialog.xstyle_include")).clicked() {
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
+                        if ui.button(dbmaster::i18n::t("dialog.xstyle_include")).clicked() {
                             decision = Some(true);
                         }
-                        if ui.button(octa::i18n::t("dialog.xstyle_plain")).clicked() {
+                        if ui.button(dbmaster::i18n::t("dialog.xstyle_plain")).clicked() {
                             decision = Some(false);
                         }
                     });

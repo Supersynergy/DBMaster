@@ -6,7 +6,7 @@
 //! box is a separate thing and only ever searches.
 
 use eframe::egui;
-use octa::data::search::RowMatcher;
+use dbmaster::data::search::RowMatcher;
 
 /// What the user typed into a box. Its owner holds `None` while it is closed.
 #[derive(Debug, Clone, Default)]
@@ -48,9 +48,9 @@ pub(crate) struct FindBoxTexts {
 /// the group matched; plain text goes in as typed.
 pub(crate) fn matcher(input: &FindInput) -> RowMatcher {
     let mode = if input.regex {
-        octa::data::SearchMode::Regex
+        dbmaster::data::SearchMode::Regex
     } else {
-        octa::data::SearchMode::Plain
+        dbmaster::data::SearchMode::Plain
     };
     RowMatcher::with_options(&input.query, mode, input.case_sensitive, input.whole_word)
 }
@@ -86,7 +86,7 @@ pub(crate) fn draw(
     texts: &FindBoxTexts,
 ) -> FindBoxOut {
     use crate::ui::control_row::control_line;
-    use octa::i18n::t;
+    use dbmaster::i18n::t;
 
     let mut out = FindBoxOut::default();
     // Right-aligned by last frame's size, the way egui's own pivoted areas

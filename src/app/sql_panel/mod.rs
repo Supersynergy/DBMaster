@@ -13,16 +13,17 @@ pub(crate) mod workspace;
 
 use eframe::egui;
 
-use octa::data::ViewMode;
-use octa::sql::{AttachKind, RegisteredTable, TableOrigin};
-use octa::ui;
-use octa::ui::table_view::TableViewState;
+use dbmaster::data::ViewMode;
+use dbmaster::sql::{RegisteredTable, TableOrigin};
+use dbmaster::ui;
+use dbmaster::ui::table_view::TableViewState;
 
 use super::state::{InspectorCacheEntry, OctaApp, TabState};
 use crate::view_modes;
 use crate::view_modes::sql::{
-    DbAttachEntry, DrillMenu, NodeListing, WorkspaceAttachment, WorkspaceRow,
+    DbAttachEntry, LibraryRow, LibraryRowState, LibraryTableRow, WorkspaceRow,
 };
+use dbmaster::ui::db_drill::NodeListing;
 
 /// Identity of the entry currently selected in the workspace tree. Drives
 /// the inspector pane and the cache key for fetched introspection results.
@@ -31,12 +32,8 @@ pub enum InspectorTarget {
     /// A workspace table registered under `sql_name` (the active `data`
     /// table, an `--sql-table` extra, etc.).
     RegisteredTable { sql_name: String },
-    /// A table inside an ATTACH-ed (native) database.
-    AttachedTable {
-        alias: String,
-        schema: String,
-        table: String,
-    },
+    /// A table of a library, by the parts a query writes (library first).
+    LibraryTable { parts: Vec<String> },
 }
 
 impl InspectorTarget {
@@ -45,11 +42,7 @@ impl InspectorTarget {
     pub fn qualified_sql(&self) -> String {
         match self {
             InspectorTarget::RegisteredTable { sql_name } => sql_name.clone(),
-            InspectorTarget::AttachedTable {
-                alias,
-                schema,
-                table,
-            } => format!("{alias}.{schema}.{table}"),
+            InspectorTarget::LibraryTable { parts } => parts.join("."),
         }
     }
 }
@@ -58,11 +51,11 @@ impl InspectorTarget {
 pub(crate) enum ServerQueryDone {
     /// A SELECT: the fetched rows (boxed: a `DataTable` inline would dwarf
     /// the other variants).
-    Rows(Box<octa::data::DataTable>),
+    Rows(Box<dbmaster::data::DataTable>),
     /// A mutation: rows affected.
     Affected(u64),
     /// Explain: the plan, nothing ran.
-    Plan(Box<octa::sql::explain::Plan>),
+    Plan(Box<dbmaster::sql::explain::Plan>),
     Failed(String),
 }
 
@@ -112,10 +105,10 @@ impl OctaApp {
     }
 }
 
-/// One sidebar listing as the attach menu needs it. Which level the names
+/// One sidebar listing as the library form's picker needs it. Which level the names
 /// belong to is the node path's depth, exactly as the sidebar's worker
 /// decides it, so the three list variants collapse into one.
-pub(super) fn node_listing(state: &super::db_browser::DbListState) -> NodeListing {
+pub(crate) fn node_listing(state: &super::db_browser::DbListState) -> NodeListing {
     use super::db_browser::DbListState;
     match state {
         DbListState::Loading => NodeListing::Loading,
@@ -129,9 +122,8 @@ pub(super) fn node_listing(state: &super::db_browser::DbListState) -> NodeListin
 /// Build a `WorkspaceRow` slice describing the tab's current SQL workspace.
 /// Returns an empty pair when the workspace hasn't been instantiated yet
 /// (the panel renders a placeholder "only `data`" header in that case).
-pub(super) fn workspace_snapshot(tab: &TabState) -> (Vec<WorkspaceRow>, Vec<WorkspaceAttachment>) {
+pub(super) fn workspace_snapshot(tab: &TabState) -> Vec<WorkspaceRow> {
     let mut tables: Vec<WorkspaceRow> = Vec::new();
-    let mut attachments: Vec<WorkspaceAttachment> = Vec::new();
     if let Some(ws) = tab.sql_workspace.as_ref() {
         let mut rows: Vec<&RegisteredTable> = ws.list_tables();
         rows.sort_by(|a, b| {
@@ -144,8 +136,8 @@ pub(super) fn workspace_snapshot(tab: &TabState) -> (Vec<WorkspaceRow>, Vec<Work
             let is_active = matches!(r.origin, TableOrigin::ActiveTab);
             let origin_display = if is_active {
                 match &tab.table.source_path {
-                    Some(p) => octa::i18n::t("gui.sql_active_tab_path").replace("{path}", p),
-                    None => octa::i18n::t("gui.sql_active_tab"),
+                    Some(p) => dbmaster::i18n::t("gui.sql_active_tab_path").replace("{path}", p),
+                    None => dbmaster::i18n::t("gui.sql_active_tab"),
                 }
             } else {
                 r.origin.display()
@@ -157,57 +149,13 @@ pub(super) fn workspace_snapshot(tab: &TabState) -> (Vec<WorkspaceRow>, Vec<Work
                 is_active,
             });
         }
-        for a in ws.list_attached() {
-            let (table_count, schemas) =
-                if a.native {
-                    let inner = ws.list_attached_tables(&a.alias).unwrap_or_default();
-                    let count = inner.len();
-                    let mut by_schema: std::collections::BTreeMap<
-                        String,
-                        Vec<crate::view_modes::sql::WorkspaceAttachmentTable>,
-                    > = std::collections::BTreeMap::new();
-                    for t in inner {
-                        by_schema.entry(t.schema.clone()).or_default().push(
-                            crate::view_modes::sql::WorkspaceAttachmentTable {
-                                schema: t.schema,
-                                table: t.table,
-                                row_count: t.row_count,
-                            },
-                        );
-                    }
-                    let schemas: Vec<crate::view_modes::sql::WorkspaceAttachmentSchema> =
-                        by_schema
-                            .into_iter()
-                            .map(|(schema, tables)| {
-                                crate::view_modes::sql::WorkspaceAttachmentSchema { schema, tables }
-                            })
-                            .collect();
-                    (count, schemas)
-                } else {
-                    (0, Vec::new())
-                };
-            attachments.push(WorkspaceAttachment {
-                alias: a.alias.clone(),
-                source: a.path.display().to_string(),
-                kind_label: match a.kind {
-                    AttachKind::DuckDb => "DuckDB",
-                    AttachKind::Sqlite => "SQLite",
-                    AttachKind::Postgres => "Postgres",
-                    AttachKind::MySql => "MySQL",
-                    AttachKind::Mssql => "MSSQL",
-                },
-                native: a.native,
-                table_count,
-                schemas,
-            });
-        }
     } else if tab.table.col_count() > 0 {
         // Stub row so the panel header reads "Workspace (only `data`)" even
         // before the user has triggered any SQL action. The actual workspace
         // is built on first action. An empty tab has no `data` at all.
         let origin_display = match &tab.table.source_path {
-            Some(p) => octa::i18n::t("gui.sql_active_tab_path").replace("{path}", p),
-            None => octa::i18n::t("gui.sql_active_tab"),
+            Some(p) => dbmaster::i18n::t("gui.sql_active_tab_path").replace("{path}", p),
+            None => dbmaster::i18n::t("gui.sql_active_tab"),
         };
         tables.push(WorkspaceRow {
             sql_name: "data".to_string(),
@@ -216,7 +164,314 @@ pub(super) fn workspace_snapshot(tab: &TabState) -> (Vec<WorkspaceRow>, Vec<Work
             is_active: true,
         });
     }
-    (tables, attachments)
+    tables
+}
+
+/// A listing the libraries' tree needs and the sidebars' caches lack: the
+/// panel hands it to the sidebar's worker. Only an opened node asks.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ListingRequest {
+    Db {
+        conn_id: String,
+        path: String,
+    },
+    Cloud {
+        conn_id: String,
+        prefix: String,
+    },
+    /// Everything below `prefix`, for a cloud library with subfolders.
+    CloudTree {
+        conn_id: String,
+        prefix: String,
+    },
+}
+
+/// The Databases sidebar node that lists a database library's own level:
+/// its schemas (a whole database) or its tables (one schema), as path parts.
+/// `None` when the sidebar cannot list it (a catalog engine with no catalog).
+fn db_root(
+    conn: &dbmaster::db::DbConnection,
+    catalog: Option<&str>,
+    schema: Option<&str>,
+    shape: dbmaster::sql::library::Shape,
+) -> Option<Vec<String>> {
+    use dbmaster::sql::library::Shape;
+    let catalogs = conn.engine.has_catalogs();
+    let cat = || catalog.map(str::to_string);
+    match (shape, schema) {
+        (Shape::Bare, _) => None,
+        (Shape::Two, Some(s)) if catalogs => Some(vec![cat()?, s.to_string()]),
+        (Shape::Two, Some(s)) => Some(vec![s.to_string()]),
+        // A SQLite file has one schema; MySQL's database is its schema.
+        (Shape::Two, None) => Some(vec![match conn.engine {
+            dbmaster::db::DbEngine::MySql => conn.database.clone(),
+            _ => "main".to_string(),
+        }]),
+        (Shape::Three, _) if catalogs => Some(vec![cat()?]),
+        (Shape::Three, _) => Some(Vec::new()),
+    }
+}
+
+/// The saved libraries as the workspace tree shows them: Settings, what this
+/// tab's queries did with each, and what the Databases and Cloud sidebars
+/// have listed. Connects to nothing: an opened node whose listing is missing
+/// comes back as a [`ListingRequest`] for the caller to start.
+pub(crate) fn library_rows(
+    settings: &dbmaster::ui::settings::AppSettings,
+    tab: &TabState,
+    db_listings: &std::collections::HashMap<
+        crate::app::db_browser::ConnSchema,
+        crate::app::db_browser::DbListState,
+    >,
+    cloud_listings: &std::collections::HashMap<
+        crate::app::cloud_browser::ConnPrefix,
+        crate::app::cloud_browser::ListState,
+    >,
+) -> (Vec<LibraryRow>, Vec<ListingRequest>) {
+    use crate::app::cloud_browser::ListState;
+    use crate::app::db_browser::{DbListState, join_path};
+    use crate::view_modes::sql::{LibrarySchemaRow, LibraryTree};
+    use dbmaster::sql::library::{LibrarySource, LibraryState, Member, Shape};
+    let used = tab.sql_workspace.as_ref().map(|ws| ws.libraries());
+    let now = dbmaster::sql::library::cache::now_unix();
+    let expanded = &tab.sql_workspace_tree_expanded;
+    let path_of =
+        |parts: &[String]| join_path(&parts.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut wanted = Vec::new();
+    let mut rows = Vec::new();
+    for (info, lib) in dbmaster::sql::library::env::listing(settings)
+        .into_iter()
+        .zip(&settings.libraries)
+    {
+        let usage = used.and_then(|u| u.get(&info.name));
+        let state = match (&info.problem, usage.map(|u| &u.state)) {
+            (Some(p), _) => LibraryRowState::Error(p.clone()),
+            (None, None) => LibraryRowState::NotUsed,
+            (None, Some(LibraryState::Ready)) => LibraryRowState::Ready,
+            (None, Some(LibraryState::Failed(e))) => LibraryRowState::Error(e.clone()),
+            (None, Some(LibraryState::NeedsSignIn { connection })) => {
+                LibraryRowState::SignIn(connection.clone())
+            }
+        };
+        let lib_key = format!("lib:{}", info.name);
+        let hidden = settings
+            .hidden_in_sidebar
+            .contains(&crate::app::sidebar_hidden::key(
+                crate::app::sidebar_hidden::Kind::Library,
+                &lib.id,
+            ));
+        // A hidden library is not drawn, so it asks for no listing either.
+        let open = !hidden && expanded.contains(&lib_key);
+        let table = |parts: Vec<String>| {
+            let written = parts.join(".");
+            LibraryTableRow {
+                fetched_secs_ago: usage
+                    .and_then(|u| u.copy_of(&written))
+                    .map(|c| now.saturating_sub(c.fetched_at)),
+                parts,
+            }
+        };
+        let schema_key = |s: &str| format!("{lib_key}\u{1f}{s}");
+        // Members a query or the disk named: a whole database groups them by
+        // schema, so its schemas open without connecting again.
+        let of_members = |members: &[Member]| -> LibraryTree {
+            if info.shape != Some(Shape::Three) {
+                return LibraryTree::Tables(
+                    members
+                        .iter()
+                        .map(|m| table(vec![info.name.clone(), m.name.clone()]))
+                        .collect(),
+                );
+            }
+            let mut schemas: Vec<LibrarySchemaRow> = Vec::new();
+            for m in members {
+                let s = m.schema.clone().unwrap_or_else(|| "main".to_string());
+                let row = table(vec![info.name.clone(), s.clone(), m.name.clone()]);
+                match schemas.iter_mut().find(|x| x.name == s) {
+                    Some(x) => {
+                        if let LibraryTree::Tables(ts) = &mut x.tables {
+                            ts.push(row);
+                        }
+                    }
+                    None => schemas.push(LibrarySchemaRow {
+                        key: schema_key(&s),
+                        open: expanded.contains(&schema_key(&s)),
+                        name: s,
+                        tables: LibraryTree::Tables(vec![row]),
+                    }),
+                }
+            }
+            LibraryTree::Schemas(schemas)
+        };
+        let members = usage.and_then(|u| u.members.as_deref());
+        let tree = match (&lib.source, info.shape) {
+            (_, None) => LibraryTree::AfterQuery,
+            (_, Some(Shape::Bare)) => LibraryTree::Tables(vec![table(vec![info.name.clone()])]),
+            (
+                LibrarySource::Db {
+                    connection,
+                    catalog,
+                    schema,
+                    ..
+                },
+                Some(shape),
+            ) => {
+                let root = settings
+                    .db_connections
+                    .iter()
+                    .find(|c| &c.id == connection)
+                    .and_then(|c| db_root(c, catalog.as_deref(), schema.as_deref(), shape));
+                // One node of the sidebar's cache: its names, or what to show
+                // instead. A missing node is asked for while `open`.
+                let node = |parts: &[String],
+                            open: bool,
+                            wanted: &mut Vec<ListingRequest>|
+                 -> Result<Vec<String>, LibraryTree> {
+                    let path = path_of(parts);
+                    match db_listings.get(&(connection.clone(), path.clone())) {
+                        Some(
+                            DbListState::Catalogs(n)
+                            | DbListState::Schemas(n)
+                            | DbListState::Tables(n),
+                        ) => Ok(n.clone()),
+                        Some(DbListState::Loading) => Err(LibraryTree::Loading),
+                        Some(DbListState::Error(e)) => Err(LibraryTree::Error(e.clone())),
+                        Some(DbListState::NeedsSignIn(_)) => {
+                            Err(LibraryTree::SignIn(connection.clone()))
+                        }
+                        None if open => {
+                            wanted.push(ListingRequest::Db {
+                                conn_id: connection.clone(),
+                                path,
+                            });
+                            Err(LibraryTree::Loading)
+                        }
+                        None => Err(LibraryTree::AfterQuery),
+                    }
+                };
+                match root {
+                    None => members.map_or(LibraryTree::AfterQuery, of_members),
+                    Some(root) => {
+                        let listed =
+                            db_listings.contains_key(&(connection.clone(), path_of(&root)));
+                        match members {
+                            // A query listed it already: no need to connect.
+                            Some(m) if !listed => of_members(m),
+                            _ => match node(&root, open, &mut wanted) {
+                                Err(tree) => tree,
+                                Ok(names) if shape == Shape::Two => LibraryTree::Tables(
+                                    names
+                                        .into_iter()
+                                        .map(|t| table(vec![info.name.clone(), t]))
+                                        .collect(),
+                                ),
+                                Ok(names) => LibraryTree::Schemas(
+                                    names
+                                        .into_iter()
+                                        .map(|name| {
+                                            let key = schema_key(&name);
+                                            let open = expanded.contains(&key);
+                                            let mut parts = root.clone();
+                                            parts.push(name.clone());
+                                            let tables = match node(&parts, open, &mut wanted) {
+                                                Ok(ts) => LibraryTree::Tables(
+                                                    ts.into_iter()
+                                                        .map(|t| {
+                                                            table(vec![
+                                                                info.name.clone(),
+                                                                name.clone(),
+                                                                t,
+                                                            ])
+                                                        })
+                                                        .collect(),
+                                                ),
+                                                Err(tree) => tree,
+                                            };
+                                            LibrarySchemaRow {
+                                                name,
+                                                key,
+                                                open,
+                                                tables,
+                                            }
+                                        })
+                                        .collect(),
+                                ),
+                            },
+                        }
+                    }
+                }
+            }
+            (LibrarySource::Cloud { connection, key }, Some(_))
+                if lib.subfolders != dbmaster::sql::library::Subfolders::Off
+                    && (key.is_empty() || key.ends_with('/')) =>
+            {
+                let tree_key = dbmaster::sql::library::assign::tree_listing_key(key);
+                match (cloud_listings.get(&(connection.clone(), tree_key)), members) {
+                    (Some(ListState::Ready(entries)), _) => {
+                        of_members(&dbmaster::sql::library::assign::cloud_tree_members(
+                            entries,
+                            key,
+                            lib.subfolders,
+                        ))
+                    }
+                    (Some(ListState::Loading), _) => LibraryTree::Loading,
+                    (Some(ListState::Error(e)), _) => LibraryTree::Error(e.clone()),
+                    (None, Some(m)) => of_members(m),
+                    (None, None) if open => {
+                        wanted.push(ListingRequest::CloudTree {
+                            conn_id: connection.clone(),
+                            prefix: key.clone(),
+                        });
+                        LibraryTree::Loading
+                    }
+                    (None, None) => LibraryTree::AfterQuery,
+                }
+            }
+            (LibrarySource::Cloud { connection, key }, Some(_)) => {
+                match (
+                    cloud_listings.get(&(connection.clone(), key.clone())),
+                    members,
+                ) {
+                    (Some(ListState::Ready(entries)), _) => {
+                        of_members(&dbmaster::sql::library::assign::object_members(entries))
+                    }
+                    (Some(ListState::Loading), _) => LibraryTree::Loading,
+                    (Some(ListState::Error(e)), _) => LibraryTree::Error(e.clone()),
+                    (None, Some(m)) => of_members(m),
+                    (None, None) if open => {
+                        wanted.push(ListingRequest::Cloud {
+                            conn_id: connection.clone(),
+                            prefix: key.clone(),
+                        });
+                        LibraryTree::Loading
+                    }
+                    (None, None) => LibraryTree::AfterQuery,
+                }
+            }
+            (LibrarySource::Local { path, .. }, Some(_)) => match members {
+                Some(m) => of_members(m),
+                None if open && path.is_dir() => of_members(
+                    &dbmaster::sql::library::assign::folder_members_cached(path, lib.subfolders),
+                ),
+                None if open => match dbmaster::sql::library::assign::file_members_cached(path) {
+                    Ok(m) => of_members(&m),
+                    Err(e) => LibraryTree::Error(e),
+                },
+                None => LibraryTree::AfterQuery,
+            },
+        };
+        rows.push(LibraryRow {
+            id: lib.id.clone(),
+            name: info.name,
+            hidden,
+            kind: info.kind,
+            source: info.source,
+            write_as: info.write_as,
+            state,
+            tree,
+        });
+    }
+    (rows, wanted)
 }
 
 /// Construct the per-tab SQL workspace on first use, registering the tab's
@@ -226,7 +481,7 @@ pub(super) fn workspace_snapshot(tab: &TabState) -> (Vec<WorkspaceRow>, Vec<Work
 /// editor targets, else the database, cloud object or file the tab was opened
 /// from, else one shared scratch source.
 pub(crate) fn sql_history_scope(tab: &TabState) -> String {
-    use octa::sql::history;
+    use dbmaster::sql::history;
     if let Some(conn_id) = tab.sql_target.as_deref() {
         return history::db_scope(conn_id);
     }
@@ -250,17 +505,23 @@ impl OctaApp {
     /// dialect of wherever the query runs: DuckDB reads like Postgres, and
     /// SQL Server needs `[bracketed names]` kept whole.
     pub(crate) fn format_sql_editor(&mut self, ctx: &egui::Context) {
-        use octa::db::DbEngine;
-        use octa::sql::format::FormatDialect;
+        use dbmaster::db::DbEngine;
+        use dbmaster::sql::format::FormatDialect;
         let tab = &self.tabs[self.active_tab];
-        let dialect = match tab
+        let target = tab
             .sql_target
             .as_deref()
-            .and_then(|id| self.find_db_conn(id))
-        {
+            .and_then(|id| self.find_db_conn(id));
+        let dialect = match target {
             None => FormatDialect::Postgres,
+            Some(c) if c.engine.query_language() == Some(dbmaster::db::QueryLanguage::MongoShell) => {
+                FormatDialect::MongoShell
+            }
             Some(c) => match c.engine {
-                DbEngine::Postgres | DbEngine::Redshift => FormatDialect::Postgres,
+                DbEngine::Postgres
+                | DbEngine::Redshift
+                | DbEngine::CockroachDb
+                | DbEngine::YugabyteDb => FormatDialect::Postgres,
                 DbEngine::Mssql => FormatDialect::SqlServer,
                 _ => FormatDialect::Generic,
             },
@@ -297,7 +558,7 @@ pub(crate) type ServerColumns = std::sync::Arc<
 /// `enabled` and `limit` are read from settings by the caller, because every
 /// call site already holds the tab mutably.
 pub(super) fn record_sql_history(
-    history: &mut Vec<octa::sql::history::SqlHistoryEntry>,
+    history: &mut Vec<dbmaster::sql::history::SqlHistoryEntry>,
     tab: &TabState,
     query: &str,
     started: std::time::Instant,
@@ -308,17 +569,17 @@ pub(super) fn record_sql_history(
     if !enabled {
         return;
     }
-    let entry = octa::sql::history::SqlHistoryEntry {
+    let entry = dbmaster::sql::history::SqlHistoryEntry {
         query: query.trim().to_string(),
-        at_unix: octa::sql::history::now_unix(),
+        at_unix: dbmaster::sql::history::now_unix(),
         duration_ms: started.elapsed().as_millis() as u64,
         rows,
         source: sql_history_scope(tab),
     };
     // The in-memory copy is what the History menu draws; the store is what
     // survives a restart. Same fold, so the two never diverge.
-    octa::sql::history::fold(history, entry.clone(), limit);
-    octa::sql::history::record(entry, enabled, limit);
+    dbmaster::sql::history::fold(history, entry.clone(), limit);
+    dbmaster::sql::history::record(entry, enabled, limit);
 }
 
 /// Mark the cells/rows that a SQL mutation changed (positional diff of the
@@ -328,12 +589,12 @@ pub(super) fn record_sql_history(
 /// feature is off or nothing changed. The new table is already `tab.table`.
 pub(crate) fn apply_change_highlight(
     tab: &mut TabState,
-    before: &octa::data::DataTable,
+    before: &dbmaster::data::DataTable,
     keys: &[String],
     enabled: bool,
     secs: u32,
 ) {
-    use octa::data::{MarkColor, MarkKey};
+    use dbmaster::data::{MarkColor, MarkKey};
     let after = &mut tab.table;
     // Clear any still-pending highlight from a previous mutation first.
     for key in tab.sql_diff_marks.drain(..) {
@@ -346,12 +607,12 @@ pub(crate) fn apply_change_highlight(
     // Exact on purpose: a sync, or a change highlight, must see every difference.
     // With key columns (a database table's primary key) rows are matched by
     // key, so an insert in the middle does not shift every row below it.
-    let opts = octa::data::compare::CompareOptions::default();
+    let opts = dbmaster::data::compare::CompareOptions::default();
     let result = if keys.is_empty() {
-        octa::data::compare::compare_ordered(before, after, &opts)
+        dbmaster::data::compare::compare_ordered(before, after, &opts)
     } else {
-        octa::data::compare::compare_join(before, after, keys, &opts)
-            .unwrap_or_else(|_| octa::data::compare::compare_ordered(before, after, &opts))
+        dbmaster::data::compare::compare_join(before, after, keys, &opts)
+            .unwrap_or_else(|_| dbmaster::data::compare::compare_ordered(before, after, &opts))
     };
     let mut marks: Vec<MarkKey> = Vec::new();
     for change in &result.changed {
@@ -388,7 +649,7 @@ pub(crate) struct DataStamp {
 }
 
 impl DataStamp {
-    pub(crate) fn of(table: &octa::data::DataTable) -> Self {
+    pub(crate) fn of(table: &dbmaster::data::DataTable) -> Self {
         Self {
             rows: crate::app::slice_feed::RowsStamp::of(table),
             undo: table.undo_stack.len(),
@@ -454,13 +715,13 @@ pub(super) fn ensure_workspace(tab: &mut TabState) {
     }
     // Only the workspace: `data` is copied by a job (`start_sql_job`) when
     // the panel opens and before a Run, off the window thread.
-    match octa::sql::SqlWorkspace::new() {
+    match dbmaster::sql::SqlWorkspace::new() {
         Ok(ws) => {
             tab.sql_workspace = Some(ws);
         }
         Err(e) => {
             tab.sql.error =
-                Some(octa::i18n::t("gui.sql_ws_failed").replace("{error}", &format!("{e:#}")));
+                Some(dbmaster::i18n::t("gui.sql_ws_failed").replace("{error}", &format!("{e:#}")));
         }
     }
 }

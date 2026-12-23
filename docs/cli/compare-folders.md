@@ -1,4 +1,4 @@
-# `octa --compare-folders`
+# `dbmaster --compare-folders`
 
 Compare two or more folders file by file and print one row per file. Exit
 code is `0` when every file is the same in every folder and `1` otherwise,
@@ -8,7 +8,7 @@ does.
 ## Synopsis
 
 ```bash
-octa --compare-folders FOLDER FOLDER [FOLDER ...] [--no-recursive] [-f FORMAT]
+dbmaster --compare-folders FOLDER FOLDER [FOLDER ...] [--no-recursive] [-f FORMAT]
 ```
 
 | Flag                    | Required | Meaning                                                 |
@@ -18,8 +18,8 @@ octa --compare-folders FOLDER FOLDER [FOLDER ...] [--no-recursive] [-f FORMAT]
 | `-f`, `--format FORMAT` | no       | Output format: `tsv` (default), `json`, or `csv`.       |
 
 A FOLDER is a local path or a cloud URL: `s3://bucket/exports/`,
-`az://container/prefix/`, `gs://bucket/prefix/`, `sftp://host/path/` or
-`davs://host/path/`. Local and cloud folders mix freely.
+`az://container/prefix/`, `gs://bucket/prefix/`, `sftp://host/path/`,
+`davs://host/path/` or `hf://datasets/owner/name/folder/`. Local and cloud folders mix freely.
 
 ## How files are matched
 
@@ -94,7 +94,7 @@ for GCS. WebDAV always needs a saved connection. See
 ### Two local folders
 
 ```bash
-$ octa --compare-folders exports/before exports/after
+$ dbmaster --compare-folders exports/before exports/after
 listing before
 listing after
 path       status     in              missing from  size: before  ...
@@ -108,20 +108,20 @@ $ echo $?
 ### A local folder against a bucket
 
 ```bash
-octa --compare-folders ./exports/ s3://acme-data/exports/ -f csv > drift.csv
+dbmaster --compare-folders ./exports/ s3://acme-data/exports/ -f csv > drift.csv
 ```
 
 ### Top level only, in a CI step
 
 ```yaml
 - name: Check the published folder matches the build
-  run: octa --compare-folders dist/ s3://acme-site/ --no-recursive
+  run: dbmaster --compare-folders dist/ s3://acme-site/ --no-recursive
 ```
 
 ## See also
 
-- [`octa --diff`](diff.md): two tables, row by row.
-- [`octa --schema-drift`](schema-drift.md): which files in one folder
+- [`dbmaster --diff`](diff.md): two tables, row by row.
+- [`dbmaster --schema-drift`](schema-drift.md): which files in one folder
   disagree about their columns.
 - In the app: [Compare folders](../usage/compare-folders.md)
 - MCP: [`compare_folders`](../mcp/tools/compare_folders.md)

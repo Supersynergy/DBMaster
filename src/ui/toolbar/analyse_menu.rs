@@ -10,6 +10,7 @@
 //! [`ToolbarCtx`] and reports the user's choice by writing to
 //! [`ToolbarAction`], exactly as it did as an inline block.
 
+use crate::ui::menu_entry::menu_entry;
 use egui::{RichText, Ui};
 
 use super::menu_button::top_menu_button;
@@ -24,6 +25,7 @@ pub(super) fn analyse_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut Toolbar
         has_data,
         current_view_mode,
         chat_profile_available,
+        has_db_connections,
         ..
     } = cx;
     top_menu_button(
@@ -37,10 +39,16 @@ pub(super) fn analyse_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut Toolbar
             // directly.
             let why_sql = (current_view_mode != ViewMode::Table)
                 .then(|| crate::i18n::t("greyed.need_table_view"));
-            if crate::ui::menu_entry::keyed_menu_entry(
+            // The name stays SQL, so the hover says the rest can be queried too.
+            let sql_hint = format!(
+                "{}\n{}",
+                crate::i18n::t("analyse_menu.sql_hint"),
+                crate::i18n::t("sql.other_languages_note")
+            );
+            if menu_entry(
                 ui,
-                "analyse_menu.sql",
-                &crate::i18n::t("analyse_menu.sql_hint"),
+                &crate::i18n::t("analyse_menu.sql"),
+                &sql_hint,
                 why_sql.as_deref(),
             ) {
                 action.toggle_sql_panel = true;
@@ -154,7 +162,18 @@ pub(super) fn analyse_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut Toolbar
             }
             if crate::ui::menu_entry::keyed_menu_entry(
                 ui,
-                "analyse_menu.file_internals",
+                &crate::i18n::t("db_overview.menu"),
+                &crate::i18n::t("db_overview.menu_hint"),
+                (!has_db_connections)
+                    .then(|| crate::i18n::t("greyed.need_db_connection"))
+                    .as_deref(),
+            ) {
+                action.open_db_overview = true;
+                ui.close();
+            }
+            if menu_entry(
+                ui,
+                &crate::i18n::t("analyse_menu.file_internals"),
                 &crate::i18n::t("analyse_menu.file_internals_hint"),
                 why.as_deref(),
             ) {
@@ -305,6 +324,15 @@ pub(super) fn analyse_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut Toolbar
                 why.as_deref(),
             ) {
                 action.open_pii = true;
+                ui.close();
+            }
+            if menu_entry(
+                ui,
+                &crate::i18n::t("pii_map.menu"),
+                &crate::i18n::t("pii_map.menu_hint"),
+                None,
+            ) {
+                action.open_pii_map = true;
                 ui.close();
             }
             ui.separator();

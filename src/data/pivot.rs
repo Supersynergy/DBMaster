@@ -1,7 +1,7 @@
 //! Shared PIVOT / UNPIVOT SQL builders for DuckDB's `PIVOT` / `UNPIVOT`
 //! statements. Used by the GUI Pivot dialog (`src/app/dialogs/pivot.rs`) and
 //! the MCP `pivot` tool so the two emit identical SQL. The active table is
-//! always registered as `data` by the caller (`octa::sql::run_query`).
+//! always registered as `data` by the caller (`dbmaster::sql::run_query`).
 
 use crate::data::ColumnInfo;
 use crate::data::times::{TimeKind, kind_of, sql_aggregate};

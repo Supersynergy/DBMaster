@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{CellValue, ColumnInfo};
+use dbmaster::data::{CellValue, ColumnInfo};
 
 #[test]
 fn as_of_is_empty_or_a_date_in_any_layout() {
@@ -16,8 +16,8 @@ fn as_of_is_empty_or_a_date_in_any_layout() {
 fn a_run_opens_the_segments_with_their_hover_texts() {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let table = &mut app.tabs[0].table;
     table.columns = [
@@ -56,7 +56,15 @@ fn a_run_opens_the_segments_with_their_hover_texts() {
             as_of: None,
         },
     );
-    app.open_rfm_result(&totals, None, Names::Eleven, None)
+    let drill = app.drill_source(
+        DrillSpec::Rfm {
+            customer: "customer".into(),
+            date: "date".into(),
+            as_of: None,
+        },
+        None,
+    );
+    app.open_rfm_result(&totals, None, Names::Eleven, None, drill)
         .unwrap();
     let tab = &app.tabs[app.active_tab];
     assert_eq!(tab.table.row_count(), 2);
@@ -118,8 +126,8 @@ fn click(at: egui::Pos2) -> [Vec<egui::Event>; 2] {
 fn the_dialog_draws_and_its_run_button_opens_the_segments() {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let table = &mut app.tabs[0].table;
     table.columns = [
@@ -144,7 +152,7 @@ fn the_dialog_draws_and_its_run_button_opens_the_segments() {
     let ctx = egui::Context::default();
     frame(&mut app, &ctx, vec![]);
     let texts = frame(&mut app, &ctx, vec![]);
-    let run = octa::i18n::t("cohort.run");
+    let run = dbmaster::i18n::t("cohort.run");
     let (_, rect) = texts
         .iter()
         .find(|(t, _)| *t == run)

@@ -2,9 +2,9 @@
 //! The default options have to reproduce what Octa wrote before they existed,
 //! or every save path silently changes behaviour.
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::FormatRegistry;
-use octa::formats::write_options::{CsvOptions, ParquetOptions, WriteOptions};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::FormatRegistry;
+use dbmaster::formats::write_options::{CsvOptions, ParquetOptions, WriteOptions};
 
 fn sample() -> DataTable {
     let mut t = DataTable::empty();
@@ -74,7 +74,7 @@ fn parquet_row_group_size_is_honoured() {
         .write_file_with_options(&path, &sample(), &opts)
         .unwrap();
 
-    let internals = octa::data::file_internals::inspect(&path).unwrap();
+    let internals = dbmaster::data::file_internals::inspect(&path).unwrap();
     let facts: std::collections::HashMap<String, String> =
         internals.facts.iter().cloned().collect();
     assert_eq!(facts.get("row_groups").map(String::as_str), Some("5"));
@@ -145,7 +145,7 @@ fn a_european_csv_keeps_its_decimal_comma_and_byte_order_mark() {
     assert_eq!(body, "amount;count;note\n1234,56;7;1.5\n15,5;-3;Grüße\n",);
 
     // And Octa reads it back as the same numbers.
-    let back = octa::formats::read_table_auto(&path, None, u64::MAX).unwrap();
+    let back = dbmaster::formats::read_table_auto(&path, None, u64::MAX).unwrap();
     assert_eq!(
         back.columns[0].name, "amount",
         "the BOM is not part of the name"

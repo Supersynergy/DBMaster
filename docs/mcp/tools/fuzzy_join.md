@@ -6,7 +6,7 @@ equality, for tables that name the same thing differently: the CRM says
 
 Read-only, so it stays available under `--mcp-read-only`.
 
-CLI mirror: [`octa --fuzzy-join`](../../cli/fuzzy-join.md).
+CLI mirror: [`dbmaster --fuzzy-join`](../../cli/fuzzy-join.md).
 
 ## When to use
 
@@ -105,7 +105,7 @@ pairs are compared, never which of them match.
 
 ## See also
 
-- [`octa --fuzzy-join`](../../cli/fuzzy-join.md), the CLI mirror.
+- [`dbmaster --fuzzy-join`](../../cli/fuzzy-join.md), the CLI mirror.
 - [`join_tables`](join_tables.md), the exact-equality join.
 - [`suggest_join_keys`](suggest_join_keys.md), for choosing the columns.
 - [`fuzzy_duplicates`](fuzzy_duplicates.md), the same measures within one

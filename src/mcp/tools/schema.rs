@@ -36,7 +36,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     // The columns of a big file come from a DESCRIBE over the scan, so asking
     // what is in a forty gigabyte file reads none of it.
     if let Some(scan) = ctx.scan_for(&source) {
-        let mut table = octa::data::DataTable::empty();
+        let mut table = dbmaster::data::DataTable::empty();
         table.columns = scan.columns().to_vec();
         let mut out = schema_to_json(&table);
         if let Some(m) = out.as_object_mut() {
@@ -50,7 +50,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
     let dt = ctx.resolve(&source)?;
     // The columns are the same however many rows were read.
-    octa::formats::partial_reads::take();
+    dbmaster::formats::partial_reads::take();
     Ok(schema_to_json(&dt))
 }
 

@@ -3,8 +3,8 @@
 
 use eframe::egui;
 
-use octa::data;
-use octa::ui;
+use dbmaster::data;
+use dbmaster::ui;
 
 use super::state::{OctaApp, TabState};
 
@@ -18,22 +18,18 @@ struct VisibleSelection {
 }
 
 impl VisibleSelection {
-    fn new(tab: &TabState) -> Option<Self> {
+    fn new(tab: &TabState, include_hidden: bool) -> Option<Self> {
         let state = &tab.table_state;
         let table = &tab.table;
-        let visible_col = |col| col < table.col_count() && !tab.hidden_columns.contains(&col);
-        // The filter emits loaded row indices in grid order (the underlying
-        // table itself is reordered by Sort). It is safe to look up a lone
-        // cell without walking every row in a large table.
+        let visible_col =
+            |col| col < table.col_count() && (include_hidden || !tab.hidden_columns.contains(&col));
         let visible_rows = &tab.filtered_rows;
         let visible_row = |row| {
             row < table.row_count()
-                && visible_rows.binary_search(&row).is_ok()
+                && tab.visible_row_position(row).is_some()
                 && !table.hidden_rows.contains(&row)
         };
-        let rows_between = |lo, hi| {
-            let start = visible_rows.partition_point(|&row| row < lo);
-            let end = visible_rows.partition_point(|&row| row <= hi);
+        let rows_between = |start, end| {
             visible_rows[start..end]
                 .iter()
                 .copied()
@@ -48,7 +44,7 @@ impl VisibleSelection {
                 .copied()
                 .filter(|&row| visible_row(row))
                 .collect();
-            rows.sort_unstable();
+            rows.sort_unstable_by_key(|&r| tab.visible_row_position(r));
             (
                 (0..table.col_count())
                     .filter(|&col| visible_col(col))
@@ -63,13 +59,13 @@ impl VisibleSelection {
                 .filter(|&col| visible_col(col))
                 .collect();
             cols.sort_unstable();
-            (cols, rows_between(0, table.row_count().saturating_sub(1)))
+            (cols, rows_between(0, visible_rows.len()))
         } else if !state.selected_cells.is_empty() {
-            let mut picks = state
-                .selected_cells
-                .iter()
-                .copied()
-                .filter(|&(r, c)| visible_col(c) && visible_row(r));
+            let mut picks = state.selected_cells.iter().filter_map(|&(r, c)| {
+                (visible_col(c) && r < table.row_count() && !table.hidden_rows.contains(&r))
+                    .then(|| tab.visible_row_position(r).map(|position| (position, c)))
+                    .flatten()
+            });
             let (first_row, first_col) = picks.next()?;
             let (r0, r1, c0, c1) = picks.fold(
                 (first_row, first_row, first_col, first_col),
@@ -78,7 +74,7 @@ impl VisibleSelection {
             masked = true;
             (
                 (c0..=c1).filter(|&col| visible_col(col)).collect(),
-                rows_between(r0, r1),
+                rows_between(r0, r1 + 1),
             )
         } else if let Some((row, col)) = state.selected_cell
             && visible_col(col)
@@ -132,13 +128,15 @@ impl OctaApp {
     }
 
     fn copy_selection_to_string(&mut self) -> Option<String> {
+        let include_hidden = self.settings.copy_hidden_columns;
         let tab = self.clipboard_tab();
-        Some(VisibleSelection::new(tab)?.to_tsv(tab))
+        Some(VisibleSelection::new(tab, include_hidden)?.to_tsv(tab))
     }
 
     fn copy_selection_as_markdown(&mut self) -> Option<String> {
+        let include_hidden = self.settings.copy_hidden_columns;
         let tab = self.clipboard_tab();
-        let VisibleSelection { cols, rows, masked } = VisibleSelection::new(tab)?;
+        let VisibleSelection { cols, rows, masked } = VisibleSelection::new(tab, include_hidden)?;
         let state = &tab.table_state;
         let table = &tab.table;
 
@@ -196,8 +194,10 @@ impl OctaApp {
             CopyAs::Markdown => self.do_copy_markdown(ctx),
             CopyAs::InList => self.do_copy_in_list(ctx),
             CopyAs::Json | CopyAs::Insert => {
+                let include_hidden = self.settings.copy_hidden_columns;
                 let tab = self.clipboard_tab();
-                let Some(VisibleSelection { cols, rows, masked }) = VisibleSelection::new(tab)
+                let Some(VisibleSelection { cols, rows, masked }) =
+                    VisibleSelection::new(tab, include_hidden)
                 else {
                     return;
                 };
@@ -222,8 +222,8 @@ impl OctaApp {
                 };
                 ctx.copy_text(text);
                 self.status_message = Some((
-                    octa::i18n::t("copy_as.copied")
-                        .replace("{format}", &octa::i18n::t(how.label_key())),
+                    dbmaster::i18n::t("copy_as.copied")
+                        .replace("{format}", &dbmaster::i18n::t(how.label_key())),
                     std::time::Instant::now(),
                 ));
             }
@@ -232,8 +232,11 @@ impl OctaApp {
 
     /// Copy the visible selected values as a SQL `IN` list.
     pub(crate) fn do_copy_in_list(&mut self, ctx: &egui::Context) {
+        let include_hidden = self.settings.copy_hidden_columns;
         let tab = self.clipboard_tab();
-        let Some(VisibleSelection { cols, rows, masked }) = VisibleSelection::new(tab) else {
+        let Some(VisibleSelection { cols, rows, masked }) =
+            VisibleSelection::new(tab, include_hidden)
+        else {
             return;
         };
         let table = &tab.table;
@@ -246,10 +249,12 @@ impl OctaApp {
                 .iter()
                 .copied()
                 .filter(|(row, col)| {
-                    rows.binary_search(row).is_ok() && cols.binary_search(col).is_ok()
+                    tab.visible_row_position(*row).is_some()
+                        && !table.hidden_rows.contains(row)
+                        && cols.binary_search(col).is_ok()
                 })
                 .collect();
-            picks.sort_unstable();
+            picks.sort_unstable_by_key(|&(row, col)| (tab.visible_row_position(row), col));
             data::in_list::sql_in_list(
                 picks
                     .into_iter()
@@ -265,13 +270,13 @@ impl OctaApp {
             Some(text) => {
                 ctx.copy_text(text);
                 self.status_message = Some((
-                    octa::i18n::t("context_menu.copied_in_list"),
+                    dbmaster::i18n::t("context_menu.copied_in_list"),
                     std::time::Instant::now(),
                 ));
             }
             None => {
                 self.status_message = Some((
-                    octa::i18n::t("context_menu.copy_in_list_empty"),
+                    dbmaster::i18n::t("context_menu.copy_in_list_empty"),
                     std::time::Instant::now(),
                 ));
             }
@@ -279,6 +284,7 @@ impl OctaApp {
     }
 
     /// Paste tab-separated text into the table at the current selection.
+    /// Quoted cells keep their tabs and line breaks (`copy_formats::parse_tsv`).
     pub(crate) fn paste_text_into_table(&mut self, text: &str) {
         let decoded = tsv::quoted_grid(text);
         let parsed_rows: Vec<Vec<&str>> = if let Some(rows) = &decoded {
@@ -309,7 +315,7 @@ impl OctaApp {
             if target_row >= tab.table.row_count() {
                 break;
             }
-            for (ci, &cell_text) in row_cells.iter().enumerate() {
+            for (ci, cell_text) in row_cells.iter().enumerate() {
                 let target_col = start_col + ci;
                 if target_col >= tab.table.col_count() {
                     break;
@@ -325,14 +331,16 @@ impl OctaApp {
         tab.filter_dirty = true;
     }
 
-    /// Cut: copy selection then clear the underlying cells.
+    /// Cut: copy the selection, then empty exactly the cells copied, as one
+    /// undo step.
     pub(crate) fn do_cut(&mut self, ctx: &egui::Context) {
         // Ctrl+X and the right-click menu both land here.
         if self.is_readonly() {
             return;
         }
+        let include_hidden = self.settings.copy_hidden_columns;
         let tab = self.clipboard_tab();
-        let Some(selection) = VisibleSelection::new(tab) else {
+        let Some(selection) = VisibleSelection::new(tab, include_hidden) else {
             return;
         };
         ctx.copy_text(selection.to_tsv(tab));
@@ -347,7 +355,8 @@ impl OctaApp {
         };
         if selection.masked {
             for &(row, col) in &tab.table_state.selected_cells {
-                if selection.rows.binary_search(&row).is_ok()
+                if tab.visible_row_position(row).is_some()
+                    && !tab.table.hidden_rows.contains(&row)
                     && selection.cols.binary_search(&col).is_ok()
                 {
                     clear(&mut tab.table, row, col);

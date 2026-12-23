@@ -3,8 +3,8 @@
 
 use std::io::Write;
 
-use octa::formats::compression::DEFAULT_MAX_DECOMPRESSED_BYTES;
-use octa::formats::read_table_auto;
+use dbmaster::formats::compression::DEFAULT_MAX_DECOMPRESSED_BYTES;
+use dbmaster::formats::read_table_auto;
 
 fn write_gz(path: &std::path::Path, payload: &[u8]) {
     let f = std::fs::File::create(path).unwrap();
@@ -73,7 +73,7 @@ fn a_failed_write_leaves_the_original_file_intact() {
     let target = dir.path().join("precious.csv");
     std::fs::write(&target, "id,name\n1,alice\n").unwrap();
 
-    let err = octa::formats::write_atomically(&target, |tmp| -> anyhow::Result<()> {
+    let err = dbmaster::formats::write_atomically(&target, |tmp| -> anyhow::Result<()> {
         std::fs::write(tmp, "half a fi").unwrap();
         anyhow::bail!("disk full")
     })
@@ -98,7 +98,7 @@ fn a_successful_write_replaces_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("data.csv");
     std::fs::write(&target, "old\n").unwrap();
-    octa::formats::write_atomically(&target, |tmp| {
+    dbmaster::formats::write_atomically(&target, |tmp| {
         std::fs::write(tmp, "new\n")?;
         Ok::<(), anyhow::Error>(())
     })

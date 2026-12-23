@@ -40,7 +40,7 @@ pub(super) fn matches_in(find: Option<&SqlFind>, text: &str) -> (Vec<Range<usize
 /// Paint the matches into the editor's layout job.
 pub(super) fn highlight(job: &mut egui::text::LayoutJob, find: Option<&SqlFind>, text: &str) {
     let (ranges, current) = matches_in(find, text);
-    octa::ui::search_highlight::apply_highlight(job, &ranges, ranges.get(current), HL, HL_CURRENT);
+    dbmaster::ui::search_highlight::apply_highlight(job, &ranges, ranges.get(current), HL, HL_CURRENT);
 }
 
 /// Open the box on the active editor (or keep it open), with the keyboard
@@ -75,10 +75,10 @@ pub(super) fn draw_find_box(ui: &mut egui::Ui, tab: &mut TabState, corner: egui:
     };
     let (ranges, current) = matches_in(Some(&find), &tab.sql.query);
     let texts = find_box::FindBoxTexts {
-        placeholder: octa::i18n::t("sql.find_placeholder"),
-        find_hint: octa::i18n::t("sql.find_hint"),
-        replace_all: octa::i18n::t("search.replace_all"),
-        replace_all_hint: octa::i18n::t("sql.replace_all_hint"),
+        placeholder: dbmaster::i18n::t("sql.find_placeholder"),
+        find_hint: dbmaster::i18n::t("sql.find_hint"),
+        replace_all: dbmaster::i18n::t("search.replace_all"),
+        replace_all_hint: dbmaster::i18n::t("sql.replace_all_hint"),
     };
     let out = find_box::draw(
         ui,

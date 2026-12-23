@@ -6,12 +6,12 @@
 
 use eframe::egui;
 
-use octa::data::DataTable;
-use octa::data::edit_audit::{AuditEntry, audit_entries};
+use dbmaster::data::DataTable;
+use dbmaster::data::edit_audit::{AuditEntry, audit_entries};
 
-use octa::db::write_back::edits_as_update_sql;
-use octa::i18n::t;
-use octa::ui::settings::PanelPosition;
+use dbmaster::db::write_back::edits_as_update_sql;
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::PanelPosition;
 
 use super::state::{OctaApp, TabState};
 
@@ -105,7 +105,7 @@ impl OctaApp {
             ui.available_height()
         };
         let panel =
-            octa::ui::panel_fit::docked("octa_edit_audit", position, available, 220.0, 140.0);
+            dbmaster::ui::panel_fit::docked("octa_edit_audit", position, available, 220.0, 140.0);
         let mut action = EditAuditAction::default();
         panel.show(ui, |ui| {
             // Fill both axes, or the panel snaps back to its content next
@@ -126,7 +126,7 @@ impl OctaApp {
         let partial = tab.table.partial_note();
         let is_template = is_sql_export_template(tab);
 
-        octa::ui::control_row::control_line(ui, |ui| {
+        dbmaster::ui::control_row::control_line(ui, |ui| {
             ui.label(
                 egui::RichText::new(
                     t("edit_audit.title").replace("{count}", &entries.len().to_string()),
@@ -162,7 +162,7 @@ impl OctaApp {
             ui.weak(t("edit_audit.template_note"));
         }
         if let Some((loaded, known_total)) = partial {
-            octa::ui::message::partial_note(ui, loaded, known_total);
+            dbmaster::ui::message::partial_note(ui, loaded, known_total);
         }
         ui.separator();
 
@@ -230,7 +230,7 @@ impl OctaApp {
             // table and schema, so carry those; anything else is named after
             // the file and has no schema.
             None => (
-                octa::db::DbEngine::Postgres,
+                dbmaster::db::DbEngine::Postgres,
                 tab.table
                     .db_meta
                     .as_ref()
@@ -260,7 +260,7 @@ fn draw_edit_audit_row(
     readonly: bool,
     action: &mut EditAuditAction,
 ) {
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         ui.label(format!("{}", entry.row + 1 + row_offset));
         ui.label(&entry.column_name);
         ui.label(egui::RichText::new(format!("{} -> {}", entry.before, entry.after)).monospace());

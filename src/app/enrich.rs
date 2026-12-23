@@ -198,7 +198,7 @@ impl OctaApp {
 pub(crate) fn params_from(dlg: &EnrichDialogState, col_name: &str) -> Result<Params, String> {
     let target = dlg.target_buf.trim();
     if target.is_empty() {
-        return Err(octa::i18n::t("enrich_dialog.err_target").to_string());
+        return Err(dbmaster::i18n::t("enrich_dialog.err_target").to_string());
     }
     let limit = dlg
         .limit_buf
@@ -219,7 +219,7 @@ pub(crate) fn params_from(dlg: &EnrichDialogState, col_name: &str) -> Result<Par
     // itself, but catch the empty case here so the user never leaves the
     // dialog.
     if matches!(dlg.mode, GuiExtract::Pattern) && pattern.is_empty() {
-        return Err(octa::i18n::t("enrich_dialog.err_pattern").to_string());
+        return Err(dbmaster::i18n::t("enrich_dialog.err_pattern").to_string());
     }
     if matches!(dlg.mode, GuiExtract::Pattern | GuiExtract::Search) && !pattern.is_empty() {
         if let Err(e) = regex::Regex::new(pattern) {

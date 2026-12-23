@@ -1,9 +1,9 @@
 //! Thin wrapper around the shared `ui::table_picker` widget; dispatches its
-//! [`TablePickerAction`] back to [`OctaApp::load_table`].
+//! [`TablePickerAction`] back to [`OctaApp::load_tables`].
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 
 use super::super::state::OctaApp;
 
@@ -17,24 +17,20 @@ pub(crate) fn render_table_picker(app: &mut OctaApp, ctx: &egui::Context) {
         ui::table_picker::TablePickerAction::OpenAll => {
             let state = app.pending_table_picker.take().expect("picker is open");
             app.gallery_table_picker = false;
-            for table in &state.tables {
-                app.load_table(
-                    state.path.clone(),
-                    table.qualified_name(),
-                    Some(&state.format_name),
-                );
-            }
+            let names = state.tables.iter().map(|t| t.qualified_name()).collect();
+            app.load_tables(state.path, names, Some(&state.format_name));
         }
 
         ui::table_picker::TablePickerAction::Cancel => {
             app.gallery_table_picker = false;
             app.pending_table_picker = None;
         }
-        ui::table_picker::TablePickerAction::Open(path, table_name) => {
+        ui::table_picker::TablePickerAction::Open(path, names) => {
             let reader_name = state.format_name.clone();
             app.pending_table_picker = None;
             let previous_id = app.tabs[app.active_tab].id;
-            app.load_table(path, table_name, Some(&reader_name));
+            app.load_tables(path, names, Some(&reader_name));
+            // Picked from the gallery: show the pictures of the new table.
             if std::mem::take(&mut app.gallery_table_picker)
                 && app.tabs[app.active_tab].id != previous_id
             {

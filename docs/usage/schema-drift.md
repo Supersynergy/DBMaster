@@ -62,11 +62,11 @@ status line as skipped, and the rest are still compared.
 The same engine runs on the command line and over MCP:
 
 ```bash
-octa --schema-drift data/landing --recursive
+dbmaster --schema-drift data/landing --recursive
 ```
 
 The CLI form exits `1` when the files disagree, so it can gate a CI
-step. See [`octa --schema-drift`](../cli/schema-drift.md) and the
+step. See [`dbmaster --schema-drift`](../cli/schema-drift.md) and the
 [`schema_drift`](../mcp/tools/schema_drift.md) MCP tool, which the
 in-app Assistant can also call.
 
@@ -77,5 +77,5 @@ in-app Assistant can also call.
 - [Union tables](union-tables.md): reconcile differing schemas into one
   table rather than only reporting them.
 - [Compare view](view-modes/compare.md): two tables side by side.
-- [`octa --validate-schema`](../cli/validate-schema.md): one file
+- [`dbmaster --validate-schema`](../cli/validate-schema.md): one file
   against an expected JSON Schema.

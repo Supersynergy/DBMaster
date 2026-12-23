@@ -4,7 +4,7 @@ Append a column holding a hash of the named columns and print the table to
 stdout. The input file is never modified.
 
 ```
-octa --hash-columns COL,COL,... FILE [--hash-algo md5|sha256|sha512]
+dbmaster --hash-columns COL,COL,... FILE [--hash-algo md5|sha256|sha512]
      [--hash-delimiter TEXT] [--hash-null TEXT] [--hash-trim] [--hash-upper]
      [--hash-name NAME] [-f tsv|json|csv]
 ```
@@ -25,8 +25,8 @@ lowercase hex.
 ## Examples
 
 ```
-octa --hash-columns customer_id,order_date orders.parquet -f csv > keyed.csv
-octa --hash-columns first,last,birth --hash-algo sha256 --hash-trim --hash-upper people.csv
+dbmaster --hash-columns customer_id,order_date orders.parquet -f csv > keyed.csv
+dbmaster --hash-columns first,last,birth --hash-algo sha256 --hash-trim --hash-upper people.csv
 ```
 
 The same function is in the app as **Columns > Hash columns...** and in the

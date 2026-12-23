@@ -1,4 +1,4 @@
-//! `octa --test-data FILE [FILE...] [--test-data-rows N] [--seed N]
+//! `dbmaster --test-data FILE [FILE...] [--test-data-rows N] [--seed N]
 //! [--test-data-out PATH] [--test-data-rename-categories]` - new rows shaped
 //! like the real ones, to share instead of the data.
 //!
@@ -13,11 +13,11 @@
 
 use std::path::{Path, PathBuf};
 
-use octa::data::DataTable;
-use octa::data::test_data::{
+use dbmaster::data::DataTable;
+use dbmaster::data::test_data::{
     Generator, apply_links, generate, plan_table, profile_table, renamed_category, suggest_links,
 };
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 
 use super::OutputFormat;
 use super::output::write_table;

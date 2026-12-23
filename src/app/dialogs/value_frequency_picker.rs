@@ -6,7 +6,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, draw_window_controls, remember_dialog_rect, size_dialog_window,
 };
 
@@ -53,7 +53,7 @@ pub(crate) fn render_value_frequency_picker_dialog(app: &mut OctaApp, ctx: &egui
                 // space; the title then truncates into what is left instead of
                 // sliding underneath them when the window is narrow or the
                 // localized title is long.
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if draw_window_controls(ui, &mut size) {
                             close = true;
@@ -61,7 +61,7 @@ pub(crate) fn render_value_frequency_picker_dialog(app: &mut OctaApp, ctx: &egui
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(octa::i18n::t("dialog.vfpick_title"))
+                                    RichText::new(dbmaster::i18n::t("dialog.vfpick_title"))
                                         .strong()
                                         .size(16.0),
                                 )
@@ -79,19 +79,20 @@ pub(crate) fn render_value_frequency_picker_dialog(app: &mut OctaApp, ctx: &egui
         egui::Panel::bottom("vfpick_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                     close = true;
                 }
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t("dialog.vfpick_prompt"));
+            ui.label(dbmaster::i18n::t("dialog.vfpick_prompt"));
             ui.add_space(6.0);
 
             let tab = &app.tabs[app.active_tab];
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for (idx, col) in tab.table.columns.iter().enumerate() {
-                    let label = format!("{} [{}]", col.name, col.data_type);
+                    let label =
+                        format!("{} [{}]", col.name, dbmaster::data::type_label(&col.data_type));
                     if ui.selectable_label(false, label).clicked() {
                         chosen = Some(idx);
                     }
@@ -118,7 +119,7 @@ pub(crate) fn render_value_frequency_picker_dialog(app: &mut OctaApp, ctx: &egui
         let tab = &mut app.tabs[app.active_tab];
         tab.value_frequency_pick = false;
         tab.value_frequency_col = Some(col_idx);
-        tab.value_frequency_size = octa::ui::settings::DialogSize::default();
+        tab.value_frequency_size = dbmaster::ui::settings::DialogSize::default();
     } else if close {
         app.tabs[app.active_tab].value_frequency_pick = false;
     }

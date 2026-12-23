@@ -60,7 +60,7 @@ pub fn publish_to_settings() {
         .iter()
         .filter_map(|entry| {
             let def = defs.iter().find(|d| d.name == entry.name)?;
-            Some(octa::ui::settings::chat_tools::ToolInfo {
+            Some(dbmaster::ui::settings::chat_tools::ToolInfo {
                 name: entry.name,
                 group: entry.group.id(),
                 group_summary: entry.group.summary(),
@@ -71,5 +71,5 @@ pub fn publish_to_settings() {
             })
         })
         .collect();
-    octa::ui::settings::chat_tools::publish(infos);
+    dbmaster::ui::settings::chat_tools::publish(infos);
 }

@@ -1,6 +1,6 @@
 //! "Customer segments (RFM)" dialog: every customer marked 1 to 5 for how
 //! recently, how often and how much they bought, and named. The work is
-//! `octa::data::rfm`, shared with `--rfm` and the MCP tool `rfm_segments`. A
+//! `dbmaster::data::rfm`, shared with `--rfm` and the MCP tool `rfm_segments`. A
 //! database tab whose Date column is a typed date adds up on the server
 //! (`db::pushdown::rfm`); otherwise the loaded rows are used.
 
@@ -9,15 +9,16 @@ use std::time::Instant;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::rfm::{self, Names, RfmSpec, Totals};
-use octa::i18n::t;
-use octa::ui::control_row::{control_grid, control_row, control_text_edit};
-use octa::ui::menu_entry::disabled_tip;
-use octa::ui::settings::{
+use dbmaster::data::rfm::{self, Names, RfmSpec, Totals};
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::{control_grid, control_row, control_text_edit};
+use dbmaster::ui::menu_entry::disabled_tip;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
 use super::super::pushdown::{ServerTask, TaskPoll};
+use super::super::rows_behind::{DrillSource, DrillSpec};
 use super::super::state::{OctaApp, TabState};
 use super::widgets::col_combo;
 
@@ -29,8 +30,8 @@ pub(crate) struct RfmState {
     pub(crate) order: Option<usize>,
     pub(crate) as_of_buf: String,
     pub(crate) names: Names,
-    /// The server run, while it is going.
-    pub(crate) task: Option<ServerTask<Totals>>,
+    /// The server run, while it is going, and the tab it counts.
+    pub(crate) task: Option<(ServerTask<Totals>, DrillSource)>,
     pub(crate) error: Option<String>,
     size: DialogSize,
 }
@@ -45,7 +46,7 @@ fn is_date_type(data_type: &str) -> bool {
 fn parse_as_of(buf: &str) -> Result<Option<chrono::NaiveDate>, ()> {
     match buf.trim() {
         "" => Ok(None),
-        s => octa::data::time_calc::parse_date(s).map(Some).ok_or(()),
+        s => dbmaster::data::time_calc::parse_date(s).map(Some).ok_or(()),
     }
 }
 
@@ -73,9 +74,9 @@ impl OctaApp {
         as_of: Option<chrono::NaiveDate>,
         names: Names,
         note: Option<String>,
+        drill: DrillSource,
     ) -> Result<(), String> {
         let (table, as_of) = rfm::table(totals, as_of, names).map_err(|e| e.message())?;
-        let source_label = self.tabs[self.active_tab].result_source_label();
         let mut tab = TabState::new(self.settings.default_search_mode);
         tab.table_state.header_tooltips = rfm::COLUMNS
             .iter()
@@ -92,7 +93,8 @@ impl OctaApp {
                 .collect();
         }
         tab.table_state.cell_tooltips = cell_tooltips;
-        tab.custom_tab_label = Some(format!("{} - {source_label}", t("rfm.title")));
+        tab.custom_tab_label = Some(format!("{} - {}", t("rfm.title"), drill.label));
+        tab.drill = Some(drill);
         tab.table = table;
         tab.filter_dirty = true;
         self.tabs.push(tab);
@@ -139,15 +141,15 @@ pub(crate) fn render_rfm_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     let as_of = parse_as_of(&st.as_of_buf);
 
     // A server run that finished since the last frame.
-    let mut finished: Option<Totals> = None;
-    if let Some(task) = &st.task {
+    let mut finished: Option<(Totals, DrillSource)> = None;
+    if let Some((task, drill)) = &st.task {
         let done = match task.poll() {
             TaskPoll::Pending => {
                 ctx.request_repaint();
                 false
             }
             TaskPoll::Ready(totals) => {
-                finished = Some(totals);
+                finished = Some((totals, drill.clone()));
                 true
             }
             TaskPoll::Failed(e) => {
@@ -163,8 +165,13 @@ pub(crate) fn render_rfm_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             st.task = None;
         }
     }
-    if let Some(totals) = finished {
-        match app.open_rfm_result(&totals, as_of.ok().flatten(), st.names, None) {
+    if let Some((totals, drill)) = finished {
+        // The As of day the server counted to, not what the field says now.
+        let as_of = match &drill.spec {
+            DrillSpec::Rfm { as_of, .. } => *as_of,
+            _ => None,
+        };
+        match app.open_rfm_result(&totals, as_of, st.names, None, drill) {
             Ok(()) => return,
             Err(e) => st.error = Some(e),
         }
@@ -245,7 +252,7 @@ pub(crate) fn render_rfm_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 } else {
                     "rfm.on_loaded"
                 };
-                octa::ui::message::partial_note_label(ui, &t(key));
+                dbmaster::ui::message::partial_note_label(ui, &t(key));
                 ui.add_space(6.0);
             }
             control_grid(ui, "rfm_grid", |ui| {
@@ -310,14 +317,14 @@ pub(crate) fn render_rfm_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 ui.end_row();
             });
             if as_of.is_err() {
-                octa::ui::message::selectable_message(
+                dbmaster::ui::message::selectable_message(
                     ui,
                     ui.visuals().warn_fg_color,
                     &t("rfm.as_of_bad"),
                 );
             }
             if let Some(e) = &st.error {
-                octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
             }
         });
     });
@@ -332,6 +339,14 @@ pub(crate) fn render_rfm_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     {
         st.error = None;
         let tab = &app.tabs[app.active_tab];
+        let drill = |server| {
+            let spec = DrillSpec::Rfm {
+                customer: col_names[c].clone(),
+                date: col_names[d].clone(),
+                as_of,
+            };
+            app.drill_source(spec, server)
+        };
         match server {
             Some(src) if date_is_typed => {
                 let names = &col_names;
@@ -340,11 +355,10 @@ pub(crate) fn render_rfm_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 let amount_type = tab.table.columns[a].data_type.clone();
                 let order = st.order.map(|o| names[o].clone());
                 let s2 = src.clone();
-                st.task = Some(app.spawn_server_task(
-                    src.conn.clone(),
-                    t("rfm.title"),
-                    move |conn, stop| {
-                        let spec = octa::db::pushdown::rfm::ServerRfm {
+                let drill = drill(Some(src.clone()));
+                let task =
+                    app.spawn_server_task(src.conn.clone(), t("rfm.title"), move |conn, stop| {
+                        let spec = dbmaster::db::pushdown::rfm::ServerRfm {
                             customer: &customer,
                             date: &date,
                             amount: &amount,
@@ -352,9 +366,9 @@ pub(crate) fn render_rfm_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             order: order.as_deref(),
                             as_of,
                         };
-                        octa::db::pushdown::rfm::run(conn, &s2, &spec, stop)
-                    },
-                ));
+                        dbmaster::db::pushdown::rfm::run(conn, &s2, &spec, stop)
+                    });
+                st.task = Some((task, drill));
             }
             _ => {
                 let mut snap = tab.table.clone();
@@ -368,7 +382,8 @@ pub(crate) fn render_rfm_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 };
                 let totals = rfm::collect(&snap, &spec);
                 let note = partial.then(|| t("cohort.loaded_note"));
-                match app.open_rfm_result(&totals, as_of, st.names, note) {
+                let drill = drill(None);
+                match app.open_rfm_result(&totals, as_of, st.names, note, drill) {
                     Ok(()) => return,
                     Err(e) => st.error = Some(e),
                 }

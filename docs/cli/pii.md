@@ -4,7 +4,7 @@ Scan a file for columns that look like personal data and print the findings
 to stdout. Read-only.
 
 ```
-octa --detect-pii FILE [--pii-sample N] [-f tsv|json|csv]
+dbmaster --detect-pii FILE [--pii-sample N] [-f tsv|json|csv]
 ```
 
 `--pii-sample` sets how many rows are sampled per column for pattern matching
@@ -37,12 +37,13 @@ decide which columns to mask with [`--anonymize`](anonymize.md).
 ## Examples
 
 ```
-octa --detect-pii customers.csv
-octa --detect-pii customers.parquet --pii-sample 2000 -f json
+dbmaster --detect-pii customers.csv
+dbmaster --detect-pii customers.parquet --pii-sample 2000 -f json
 ```
 
 ## See also
 
+- Many places at once: [`--pii-map`](pii-map.md).
 - [Detect PII](../usage/detect-pii.md) (GUI) and the
   [`detect_pii`](../mcp/tools/detect_pii.md) MCP tool.
 - [`--anonymize`](anonymize.md): mask the columns you find.

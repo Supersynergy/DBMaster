@@ -1,9 +1,9 @@
 //! HTML table reader: the surfaces the GUI and the CLI actually go through.
 //! The parsing rules themselves are unit-tested in the reader.
 
-use octa::data::CellValue;
-use octa::formats::html_reader::HtmlReader;
-use octa::formats::{FormatReader, FormatRegistry};
+use dbmaster::data::CellValue;
+use dbmaster::formats::html_reader::HtmlReader;
+use dbmaster::formats::{FormatReader, FormatRegistry};
 
 /// A page shaped like the ones people open: a layout table wrapping the real
 /// one, a caption, a spanning header, and a second table further down.

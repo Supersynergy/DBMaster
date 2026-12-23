@@ -9,22 +9,27 @@
 //! without a partner); as-of needs exactly one inequality, which picks the
 //! nearest right row.
 //!
-//! Applying calls [`octa::data::join::join_two`] and opens the result in a new
+//! Applying calls [`dbmaster::data::join::join_two`] and opens the result in a new
 //! tab (same pattern as the Union dialog).
 //!
 //! The **Spatial** type swaps the conditions for the spatial options and
-//! joins by location instead ([`octa::data::spatial_join`]): the right tab is
+//! joins by location instead ([`dbmaster::data::spatial_join`]): the right tab is
 //! the first layer, and **More layers** adds further tabs.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::join::{JoinCond, JoinOp, JoinType, join_two};
-use octa::data::spatial_join::{PointCols, point_cols};
-use octa::ui::control_row::{control_grid, control_row, control_text_edit};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::join::{JoinCond, JoinOp, JoinType, join_two};
+use dbmaster::data::spatial_join::{PointCols, point_cols};
+use dbmaster::ui::control_row::{control_grid, control_row, control_text_edit};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{JoinCondDraft, JoinState, OctaApp, SpatialDraft, TabState};
+
+#[path = "join_preview.rs"]
+pub(crate) mod join_preview;
+
+use join_preview::Plan;
 
 impl OctaApp {
     /// Build the default join state: left = active tab, right = the first other
@@ -44,6 +49,7 @@ impl OctaApp {
             }],
             join_type: JoinType::Left,
             spatial: None,
+            preview: Default::default(),
             error: None,
             size: DialogSize::default(),
         }
@@ -65,7 +71,7 @@ fn op_label(op: JoinOp) -> &'static str {
 }
 
 fn type_label(t: JoinType) -> String {
-    octa::i18n::t(match t {
+    dbmaster::i18n::t(match t {
         JoinType::Inner => "join.type_inner",
         JoinType::Left => "join.type_left",
         JoinType::Right => "join.type_right",
@@ -78,7 +84,7 @@ fn type_label(t: JoinType) -> String {
 
 /// What one join type keeps, shown when hovering it in the list.
 fn type_hint(t: JoinType) -> String {
-    octa::i18n::t(match t {
+    dbmaster::i18n::t(match t {
         JoinType::Inner => "join.type_inner_hint",
         JoinType::Left => "join.type_left_hint",
         JoinType::Right => "join.type_right_hint",
@@ -108,6 +114,7 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
     let mut close = false;
     let mut apply = false;
+    let mut check = false;
     let mut st = app.join_dialog.take().unwrap();
 
     // Clamp tab indices and condition column indices against the current tabs
@@ -159,6 +166,8 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .retain(|&i| i < n_tabs && i != st.left_tab && i != st.right_tab);
     }
 
+    let plan = Plan::from_draft(app, &st);
+    st.preview.reconcile(plan.as_ref().ok());
     let mut size = st.size;
     let minimized = size == DialogSize::Minimized;
     let mut remove_cond: Option<usize> = None;
@@ -181,7 +190,7 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "join_header",
-            RichText::new(octa::i18n::t("join.title")),
+            RichText::new(dbmaster::i18n::t("join.title")),
             &mut size,
         ) {
             close = true;
@@ -194,17 +203,34 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("join_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                control_row(ui, |ui| {
+                    let pending = st.preview.is_pending();
+                    let hint = plan.as_ref().err().copied().unwrap_or("loadall.counting");
+                    check = ui
+                        .add_enabled(
+                            !pending && plan.is_ok(),
+                            egui::Button::new(dbmaster::i18n::t("join.preview")),
+                        )
+                        .on_hover_text(dbmaster::i18n::t("join.preview_hint"))
+                        .on_disabled_hover_text(dbmaster::i18n::t(hint))
+                        .clicked();
                     let no_points = st.spatial.is_some() && left_points.is_none();
                     if ui
-                        .add_enabled(!no_points, egui::Button::new(octa::i18n::t("join.apply")))
-                        .on_disabled_hover_text(octa::i18n::t("join.spatial_no_points"))
+                        .add_enabled(
+                            !no_points && !pending,
+                            egui::Button::new(dbmaster::i18n::t("join.apply")),
+                        )
+                        .on_disabled_hover_text(dbmaster::i18n::t(if pending {
+                            "loadall.counting"
+                        } else {
+                            "join.spatial_no_points"
+                        }))
                         .clicked()
                     {
                         apply = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("join.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("join.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -219,7 +245,7 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     ("join.left_label", "join_left_tab", &mut st.left_tab),
                     ("join.right_label", "join_right_tab", &mut st.right_tab),
                 ] {
-                    ui.label(RichText::new(octa::i18n::t(key)).strong());
+                    ui.label(RichText::new(dbmaster::i18n::t(key)).strong());
                     egui::ComboBox::from_id_salt(salt)
                         .selected_text(tab_labels.get(*sel).cloned().unwrap_or_default())
                         .width(200.0)
@@ -230,13 +256,13 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         });
                     ui.end_row();
                 }
-                ui.label(RichText::new(octa::i18n::t("join.type_label")).strong())
-                    .on_hover_text(octa::i18n::t("join.type_hint"));
+                ui.label(RichText::new(dbmaster::i18n::t("join.type_label")).strong())
+                    .on_hover_text(dbmaster::i18n::t("join.type_hint"));
                 let spatial_on = st.spatial.is_some();
                 let (selected, selected_hint) = if spatial_on {
                     (
-                        octa::i18n::t("join.type_spatial"),
-                        octa::i18n::t("join.type_spatial_hint"),
+                        dbmaster::i18n::t("join.type_spatial"),
+                        dbmaster::i18n::t("join.type_spatial_hint"),
                     )
                 } else {
                     (type_label(st.join_type), type_hint(st.join_type))
@@ -257,8 +283,8 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             }
                         }
                         if ui
-                            .selectable_label(spatial_on, octa::i18n::t("join.type_spatial"))
-                            .on_hover_text(octa::i18n::t("join.type_spatial_hint"))
+                            .selectable_label(spatial_on, dbmaster::i18n::t("join.type_spatial"))
+                            .on_hover_text(dbmaster::i18n::t("join.type_spatial_hint"))
                             .clicked()
                             && !spatial_on
                         {
@@ -301,7 +327,7 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 );
                 if let Some(err) = &st.error {
                     ui.add_space(6.0);
-                    octa::ui::message::selectable_message_sized(
+                    dbmaster::ui::message::selectable_message_sized(
                         ui,
                         ui.visuals().error_fg_color,
                         err,
@@ -312,7 +338,7 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             }
             if st.join_type == JoinType::AsOf {
                 ui.label(
-                    RichText::new(octa::i18n::t("join.explain_asof"))
+                    RichText::new(dbmaster::i18n::t("join.explain_asof"))
                         .weak()
                         .size(11.0),
                 );
@@ -323,12 +349,12 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
             // --- Conditions ---
             ui.label(
-                RichText::new(octa::i18n::t("join.conditions_label"))
+                RichText::new(dbmaster::i18n::t("join.conditions_label"))
                     .strong()
                     .size(13.0),
             );
             ui.label(
-                RichText::new(octa::i18n::t("join.conditions_hint"))
+                RichText::new(dbmaster::i18n::t("join.conditions_hint"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -382,13 +408,14 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     }
                 });
 
-            if ui.button(octa::i18n::t("join.add_condition")).clicked() {
+            if ui.button(dbmaster::i18n::t("join.add_condition")).clicked() {
                 add_cond = true;
             }
 
+            join_preview::show(ui, &st.preview);
             if let Some(err) = &st.error {
                 ui.add_space(6.0);
-                octa::ui::message::selectable_message_sized(
+                dbmaster::ui::message::selectable_message_sized(
                     ui,
                     ui.visuals().error_fg_color,
                     err,
@@ -416,7 +443,23 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         });
     }
 
-    if apply {
+    if close {
+        return;
+    }
+    let plan = Plan::from_draft(app, &st);
+    // Recheck the draft after drawing its pickers.
+    st.preview.reconcile(plan.as_ref().ok());
+    if check && let Ok(plan) = &plan {
+        st.error = None;
+        st.preview.start(
+            ctx,
+            plan.clone(),
+            &app.tabs[st.left_tab].table,
+            &app.tabs[st.right_tab].table,
+        );
+        ctx.request_repaint();
+    }
+    if apply && !st.preview.is_pending() {
         let applied = match &st.spatial {
             Some(sp) => apply_spatial(app, &st, sp),
             None => apply_join(app, &st),
@@ -426,32 +469,36 @@ pub(crate) fn render_join_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             Err(e) => st.error = Some(e),
         }
     }
-    if !close {
-        app.join_dialog = Some(st);
-    }
+    app.join_dialog = Some(st);
 }
 
-/// Snapshot the two chosen tabs and run the two-table join, opening the result
-/// in a new tab.
-fn apply_join(app: &mut OctaApp, st: &JoinState) -> Result<(), String> {
-    if st.left_tab == st.right_tab {
-        return Err(octa::i18n::t("join.same_tab"));
-    }
-    if st.conds.is_empty() {
-        return Err(octa::i18n::t("join.need_key"));
-    }
-
-    // Resolve condition column indices to names against the current schemas.
-    let conds: Vec<JoinCond> = st
-        .conds
+fn resolve_conditions(app: &OctaApp, st: &JoinState) -> Vec<JoinCond> {
+    st.conds
         .iter()
         .map(|c| JoinCond {
             left_col: col_name(app, st.left_tab, c.left_col),
             op: c.op,
             right_col: col_name(app, st.right_tab, c.right_col),
         })
-        .collect();
+        .collect()
+}
 
+/// Snapshot the two chosen tabs and run the two-table join, opening the result
+/// in a new tab.
+fn apply_join(app: &mut OctaApp, st: &JoinState) -> Result<(), String> {
+    if st.left_tab == st.right_tab {
+        return Err(dbmaster::i18n::t("join.same_tab"));
+    }
+    if st.conds.is_empty() {
+        return Err(dbmaster::i18n::t("join.need_key"));
+    }
+
+    st.preview.verify(
+        Plan::from_draft(app, st),
+        &app.tabs[st.left_tab].table,
+        &app.tabs[st.right_tab].table,
+    )?;
+    let conds = resolve_conditions(app, st);
     let mut left = app.tabs[st.left_tab].table.clone();
     left.apply_edits();
     let mut right = app.tabs[st.right_tab].table.clone();
@@ -464,7 +511,7 @@ fn apply_join(app: &mut OctaApp, st: &JoinState) -> Result<(), String> {
     new_tab.table = result;
     new_tab.table.source_path = None;
     new_tab.table.format_name = None;
-    new_tab.custom_tab_label = Some(octa::i18n::t("join.title"));
+    new_tab.custom_tab_label = Some(dbmaster::i18n::t("join.title"));
     new_tab.filter_dirty = true;
     if new_tab.table.row_count() > 0 && new_tab.table.col_count() > 0 {
         new_tab.table_state.selected_cell = Some((0, 0));
@@ -484,29 +531,29 @@ fn spatial_section(
     left_points: Option<&str>,
 ) {
     control_row(ui, |ui| {
-        ui.label(RichText::new(octa::i18n::t("join.spatial_points")).strong());
+        ui.label(RichText::new(dbmaster::i18n::t("join.spatial_points")).strong());
         match left_points {
             Some(cols) => {
                 ui.label(cols);
             }
             None => {
                 ui.label(
-                    RichText::new(octa::i18n::t("join.spatial_no_points"))
+                    RichText::new(dbmaster::i18n::t("join.spatial_no_points"))
                         .color(ui.visuals().error_fg_color),
                 );
             }
         }
     });
     control_row(ui, |ui| {
-        ui.radio_value(&mut sp.nearest, false, octa::i18n::t("join.spatial_inside"))
-            .on_hover_text(octa::i18n::t("join.spatial_inside_hint"));
-        ui.radio_value(&mut sp.nearest, true, octa::i18n::t("join.spatial_nearest"))
-            .on_hover_text(octa::i18n::t("join.spatial_nearest_hint"));
+        ui.radio_value(&mut sp.nearest, false, dbmaster::i18n::t("join.spatial_inside"))
+            .on_hover_text(dbmaster::i18n::t("join.spatial_inside_hint"));
+        ui.radio_value(&mut sp.nearest, true, dbmaster::i18n::t("join.spatial_nearest"))
+            .on_hover_text(dbmaster::i18n::t("join.spatial_nearest_hint"));
         if sp.nearest {
-            ui.label(octa::i18n::t("join.spatial_within"))
-                .on_hover_text(octa::i18n::t("join.spatial_within_hint"));
+            ui.label(dbmaster::i18n::t("join.spatial_within"))
+                .on_hover_text(dbmaster::i18n::t("join.spatial_within_hint"));
             control_text_edit(ui, 80.0, egui::TextEdit::singleline(&mut sp.within_km_text))
-                .on_hover_text(octa::i18n::t("join.spatial_within_hint"));
+                .on_hover_text(dbmaster::i18n::t("join.spatial_within_hint"));
         }
     });
     // The right tab is the first layer; any other tab can join as well.
@@ -517,8 +564,8 @@ fn spatial_section(
         return;
     }
     ui.add_space(4.0);
-    ui.label(RichText::new(octa::i18n::t("join.spatial_more_layers")).strong())
-        .on_hover_text(octa::i18n::t("join.spatial_layer_hint"));
+    ui.label(RichText::new(dbmaster::i18n::t("join.spatial_more_layers")).strong())
+        .on_hover_text(dbmaster::i18n::t("join.spatial_layer_hint"));
     egui::ScrollArea::vertical()
         .id_salt("join_spatial_layers")
         .max_height(180.0)
@@ -528,7 +575,7 @@ fn spatial_section(
                 let mut on = sp.layers.contains(&i);
                 if ui
                     .checkbox(&mut on, &tab_labels[i])
-                    .on_hover_text(octa::i18n::t("join.spatial_layer_hint"))
+                    .on_hover_text(dbmaster::i18n::t("join.spatial_layer_hint"))
                     .changed()
                 {
                     if on {
@@ -544,9 +591,9 @@ fn spatial_section(
 /// Join the left tab's points against the right tab and every ticked extra
 /// layer by location, opening the result in a new tab.
 fn apply_spatial(app: &mut OctaApp, st: &JoinState, sp: &SpatialDraft) -> Result<(), String> {
-    use octa::data::spatial_join::{Layer, SpatialOp, prefix_for, spatial_join};
+    use dbmaster::data::spatial_join::{Layer, SpatialOp, prefix_for, spatial_join};
     if st.left_tab == st.right_tab {
-        return Err(octa::i18n::t("join.same_tab"));
+        return Err(dbmaster::i18n::t("join.same_tab"));
     }
     let layer_tabs: Vec<usize> = std::iter::once(st.right_tab)
         .chain(sp.layers.iter().copied())
@@ -554,8 +601,8 @@ fn apply_spatial(app: &mut OctaApp, st: &JoinState, sp: &SpatialDraft) -> Result
         .collect();
     let mut points = app.tabs[st.left_tab].table.clone();
     points.apply_edits();
-    let cols = point_cols(&points).ok_or_else(|| octa::i18n::t("join.spatial_no_points"))?;
-    let tables: Vec<(String, octa::data::DataTable)> = layer_tabs
+    let cols = point_cols(&points).ok_or_else(|| dbmaster::i18n::t("join.spatial_no_points"))?;
+    let tables: Vec<(String, dbmaster::data::DataTable)> = layer_tabs
         .iter()
         .map(|&i| {
             let mut t = app.tabs[i].table.clone();
@@ -576,7 +623,7 @@ fn apply_spatial(app: &mut OctaApp, st: &JoinState, sp: &SpatialDraft) -> Result
             s.parse::<f64>()
                 .ok()
                 .filter(|v| v.is_finite() && *v >= 0.0)
-                .ok_or_else(|| octa::i18n::t("join.spatial_within_bad"))?,
+                .ok_or_else(|| dbmaster::i18n::t("join.spatial_within_bad"))?,
         ),
     };
     let op = if sp.nearest {
@@ -588,19 +635,19 @@ fn apply_spatial(app: &mut OctaApp, st: &JoinState, sp: &SpatialDraft) -> Result
     let mut notes = Vec::new();
     if r.multi_match > 0 {
         notes.push(
-            octa::i18n::t("join.spatial_multi_note").replace("{count}", &r.multi_match.to_string()),
+            dbmaster::i18n::t("join.spatial_multi_note").replace("{count}", &r.multi_match.to_string()),
         );
     }
     if r.no_point > 0 {
         notes.push(
-            octa::i18n::t("join.spatial_no_point_note").replace("{count}", &r.no_point.to_string()),
+            dbmaster::i18n::t("join.spatial_no_point_note").replace("{count}", &r.no_point.to_string()),
         );
     }
     let mut new_tab = TabState::new(app.settings.default_search_mode);
     new_tab.table = r.table;
     new_tab.table.source_path = None;
     new_tab.table.format_name = None;
-    new_tab.custom_tab_label = Some(octa::i18n::t("join.spatial_tab_label"));
+    new_tab.custom_tab_label = Some(dbmaster::i18n::t("join.spatial_tab_label"));
     new_tab.parse_error_banner = (!notes.is_empty()).then(|| notes.join(" "));
     new_tab.filter_dirty = true;
     app.tabs.push(new_tab);

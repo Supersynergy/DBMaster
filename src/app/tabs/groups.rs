@@ -1,7 +1,7 @@
 //! Tab groups: a named, coloured run of contiguous tabs that can be folded.
 //! The model is pure; `OctaApp::normalise_groups` applies it to the tab list.
 
-use octa::data::MarkColor;
+use dbmaster::data::MarkColor;
 
 use crate::app::dialogs::tab_group::TabGroupDialog;
 use crate::app::state::{OctaApp, TabState};
@@ -145,7 +145,7 @@ impl OctaApp {
             return;
         }
         let g = self.tabs[target].group.unwrap_or_else(|| {
-            let name = next_group_name(&self.tab_groups, &octa::i18n::t("tabgroup.word"));
+            let name = next_group_name(&self.tab_groups, &dbmaster::i18n::t("tabgroup.word"));
             let colour = default_group_colour(&self.tab_groups);
             self.create_group(name, colour, &[target])
         });
@@ -190,7 +190,7 @@ impl OctaApp {
         self.tab_group_dialog = Some(TabGroupDialog {
             editing: None,
             members,
-            name: next_group_name(&self.tab_groups, &octa::i18n::t("tabgroup.word")),
+            name: next_group_name(&self.tab_groups, &dbmaster::i18n::t("tabgroup.word")),
             colour: default_group_colour(&self.tab_groups),
         });
     }
@@ -336,7 +336,7 @@ impl OctaApp {
                 .or_else(|| (0..self.active_tab).rev().find(outside));
             let Some(next) = nearest else {
                 self.status_message = Some((
-                    octa::i18n::t("greyed.fold_all_tabs"),
+                    dbmaster::i18n::t("greyed.fold_all_tabs"),
                     std::time::Instant::now(),
                 ));
                 return;

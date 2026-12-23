@@ -8,10 +8,10 @@
 //! than asked to type a URL, because a URL typed here would have no
 //! credentials and no paging anyway (`File > Open URL` already does that).
 
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 use crate::app::state::OctaApp;
-use octa::ui::settings::center_on_first_show;
+use dbmaster::ui::settings::center_on_first_show;
 
 /// What the dialog is holding while it is open.
 #[derive(Default)]
@@ -42,7 +42,7 @@ impl OctaApp {
         };
         let mut open = true;
         let mut cancelled = false;
-        let mut fetch: Option<(octa::api::ApiConnection, Option<String>)> = None;
+        let mut fetch: Option<(dbmaster::api::ApiConnection, Option<String>)> = None;
         let mut go_to_settings = false;
 
         // Centred on first show rather than anchored: `Area::anchor` calls
@@ -75,7 +75,7 @@ impl OctaApp {
                     .find(|c| c.id == state.conn_id)
                     .cloned();
 
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.label(t("api.open_endpoint"))
                         .on_hover_text(t("api.open_endpoint_hint"));
                     egui::ComboBox::from_id_salt("api_open_pick")
@@ -98,7 +98,7 @@ impl OctaApp {
                     ui.label(egui::RichText::new(c.url_for(None)).weak().small());
                 }
 
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.label(t("api.open_path"))
                         .on_hover_text(t("api.open_path_hint"));
                     ui.add(
@@ -115,7 +115,7 @@ impl OctaApp {
                 });
 
                 ui.add_space(6.0);
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let ready = selected.is_some();
                     let open_btn = ui.add_enabled(ready, egui::Button::new(t("api.open_button")));
                     let open_btn = if ready {

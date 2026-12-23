@@ -3,8 +3,8 @@ use super::*;
 fn app() -> OctaApp {
     OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     )
 }
 
@@ -73,7 +73,7 @@ fn a_step_still_running_says_so_and_an_empty_chat_explains_itself() {
     painted(&ctx, &mut app);
     let text = painted(&ctx, &mut app);
     assert!(
-        text.iter().any(|t| t == &octa::i18n::t("chat.trace_empty")),
+        text.iter().any(|t| t == &dbmaster::i18n::t("chat.trace_empty")),
         "{text:?}"
     );
 

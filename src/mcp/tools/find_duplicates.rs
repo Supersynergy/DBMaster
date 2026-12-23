@@ -7,8 +7,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::duplicates::find_duplicate_rows;
-use octa::data::{CellValue, DataTable};
+use dbmaster::data::duplicates::find_duplicate_rows;
+use dbmaster::data::{CellValue, DataTable};
 
 use crate::mcp::OctaMcpServer;
 
@@ -53,7 +53,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     if p.key_columns.is_empty() {
         anyhow::bail!("key_columns must not be empty");
     }

@@ -444,6 +444,38 @@ impl Default for ChartConfig {
 pub struct ChartSeries {
     pub name: String,
     pub points: Vec<[f64; 2]>,
+    /// Line charts only: indices `i` where the line breaks before
+    /// `points[i]`, because a row between the two points has an X but no Y.
+    /// A missing value shows as a gap, not as a straight segment or a zero.
+    pub gaps: Vec<usize>,
+}
+
+/// Where a line must break: between neighbouring points that have a missing
+/// value's X strictly between them. `missing` need not be sorted.
+pub fn gap_indices(points: &[[f64; 2]], missing: &mut [f64]) -> Vec<usize> {
+    missing.sort_by(f64::total_cmp);
+    (1..points.len())
+        .filter(|&i| {
+            let (a, b) = (points[i - 1][0], points[i][0]);
+            let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+            let first_above = missing.partition_point(|&m| m <= lo);
+            missing.get(first_above).is_some_and(|&m| m < hi)
+        })
+        .collect()
+}
+
+/// `points` cut at `gaps`, for drawing one line per run.
+pub fn line_runs<'a>(points: &'a [[f64; 2]], gaps: &[usize]) -> Vec<&'a [[f64; 2]]> {
+    let mut runs = Vec::with_capacity(gaps.len() + 1);
+    let mut start = 0;
+    for &g in gaps.iter().filter(|&&g| g > 0 && g < points.len()) {
+        if g > start {
+            runs.push(&points[start..g]);
+            start = g;
+        }
+    }
+    runs.push(&points[start..]);
+    runs
 }
 
 /// Five-number summary used by box plots.
@@ -930,6 +962,7 @@ fn build_bar(
         series.push(ChartSeries {
             name: col_name(table, y_col),
             points,
+            gaps: Vec::new(),
         });
     }
     let y_label = if y_cols.len() == 1 {
@@ -984,9 +1017,12 @@ fn build_line_or_scatter(
         .map(|&y| ChartSeries {
             name: col_name(table, y),
             points: Vec::with_capacity(sampled.len()),
+            gaps: Vec::new(),
         })
         .collect();
 
+    // X of every row whose Y is missing, per series, so a line can show the gap.
+    let mut missing: Vec<Vec<f64>> = vec![Vec::new(); y_cols.len()];
     let categories: Option<Vec<String>> = if x_is_numeric {
         // Original numeric / date path.
         let mut any_x = false;
@@ -999,8 +1035,9 @@ fn build_line_or_scatter(
             };
             any_x = true;
             for (yi, &y_col) in y_cols.iter().enumerate() {
-                if let Some(y_val) = table.get(row, y_col).and_then(cell_to_f64) {
-                    series_buf[yi].points.push([x_val, y_val]);
+                match table.get(row, y_col).and_then(cell_to_f64) {
+                    Some(y_val) => series_buf[yi].points.push([x_val, y_val]),
+                    None => missing[yi].push(x_val),
                 }
             }
         }
@@ -1049,8 +1086,9 @@ fn build_line_or_scatter(
                 }
             };
             for (yi, &y_col) in y_cols.iter().enumerate() {
-                if let Some(y_val) = table.get(row, y_col).and_then(cell_to_f64) {
-                    series_buf[yi].points.push([cat_idx as f64, y_val]);
+                match table.get(row, y_col).and_then(cell_to_f64) {
+                    Some(y_val) => series_buf[yi].points.push([cat_idx as f64, y_val]),
+                    None => missing[yi].push(cat_idx as f64),
                 }
             }
         }
@@ -1063,6 +1101,11 @@ fn build_line_or_scatter(
         Some(category_order)
     };
 
+    if is_line {
+        for (series, missing) in series_buf.iter_mut().zip(&mut missing) {
+            series.gaps = gap_indices(&series.points, missing);
+        }
+    }
     if series_buf.iter().all(|s| s.points.is_empty()) {
         let first = col_name(table, y_cols[0]);
         return Err(ChartError::YNotNumeric { col: first });

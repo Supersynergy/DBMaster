@@ -1,13 +1,13 @@
 //! Which plan a subscription profile runs on and how much of its limits is
 //! used, as the vendor's own program reports it.
 //!
-//! Octa measures nothing here and holds no token: every number is the
+//! DBMaster measures nothing here and holds no token: every number is the
 //! program's. Where each one comes from (all checked live on 2026-11-11):
 //!
 //! - **Claude**: the plan from `claude auth status` (local, no model call).
 //!   The limits ride along with every answer as a `rate_limit_event` line
 //!   and the program has no command that prints them. So the first time the
-//!   panel shows such a profile, Octa sends ONE fixed four-word question to
+//!   panel shows such a profile, DBMaster sends ONE fixed four-word question to
 //!   the smallest model ([`claude_first_limits`]) to have numbers to show;
 //!   after that every real answer refreshes them. The user's report the day
 //!   it was built: "it shows something for OpenAI, but not for Anthropic".
@@ -19,7 +19,7 @@
 //!   at (the account it was tried on is denied by policy). So the panel says
 //!   that it does not know, instead of guessing.
 //!
-//! The numbers cover everything done on the plan, in Octa or elsewhere.
+//! The numbers cover everything done on the plan, in DBMaster or elsewhere.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use octa::ui::settings::ChatProviderKind;
+use dbmaster::ui::settings::ChatProviderKind;
 
 use super::providers::cli;
 
@@ -203,7 +203,7 @@ fn claude_plan(program: &str) -> Option<String> {
 /// Claude prints its limits only beside an answer, so get one: a fixed
 /// question with nothing of the user's in it, to the smallest model. Its
 /// lines go through [`note_claude_line`] like any answer's. Costs a few
-/// hundred tokens of the plan, once per run of Octa.
+/// hundred tokens of the plan, once per run of DBMaster.
 fn claude_first_limits(program: &str) {
     use super::providers::{ProviderConfig, claude_cli};
     let cfg = ProviderConfig {
@@ -243,7 +243,7 @@ fn codex_limits(program: &str) -> Option<(Option<String>, Vec<UsageWindow>)> {
         stdin,
         "{}\n{}\n{}",
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"clientInfo": {"name": "octa", "title": "Octa", "version": version}}}),
+            "params": {"clientInfo": {"name": "dbmaster", "title": "DBMaster", "version": version}}}),
         serde_json::json!({"jsonrpc": "2.0", "method": "initialized"}),
         serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "account/rateLimits/read"}),
     )
@@ -275,7 +275,7 @@ fn codex_limits(program: &str) -> Option<(Option<String>, Vec<UsageWindow>)> {
 
 /// How a window is named: the session, the week, or its length in days.
 fn window_name(minutes: u64) -> String {
-    use octa::i18n::t;
+    use dbmaster::i18n::t;
     const DAY: u64 = 24 * 60;
     match minutes {
         m if m < DAY => t("chat.plan_session"),
@@ -297,7 +297,7 @@ fn reset_text(resets_at: i64, now: chrono::DateTime<chrono::Local>) -> Option<St
 /// The line the panel shows: `Pro   Session 47% (resets 14:00)   Week 59%
 /// (resets 2026-11-15 16:00)`. `None` when there is nothing to say yet.
 pub fn line(usage: &PlanUsage, now: chrono::DateTime<chrono::Local>) -> Option<String> {
-    use octa::i18n::t;
+    use dbmaster::i18n::t;
     let mut parts: Vec<String> = usage.plan.iter().cloned().collect();
     for w in &usage.windows {
         let mut part = format!("{} {:.0}%", window_name(w.minutes), w.used_percent);

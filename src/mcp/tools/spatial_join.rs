@@ -1,12 +1,12 @@
 //! MCP tool: `spatial_join` - join by location. Read-only; the same join as
-//! the GUI's Join dialog **Spatial** type and `octa --spatial-join`.
+//! the GUI's Join dialog **Spatial** type and `dbmaster --spatial-join`.
 
 use rmcp::ErrorData as McpError;
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::spatial_join::{Layer, SpatialOp, point_cols, prefix_for, spatial_join};
+use dbmaster::data::spatial_join::{Layer, SpatialOp, point_cols, prefix_for, spatial_join};
 
 use crate::mcp::OctaMcpServer;
 
@@ -37,7 +37,7 @@ pub struct Params {
     pub limit: Option<usize>,
 }
 
-fn resolve(ctx: &ToolContext, s: &SourceParam) -> anyhow::Result<octa::data::DataTable> {
+fn resolve(ctx: &ToolContext, s: &SourceParam) -> anyhow::Result<dbmaster::data::DataTable> {
     ctx.resolve(&source_from(&s.open_tab, &s.path, &s.table))
 }
 

@@ -6,7 +6,7 @@ while a conflict is open**, which is exactly what git expects from a merge
 driver.
 
 ```sh
-octa --merge anna.csv ben.csv carla.csv --merge-original march.csv \
+dbmaster --merge anna.csv ben.csv carla.csv --merge-original march.csv \
      --merge-key id --merge-out merged.csv
 ```
 
@@ -49,11 +49,11 @@ A row deleted in some versions and edited in another shows `(deleted)` and
 
 ```text
 # .gitattributes
-*.csv merge=octa
+*.csv merge=dbmaster
 ```
 
 ```sh
-git config merge.octa.driver "octa --merge %A %B --merge-original %O --merge-key id --merge-out %A --merge-format %P"
+git config merge.dbmaster.driver "dbmaster --merge %A %B --merge-original %O --merge-key id --merge-out %A --merge-format %P"
 ```
 
 A merge where the branches touched different rows or cells then completes by

@@ -9,8 +9,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::DataTable;
-use octa::data::merge_versions::{conflict_table, merge_versions};
+use dbmaster::data::DataTable;
+use dbmaster::data::merge_versions::{conflict_table, merge_versions};
 
 use crate::mcp::OctaMcpServer;
 
@@ -64,7 +64,7 @@ fn read(ctx: &ToolContext, v: &Version) -> anyhow::Result<DataTable> {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let original = p.original.as_ref().map(|v| read(ctx, v)).transpose()?;
     let versions: Vec<DataTable> = p
         .versions

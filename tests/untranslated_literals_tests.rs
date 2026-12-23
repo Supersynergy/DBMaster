@@ -58,17 +58,105 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("", "SQL", "format name"),
     ("", "PDF", "format name"),
     ("", "HTML", "format name"),
+    ("", "XML", "format name"),
     ("", "TOML", "format name"),
     ("", "Markdown", "format name"),
     ("", "Excel", "format name"),
+    ("", "ZIP", "format name"),
     ("", "DuckDB / SQLite", "format names"),
+    (
+        "sql_panel/file.rs",
+        "MongoDB",
+        "product name, the editor file picker's filter for its queries",
+    ),
     (
         "",
         "PEM (.crt, .pem, .cer)",
         "format name and its extensions",
     ),
     // The product name and names of other products.
-    ("dialogs/about.rs", "Octa", "product name"),
+    ("dialogs/about.rs", "DBMaster", "product name"),
+    ("central_panel/start_screen.rs", "DBMaster", "product name"),
+    (
+        "central_panel/start_screen.rs",
+        "DBMaster {}",
+        "product name and version",
+    ),
+    ("table_view/mod.rs", "DBMaster", "product name"),
+    (
+        "chat_panel/compact_command.rs",
+        "Smartchat",
+        "the panel's name, the same in every language",
+    ),
+    (
+        "central_panel/start_screen.rs",
+        "CSV / Excel / SQLite / DuckDB / Parquet",
+        "format names",
+    ),
+    (
+        "multi_search/lead_lookup.rs",
+        "CSV / TSV / DuckDB / SQLite / Excel / Parquet / JSONL",
+        "format names, the file picker's filter label",
+    ),
+    (
+        "chat_panel/voice.rs",
+        "Audio",
+        "the file picker's filter label, the same word in the catalogues",
+    ),
+    ("dialogs/image_import.rs", "URL", "abbreviation"),
+    // Signs and notations, not words.
+    (
+        "dialogs/related_column_dialog.rs",
+        "{}: {} ({}: {}) · NULL: {} · {}: {} · {}: {}",
+        "translated words and their counts",
+    ),
+    ("toolbar/ribbon.rs", "fx", "the formula sign"),
+    (
+        "table_view/mark_picker.rs",
+        "Aa",
+        "a sample of the text colour",
+    ),
+    (
+        "table_view/mark_picker.rs",
+        "Aa 123,45",
+        "a sample of the colour pair",
+    ),
+    ("table_view/mark_picker.rs", "{} / #HEX", "colour notation"),
+    (
+        "table_view/mark_picker.rs",
+        "{} · {hint}\\n#176B87 #64CCC5 #DAFFFB",
+        "colour notation",
+    ),
+    (
+        "table_view/mark_picker.rs",
+        "1–10 × #RRGGBB",
+        "colour notation",
+    ),
+    (
+        "table_view/mark_picker.rs",
+        "{label} · HSV · {hint}",
+        "colour notation",
+    ),
+    (
+        "table_view/mark_picker.rs",
+        "#RRGGBB · rgb(0, 0, 0) · hsl(0 0% 0%)",
+        "colour notation",
+    ),
+    (
+        "table_view/mark_picker.rs",
+        "{} · WCAG · {hint}",
+        "name of the contrast standard",
+    ),
+    (
+        "table_view/mark_picker.rs",
+        "#RRGGBB · max 64",
+        "colour notation and the limit",
+    ),
+    (
+        "table_view/mark_picker.rs",
+        "Mark",
+        "a button in the file's own test",
+    ),
     ("table_view/mod.rs", "Octa", "product name"),
     ("toolbar/mod.rs", "Octa", "product name"),
     ("dialogs/about.rs", "mailto:{}", "a link, not prose"),
@@ -78,6 +166,21 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "company name after a translated verb",
     ),
     ("dialogs/sql_write_back.rs", "DuckDB", "engine name"),
+    (
+        "dialog/db_section.rs",
+        "admin",
+        "MongoDB's database name, the Auth database field's placeholder",
+    ),
+    (
+        "dialog/cloud_section.rs",
+        "nyu-mll/glue",
+        "a Hugging Face dataset id, the Dataset field's placeholder",
+    ),
+    (
+        "dialog/cloud_section.rs",
+        "main",
+        "Hugging Face's default branch, the Revision field's placeholder",
+    ),
     ("dialogs/sql_write_back.rs", "SQLite", "engine name"),
     (
         "view_modes/map.rs",
@@ -86,6 +189,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     // Example values in an empty field's hint: what the user would type.
     ("dialogs/anonymize.rs", "person_id", "example column name"),
+    ("dialog/library_section.rs", "sales", "example library name"),
+    (
+        "dialog/library_section.rs",
+        "raw/2026/",
+        "example cloud folder",
+    ),
     (
         "dialogs/db_compare.rs",
         "s3://bucket/exports/day.parquet",
@@ -420,7 +529,7 @@ fn the_scanner_finds_english_and_skips_keys_and_placeholders() {
 #[test]
 fn an_allowed_literal_exempts_only_itself_in_its_own_file() {
     let about = Path::new("src/app/dialogs/about.rs");
-    assert!(allowed(about, "Octa"));
-    assert!(!allowed(about, "Octa is great"));
-    assert!(!allowed(Path::new("src/app/dialogs/other.rs"), "Octa"));
+    assert!(allowed(about, "DBMaster"));
+    assert!(!allowed(about, "DBMaster is great"));
+    assert!(!allowed(Path::new("src/app/dialogs/other.rs"), "DBMaster"));
 }

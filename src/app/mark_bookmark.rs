@@ -23,10 +23,10 @@ impl OctaApp {
             return;
         }
 
-        let ks = octa::data::mark_filter::mark_keep_set(&tab.table.marks, mode);
+        let ks = dbmaster::data::mark_filter::mark_keep_set(&tab.table.marks, mode);
         if ks.rows.is_empty() && ks.cols.is_empty() {
             self.status_message = Some((
-                octa::i18n::t("edit_menu.filter_to_marked_none"),
+                dbmaster::i18n::t("edit_menu.filter_to_marked_none"),
                 std::time::Instant::now(),
             ));
             return;
@@ -61,7 +61,7 @@ impl OctaApp {
         };
         let Some((row, col)) = target else {
             self.status_message = Some((
-                octa::i18n::t("bookmarks.need_selection"),
+                dbmaster::i18n::t("bookmarks.need_selection"),
                 std::time::Instant::now(),
             ));
             return;
@@ -70,7 +70,7 @@ impl OctaApp {
             name_buf: String::new(),
             row,
             col,
-            size: octa::ui::settings::DialogSize::default(),
+            size: dbmaster::ui::settings::DialogSize::default(),
         });
     }
 
@@ -96,7 +96,7 @@ impl OctaApp {
         self.tab_rename_draft = Some(TabRenameDraft {
             tab_index: index,
             name_buf: seed,
-            size: octa::ui::settings::DialogSize::default(),
+            size: dbmaster::ui::settings::DialogSize::default(),
         });
     }
 

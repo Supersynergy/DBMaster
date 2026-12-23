@@ -1,4 +1,4 @@
-# `octa --schema`
+# `dbmaster --schema`
 
 Print the column schema of a tabular file: column name + data type,
 nothing else.
@@ -6,7 +6,7 @@ nothing else.
 ## Synopsis
 
 ```bash
-octa --schema FILE [-f tsv|json|csv]
+dbmaster --schema FILE [-f tsv|json|csv]
 ```
 
 | Flag             | Required | Default      | Meaning                                                        |
@@ -34,7 +34,7 @@ etc. These map cleanly to most other type systems.
 ### TSV (default)
 
 ```bash
-$ octa --schema sales.parquet
+$ dbmaster --schema sales.parquet
 name      type
 region    Utf8
 quarter   Utf8
@@ -45,7 +45,7 @@ order_id  Int64
 ### JSON
 
 ```bash
-$ octa --schema sales.parquet -f json
+$ dbmaster --schema sales.parquet -f json
 [
   { "name": "region", "type": "Utf8" },
   { "name": "quarter", "type": "Utf8" },
@@ -57,7 +57,7 @@ $ octa --schema sales.parquet -f json
 Piping into `jq` works as you'd expect:
 
 ```bash
-octa --schema sales.parquet -f json | jq -r '.[] | "\(.name): \(.type)"'
+dbmaster --schema sales.parquet -f json | jq -r '.[] | "\(.name): \(.type)"'
 # region: Utf8
 # quarter: Utf8
 # amount: Float64
@@ -67,7 +67,7 @@ octa --schema sales.parquet -f json | jq -r '.[] | "\(.name): \(.type)"'
 ### CSV
 
 ```bash
-$ octa --schema sales.parquet -f csv
+$ dbmaster --schema sales.parquet -f csv
 name,type
 region,Utf8
 quarter,Utf8
@@ -96,7 +96,7 @@ order_id,Int64
 
 ## See also
 
-- [`octa --head`](head.md) prints the first N rows alongside the
+- [`dbmaster --head`](head.md) prints the first N rows alongside the
   schema.
 - [MCP `schema` tool](../mcp/tools/schema.md) is the same behaviour
   via the MCP server.

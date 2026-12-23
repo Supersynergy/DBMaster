@@ -7,9 +7,9 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::SearchMode;
-use octa::data::multi_search::search_table;
-use octa::data::search::RowMatcher;
+use dbmaster::data::SearchMode;
+use dbmaster::data::multi_search::search_table;
+use dbmaster::data::search::RowMatcher;
 
 use crate::mcp::OctaMcpServer;
 
@@ -36,7 +36,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    fn to_search_mode(self) -> SearchMode {
+    pub(super) fn to_search_mode(self) -> SearchMode {
         match self {
             Self::Plain => SearchMode::Plain,
             Self::Wildcard => SearchMode::Wildcard,
@@ -82,7 +82,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     if p.query.trim().is_empty() {
         anyhow::bail!("query must not be empty");
     }

@@ -35,7 +35,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Repo = "Supersynergy/DBviewy"
-$Headers = @{ "User-Agent" = "octa-installer" }
+$Headers = @{ "User-Agent" = "dbmaster-installer" }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 # The release page, not api.github.com: the API answers 60 anonymous requests
@@ -54,10 +54,10 @@ function Get-LatestVersion {
 }
 
 if ($Version -eq "latest") { $Version = Get-LatestVersion }
-$assetName = "octa-$Version-windows-x86_64.zip"
+$assetName = "dbmaster-$Version-windows-x86_64.zip"
 $base = "https://github.com/$Repo/releases/download/$Version"
 
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("octa-" + [Guid]::NewGuid().ToString("N"))
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("dbmaster-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     $zip = Join-Path $tmp $assetName
@@ -86,13 +86,13 @@ try {
     }
 
     Write-Host "Installing to $InstallDir ..."
-    $exe = Join-Path $InstallDir "octa.exe"
-    Copy-Item -Path (Join-Path $extract "octa.exe") -Destination $exe -Force
+    $exe = Join-Path $InstallDir "dbmaster.exe"
+    Copy-Item -Path (Join-Path $extract "dbmaster.exe") -Destination $exe -Force
     # Strip the mark-of-the-web so the unsigned binary launches without a
     # SmartScreen "Windows protected your PC" prompt.
     Unblock-File -Path $exe
 
-    foreach ($name in @("octa.svg", "octa.png", "octa.ico")) {
+    foreach ($name in @("dbmaster.svg", "dbmaster.png", "octa.ico")) {
         $src = Join-Path $extract "assets\$name"
         if (Test-Path $src) { Copy-Item -Path $src -Destination (Join-Path $InstallDir $name) -Force }
     }
@@ -121,7 +121,7 @@ try {
     Write-Host "Octa $Version installed."
     Write-Host "  Binary: $exe"
     Write-Host ""
-    Write-Host "Tip: add '$InstallDir' to your PATH to run 'octa' from any terminal."
+    Write-Host "Tip: add '$InstallDir' to your PATH to run 'dbmaster' from any terminal."
     Write-Host "Octa is not code-signed. The downloaded binary was unblocked, but if"
     Write-Host "SmartScreen still prompts, click 'More info' then 'Run anyway'."
 }

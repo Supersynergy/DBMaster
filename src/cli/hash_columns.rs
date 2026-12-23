@@ -1,10 +1,10 @@
-//! `octa --hash-columns COL,COL,... FILE` - append a column holding an MD5 /
+//! `dbmaster --hash-columns COL,COL,... FILE` - append a column holding an MD5 /
 //! SHA-256 / SHA-512 hex digest of the named columns and print the table.
 //! Never modifies FILE. Same engine as the GUI dialog and the MCP tool.
 
 use std::path::PathBuf;
 
-use octa::data::transform::hash_columns::{HashColumnsAlgo, HashColumnsSpec, add_hash_column};
+use dbmaster::data::transform::hash_columns::{HashColumnsAlgo, HashColumnsSpec, add_hash_column};
 
 use super::OutputFormat;
 use super::output::write_table;

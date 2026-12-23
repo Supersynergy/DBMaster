@@ -6,8 +6,8 @@ same split as the chart's **Seasonality to table**; see
 [Trend, forecast and seasonality](../usage/forecast.md#seasonality-to-table).
 
 ```sh
-octa --seasonality monthly_sales.csv --seasonality-x month --seasonality-y sales
-octa --seasonality visits.csv --seasonality-x day --seasonality-y visits --seasonality-season 7
+dbmaster --seasonality monthly_sales.csv --seasonality-x month --seasonality-y sales
+dbmaster --seasonality visits.csv --seasonality-x day --seasonality-y visits --seasonality-season 7
 ```
 
 ## Flags

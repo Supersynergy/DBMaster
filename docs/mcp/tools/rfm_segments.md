@@ -4,7 +4,7 @@ Customer segments (RFM): every customer marked 1 to 5 for recency (fewer days
 since the last purchase is better), frequency (orders) and monetary (the
 summed amount, exact), as quintiles where equal values share a mark, and the
 segment name read off the marks. The same engine as the GUI's
-[Customer segments (RFM)](../../usage/rfm.md) and `octa --rfm`.
+[Customer segments (RFM)](../../usage/rfm.md) and `dbmaster --rfm`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

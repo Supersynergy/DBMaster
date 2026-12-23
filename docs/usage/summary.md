@@ -1,7 +1,7 @@
 # Summary
 
 The Summary tab answers "what does this table look like?" in one click.
-It is the GUI counterpart of the CLI's `octa --describe` and of pandas'
+It is the GUI counterpart of the CLI's `dbmaster --describe` and of pandas'
 `df.describe()`: one row of statistics per column of the active table.
 
 ![Summary](../assets/screenshots/summary-overview.png)
@@ -93,9 +93,14 @@ fresh snapshot.
 For a deeper look at a single column, use
 [Value Frequency](value-frequency.md) instead.
 
+## Which rows are these?
+
+Right-click a figure and choose **Show rows behind this number** to see the rows
+it was counted from. See [Rows behind a number](rows-behind-a-number.md).
+
 ## Command line and MCP
 
 The same job without the GUI:
 
-- Command line: [`octa --describe`](../cli/describe.md)
+- Command line: [`dbmaster --describe`](../cli/describe.md)
 - MCP: [`profile`](../mcp/tools/profile.md)

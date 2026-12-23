@@ -1,4 +1,4 @@
-# `octa --compare-schemas`
+# `dbmaster --compare-schemas`
 
 Diff the column schemas of two files and print the result as a
 four-column table. Only the schemas are read.
@@ -6,7 +6,7 @@ four-column table. Only the schemas are read.
 ## Synopsis
 
 ```bash
-octa --compare-schemas FILE_A FILE_B [--table-a NAME] [--table-b NAME] [-f FORMAT]
+dbmaster --compare-schemas FILE_A FILE_B [--table-a NAME] [--table-b NAME] [-f FORMAT]
 ```
 
 | Flag                    | Required | Meaning                                              |
@@ -18,6 +18,13 @@ octa --compare-schemas FILE_A FILE_B [--table-a NAME] [--table-b NAME] [-f FORMA
 
 Column matching is by **exact, case-sensitive name**: `ID` and `id`
 are different columns.
+
+A text file (CSV, JSON and the like) states no decimal width, so Octa
+gives such a column the narrowest decimal that holds its values: `123.45`
+and `12.3` read as `Decimal128(5, 2)` and `Decimal128(4, 1)`. When either
+file is a text file, two decimal columns count as the same type whatever
+their widths. Two typed sources (Parquet, a database) are still compared
+exactly.
 
 ## Output
 
@@ -35,7 +42,7 @@ A four-column table with one row per finding:
 ### Spotting drift between two file versions
 
 ```bash
-$ octa --compare-schemas sales_2024.parquet sales_2025.parquet
+$ dbmaster --compare-schemas sales_2024.parquet sales_2025.parquet
 status         column        type_a   type_b
 common         id            Int64    Int64
 common         region        Utf8     Utf8
@@ -47,7 +54,7 @@ type_mismatch  amount        Float64  Utf8
 ### Comparing tables across two databases
 
 ```bash
-$ octa --compare-schemas staging.sqlite prod.sqlite \
+$ dbmaster --compare-schemas staging.sqlite prod.sqlite \
     --table-a users --table-b users \
     -f json
 [
@@ -59,7 +66,7 @@ $ octa --compare-schemas staging.sqlite prod.sqlite \
 ### Just the JSON, for piping to `jq`
 
 ```bash
-octa --compare-schemas a.parquet b.parquet -f json \
+dbmaster --compare-schemas a.parquet b.parquet -f json \
   | jq '[.[] | select(.status != "common")]'
 ```
 
@@ -76,10 +83,10 @@ the source.
 
 ## See also
 
-- [`octa --validate-schema`](validate-schema.md): one-sided
+- [`dbmaster --validate-schema`](validate-schema.md): one-sided
   validation against a fixed expected schema, with CI-friendly exit
   codes.
-- [`octa --export-schema`](export-schema.md): produce a JSON Schema
+- [`dbmaster --export-schema`](export-schema.md): produce a JSON Schema
   to lock in.
 - [MCP `compare_schemas`](../mcp/tools/compare_schemas.md): same
   feature over MCP.

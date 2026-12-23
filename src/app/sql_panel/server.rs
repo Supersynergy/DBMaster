@@ -70,7 +70,7 @@ impl OctaApp {
             .find(|c| c.id == conn_id)
             .cloned()
         else {
-            self.tabs[tab_idx].sql.error = Some(octa::i18n::t("sql.server_conn_gone"));
+            self.tabs[tab_idx].sql.error = Some(dbmaster::i18n::t("sql.server_conn_gone"));
             return;
         };
         self.tabs[tab_idx].sql.start_run();
@@ -90,14 +90,14 @@ impl OctaApp {
         std::thread::spawn(move || {
             let mut sent = query.clone();
             let done = (|| -> Result<ServerQueryDone, String> {
-                let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+                let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
                 let ssh_secret =
-                    octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+                    dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
                 // Explain plans only, so it never needs the write switch.
                 // Every other statement goes through the gate, which also
                 // catches a second statement behind a harmless first one.
                 if !explain {
-                    octa::db::ensure_write_allowed(&conn, Some(&query))
+                    dbmaster::db::ensure_write_allowed(&conn, Some(&query))
                         .map_err(|e| format!("{e:#}"))?;
                 }
                 // No `with_conn` auto-retry here: a user cancel surfaces as a
@@ -114,13 +114,13 @@ impl OctaApp {
                     }
                     if explain {
                         (
-                            octa::sql::explain::explain_db(&mut **c, &query)
+                            dbmaster::sql::explain::explain_db(&mut **c, &query)
                                 .map(|p| ServerQueryDone::Plan(Box::new(p))),
                             query.clone(),
                         )
                     } else {
-                        let mutation = octa::sql::is_mutation(&query);
-                        octa::db::with_identifier_fix(conn.engine, &query, |sql| {
+                        let mutation = dbmaster::sql::is_mutation(&query);
+                        dbmaster::db::with_identifier_fix(conn.engine, &query, |sql| {
                             if mutation {
                                 c.execute(sql).map(ServerQueryDone::Affected)
                             } else {
@@ -181,7 +181,7 @@ impl OctaApp {
         let pane_id = job.pane_id;
         let Some(tab) = self.tabs.iter_mut().find(|t| t.has_sql_pane(pane_id)) else {
             self.status_message = Some((
-                octa::i18n::t("sql.server_editor_gone"),
+                dbmaster::i18n::t("sql.server_editor_gone"),
                 std::time::Instant::now(),
             ));
             return;
@@ -211,7 +211,7 @@ impl OctaApp {
         if job.query != original {
             pane.query = pane.query.replacen(&original, &job.query, 1);
             self.status_message = Some((
-                octa::i18n::t("sql.server_ident_quoted"),
+                dbmaster::i18n::t("sql.server_ident_quoted"),
                 std::time::Instant::now(),
             ));
         }
@@ -224,13 +224,14 @@ impl OctaApp {
                 pane.error = None;
                 pane.last_query = job.query;
                 pane.last_query_on_server = true;
+                pane.ran_as = None;
             }
             ServerQueryDone::Affected(n) => {
                 pane.result = None;
                 pane.result_total = None;
                 pane.error = None;
                 self.status_message = Some((
-                    octa::i18n::t("gui.sql_applied_server").replace("{n}", &n.to_string()),
+                    dbmaster::i18n::t("gui.sql_applied_server").replace("{n}", &n.to_string()),
                     std::time::Instant::now(),
                 ));
             }

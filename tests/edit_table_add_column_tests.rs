@@ -1,9 +1,9 @@
 //! Integration tests for the `add_column` op in the shared edit engine and
 //! the schema-aware writer gate for DB files.
 
-use octa::data::{CellValue, EditOp, apply_edit_ops};
-use octa::formats::FormatReader;
-use octa::formats::duckdb_reader::DuckDbReader;
+use dbmaster::data::{CellValue, EditOp, apply_edit_ops};
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::duckdb_reader::DuckDbReader;
 
 fn duckdb_reader() -> impl FormatReader {
     DuckDbReader
@@ -19,7 +19,7 @@ fn add_column_round_trips_on_csv() {
     let path = dir.path().join("data.csv");
     std::fs::write(&path, "id,v\n1,10\n2,20\n").unwrap();
 
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     let reader = registry.reader_for_path(&path).unwrap();
     let mut table = reader.read_file(&path).unwrap();
 
@@ -88,7 +88,7 @@ fn add_column_to_duckdb_is_schema_change_gated_with_backup() {
     );
 
     // backup_existing_file must produce a sidecar and return Some(_).
-    let backup = octa::formats::backup_existing_file(&path)
+    let backup = dbmaster::formats::backup_existing_file(&path)
         .unwrap()
         .expect("backup must be created for an existing file");
     assert!(backup.exists(), "backup file must exist on disk");

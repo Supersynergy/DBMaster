@@ -8,10 +8,10 @@
 use std::path::Path;
 
 use duckdb::Connection;
-use octa::data::{CellValue, ColumnInfo, DataTable, TextOrder, is_numeric_data_type};
-use octa::formats::duckdb_reader::DuckDbReader;
-use octa::formats::parquet_reader::ParquetReader;
-use octa::formats::{FormatReader, read_table_auto};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable, TextOrder, is_numeric_data_type};
+use dbmaster::formats::duckdb_reader::DuckDbReader;
+use dbmaster::formats::parquet_reader::ParquetReader;
+use dbmaster::formats::{FormatReader, read_table_auto};
 
 const BIG: &str = "123456789012345678901234567890123456.78";
 
@@ -60,7 +60,12 @@ fn a_decimal_column_has_its_real_type_and_every_digit() {
         table.columns[col(&table, "price")].data_type,
         "Decimal128(18, 2)"
     );
-    assert_eq!(cell(&table, 0, "price"), "9.00");
+    // A number like any other (`9.00` is 9.0); digits a float would round
+    // stay as they are.
+    assert_eq!(
+        table.get(0, col(&table, "price")),
+        Some(&CellValue::Float(9.0))
+    );
     assert_eq!(cell(&table, 0, "big"), BIG);
     assert!(is_numeric_data_type("Decimal128(18, 2)"));
     assert!(is_numeric_data_type("Decimal256(50, 2)"));
@@ -135,7 +140,7 @@ fn arrow_gets_the_same_real_decimal() {
     let dir = tempfile::tempdir().unwrap();
     let table = read(&sample(dir.path()));
     let out = dir.path().join("out.arrow");
-    octa::formats::arrow_ipc_reader::ArrowIpcReader
+    dbmaster::formats::arrow_ipc_reader::ArrowIpcReader
         .write_file(&out, &table)
         .unwrap();
 
@@ -155,7 +160,7 @@ fn arrow_gets_the_same_real_decimal() {
 fn every_format_writes_every_digit() {
     let dir = tempfile::tempdir().unwrap();
     let table = read(&sample(dir.path()));
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     let write = |ext: &str| {
         let out = dir.path().join(format!("out.{ext}"));
         let writer = registry.reader_for_path(&out).unwrap();
@@ -188,11 +193,11 @@ fn a_decimal_column_sorts_by_value() {
 
     table.sort_rows_by_columns(&[(price, true)], TextOrder::Letters);
     let sorted: Vec<String> = (0..4).map(|r| cell(&table, r, "price")).collect();
-    assert_eq!(sorted, ["-1.50", "9.00", "10.00", "1234567890123456.78"]);
+    assert_eq!(sorted, ["-1.5", "9.0", "10.0", "1234567890123456.78"]);
 
     table.sort_rows_by_columns(&[(price, false)], TextOrder::Letters);
     assert_eq!(cell(&table, 0, "price"), "1234567890123456.78");
-    assert_eq!(cell(&table, 3, "price"), "-1.50");
+    assert_eq!(cell(&table, 3, "price"), "-1.5");
 }
 
 #[test]
@@ -238,7 +243,7 @@ fn a_value_that_cannot_be_stored_stops_the_write_and_keeps_the_file() {
     );
 
     let arrow = dir.path().join("out.arrow");
-    let ipc = octa::formats::arrow_ipc_reader::ArrowIpcReader;
+    let ipc = dbmaster::formats::arrow_ipc_reader::ArrowIpcReader;
     assert!(ipc.write_file(&arrow, &edited).is_err());
     assert!(!arrow.exists(), "the refusal comes before the file");
 
@@ -273,7 +278,7 @@ fn sql_over_a_decimal_column_is_exact() {
         ..DataTable::empty()
     };
 
-    let out = octa::sql::run_query(&table, "SELECT SUM(d) s, any_value(typeof(d)) t FROM data")
+    let out = dbmaster::sql::run_query(&table, "SELECT SUM(d) s, any_value(typeof(d)) t FROM data")
         .unwrap()
         .table;
 
@@ -285,9 +290,9 @@ fn sql_over_a_decimal_column_is_exact() {
 fn the_summary_tab_still_reads_a_decimal_as_a_number() {
     let dir = tempfile::tempdir().unwrap();
     let table = read(&sample(dir.path()));
-    let stats = octa::data::summary::SummaryStat::default_enabled();
+    let stats = dbmaster::data::summary::SummaryStat::default_enabled();
 
-    let summary = octa::data::summary::build_summary_table(&table, &stats).unwrap();
+    let summary = dbmaster::data::summary::build_summary_table(&table, &stats).unwrap();
 
     let row = (0..summary.row_count())
         .find(|&r| cell(&summary, r, "column_name") == "price")
@@ -322,6 +327,15 @@ fn saving_a_duckdb_file_keeps_its_decimal_columns() {
         (kind.as_str(), value.as_str(), big.as_str()),
         ("DECIMAL(18,2)", "10.50", BIG)
     );
+    // The rows read as numbers (9.0, -1.5) are written back unchanged.
+    let prices: String = conn
+        .query_row(
+            "SELECT string_agg(price::VARCHAR, ',' ORDER BY id) FROM t",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(prices, "9.00,10.50,-1.50,1234567890123456.78");
 }
 
 #[test]
@@ -347,7 +361,7 @@ fn a_new_decimal_column_in_a_duckdb_file_is_a_decimal() {
 /// seen an unknown type and written TEXT.
 #[test]
 fn schema_export_writes_a_real_decimal_in_every_dialect() {
-    use octa::data::schema_export::SchemaTarget;
+    use dbmaster::data::schema_export::SchemaTarget;
     let columns = [ColumnInfo {
         name: "price".to_string(),
         data_type: "Decimal128(18, 2)".to_string(),
@@ -387,8 +401,8 @@ fn a_folder_of_parts_keeps_its_decimals_too() {
         ))
         .unwrap();
 
-    let kind = octa::formats::lakehouse_reader::detect(&parts).unwrap();
-    let table = octa::formats::lakehouse_reader::read_dir(&parts, kind).unwrap();
+    let kind = dbmaster::formats::lakehouse_reader::detect(&parts).unwrap();
+    let table = dbmaster::formats::lakehouse_reader::read_dir(&parts, kind).unwrap();
 
     assert_eq!(table.columns[0].data_type, "Decimal128(38, 2)");
     assert_eq!(cell(&table, 0, "big"), BIG);

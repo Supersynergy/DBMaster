@@ -1,4 +1,4 @@
-use octa::ui::settings::{AppSettings, IconVariant};
+use dbmaster::ui::settings::{AppSettings, IconVariant};
 
 use crate::app::state::OctaApp;
 
@@ -153,7 +153,7 @@ fn clipboard_text(action: impl FnOnce(&eframe::egui::Context)) -> Option<String>
 }
 
 fn visible_clipboard_app() -> OctaApp {
-    use octa::data::{CellValue, SearchResultMode};
+    use dbmaster::data::{CellValue, SearchResultMode};
     let mut app = app(100);
     app.open_new_table_tab(3, 5);
     app.search_result_mode = SearchResultMode::Filter;
@@ -182,7 +182,7 @@ fn visible_clipboard_app() -> OctaApp {
 
 #[test]
 fn visible_clipboard_formats_agree_on_rows_columns_and_numeric_values() {
-    use octa::data::copy_formats::CopyAs;
+    use dbmaster::data::copy_formats::CopyAs;
     let mut app = visible_clipboard_app();
     app.readonly_mode = true;
     app.tabs[app.active_tab]
@@ -226,7 +226,7 @@ fn visible_clipboard_formats_agree_on_rows_columns_and_numeric_values() {
 
 #[test]
 fn visible_clipboard_sparse_gap_is_blank_and_hidden_only_never_writes() {
-    use octa::data::copy_formats::CopyAs;
+    use dbmaster::data::copy_formats::CopyAs;
     let mut app = visible_clipboard_app();
     let tab = &mut app.tabs[app.active_tab];
     tab.table_state.selected_cell = Some((2, 0));
@@ -258,7 +258,7 @@ fn visible_clipboard_sparse_gap_is_blank_and_hidden_only_never_writes() {
 
 #[test]
 fn visible_clipboard_treats_highlighting_as_visible_and_respects_single_cell_hiding() {
-    use octa::data::SearchResultMode;
+    use dbmaster::data::SearchResultMode;
     let mut app = visible_clipboard_app();
     app.search_result_mode = SearchResultMode::Highlight;
     let tab = &mut app.tabs[app.active_tab];
@@ -275,7 +275,7 @@ fn visible_clipboard_treats_highlighting_as_visible_and_respects_single_cell_hid
 
 #[test]
 fn visible_clipboard_cut_clears_only_exported_cells_with_one_undo() {
-    use octa::data::CellValue::Null;
+    use dbmaster::data::CellValue::Null;
     let mut app = visible_clipboard_app();
     app.tabs[app.active_tab]
         .table_state
@@ -331,7 +331,7 @@ fn visible_clipboard_cut_sparse_selection_does_not_clear_its_blanks() {
 
 #[test]
 fn grid_copy_and_paste_keep_multiline_cells_in_their_columns() {
-    use octa::data::CellValue;
+    use dbmaster::data::CellValue;
     let mut app = app(100);
     let ctx = eframe::egui::Context::default();
     app.open_new_table_tab(2, 2);
@@ -410,7 +410,7 @@ fn quoted_grid_clips_and_preserves_empty_fields_and_record_endings() {
 
 #[test]
 fn plain_identifiers_and_malformed_quotes_are_not_silently_rewritten() {
-    use octa::data::CellValue;
+    use dbmaster::data::CellValue;
     let mut app = app(100);
     app.open_new_table_tab(2, 2);
     app.tabs[0]
@@ -434,7 +434,7 @@ fn plain_identifiers_and_malformed_quotes_are_not_silently_rewritten() {
 
 #[test]
 fn single_multiline_cell_and_empty_last_row_keep_their_shape() {
-    use octa::data::CellValue;
+    use dbmaster::data::CellValue;
     let mut app = app(100);
     app.open_new_table_tab(1, 2);
     app.tabs[0]
@@ -459,8 +459,8 @@ fn single_multiline_cell_and_empty_last_row_keep_their_shape() {
 
 #[test]
 fn quoted_grid_notes_survive_csv_save_and_reopen() {
-    use octa::data::CellValue;
-    use octa::formats::{FormatReader, csv_reader::CsvReader};
+    use dbmaster::data::CellValue;
+    use dbmaster::formats::{FormatReader, csv_reader::CsvReader};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notes.csv");
     std::fs::write(&path, "id,note,flag\nINV-1,old,keep\nINV-2,another,keep\n").unwrap();
@@ -495,7 +495,7 @@ fn quoted_grid_notes_survive_csv_save_and_reopen() {
 
 #[test]
 fn large_sheet_paste_and_history_keep_existing_grid() {
-    use octa::data::{CellValue, MarkColor, MarkKey};
+    use dbmaster::data::{CellValue, MarkColor, MarkKey};
     use std::fmt::Write as _;
     use std::time::Instant;
 
@@ -554,4 +554,154 @@ fn large_sheet_paste_and_history_keep_existing_grid() {
         undo.as_micros(),
         redo.as_micros()
     );
+}
+
+/// `k` = x y x y, `v` = 1 2 3 4, filtered to `k` = x: rows 0 and 2 show.
+fn filtered() -> OctaApp {
+    use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+    let mut app = app(100);
+    let column = |name: &str, data_type: &str| ColumnInfo {
+        name: name.into(),
+        data_type: data_type.into(),
+    };
+    let rows = ["x", "y", "x", "y"]
+        .iter()
+        .zip(1..)
+        .map(|(k, v)| vec![CellValue::String((*k).into()), CellValue::Int(v)])
+        .collect();
+    let tab = &mut app.tabs[0];
+    tab.table = DataTable {
+        columns: vec![column("k", "Utf8"), column("v", "Int64")],
+        rows,
+        ..DataTable::empty()
+    };
+    tab.column_filters
+        .insert(0, std::collections::HashSet::from(["x".to_string()]));
+    app.recompute_filter();
+    assert_eq!(app.tabs[0].filtered_rows, [0, 2]);
+    app
+}
+
+
+/// What one frame of `act` puts on the clipboard.
+fn copied(app: &mut OctaApp, act: impl FnOnce(&mut OctaApp, &eframe::egui::Context)) -> String {
+    let ctx = eframe::egui::Context::default();
+    let mut act = Some(act);
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        if let Some(act) = act.take() {
+            act(app, ui.ctx());
+        }
+    });
+    // Nothing paints the textures in a test.
+    out.textures_delta.clear();
+    out.platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            eframe::egui::OutputCommand::CopyText(t) => Some(t.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+
+#[test]
+fn a_copied_column_leaves_out_the_rows_the_filter_hides() {
+    use dbmaster::data::copy_formats::CopyAs;
+    let mut app = filtered();
+    app.tabs[0].table_state.selected_cols.insert(1);
+    assert_eq!(copied(&mut app, |a, ctx| a.do_copy(ctx)), "1\n3");
+    let markdown = copied(&mut app, |a, ctx| a.do_copy_as(ctx, CopyAs::Markdown));
+    assert_eq!(markdown, "| v |\n| --- |\n| 1 |\n| 3 |\n");
+    let json = copied(&mut app, |a, ctx| a.do_copy_as(ctx, CopyAs::Json));
+    assert!(json.contains('1') && json.contains('3'), "{json}");
+    assert!(!json.contains('2') && !json.contains('4'), "{json}");
+    let insert = copied(&mut app, |a, ctx| a.do_copy_as(ctx, CopyAs::Insert));
+    assert_eq!(insert.lines().count(), 2, "{insert}");
+    let in_list = copied(&mut app, |a, ctx| a.do_copy_as(ctx, CopyAs::InList));
+    assert_eq!(in_list, "(1, 3)");
+}
+
+
+/// Shift+click from the first to the second row on screen selects data rows
+/// 0 and 2: the row the filter hides between them is no blank line.
+#[test]
+fn a_copied_range_of_cells_skips_the_rows_the_filter_hides() {
+    let mut app = filtered();
+    let state = &mut app.tabs[0].table_state;
+    state
+        .selected_cells
+        .extend([(0, 0), (0, 1), (2, 0), (2, 1)]);
+    assert_eq!(copied(&mut app, |a, ctx| a.do_copy(ctx)), "x\t1\nx\t3");
+}
+
+
+#[test]
+fn copied_rows_follow_the_filter_and_take_hidden_columns_unless_settings_say_no() {
+    let mut app = filtered();
+    app.tabs[0].hidden_columns.insert(0);
+    app.settings.copy_hidden_columns = true;
+    // Row 1 was selected before the filter took it away.
+    app.tabs[0].table_state.selected_rows.extend([0, 1, 2]);
+    assert_eq!(copied(&mut app, |a, ctx| a.do_copy(ctx)), "x\t1\nx\t3");
+    app.settings.copy_hidden_columns = false;
+    assert_eq!(copied(&mut app, |a, ctx| a.do_copy(ctx)), "1\n3");
+}
+
+
+/// A cell holding a line break, a tab or a leading quote comes back as one
+/// cell when the copy is pasted, a block and a lone cell alike.
+#[test]
+fn awkward_cells_survive_a_copy_and_a_paste() {
+    use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+    let mut app = app(100);
+    let text = |s: &str| CellValue::String(s.into());
+    let awkward = ["two\nlines", "a\tb", "\"quoted\" start", "crlf\r\nend"];
+    app.tabs[0].table = DataTable {
+        columns: ["a", "b", "c", "d"]
+            .map(|name| ColumnInfo {
+                name: name.into(),
+                data_type: "Utf8".into(),
+            })
+            .to_vec(),
+        rows: vec![
+            awkward.map(text).to_vec(),
+            vec![text(""); 4],
+            vec![text(""); 4],
+        ],
+        ..DataTable::empty()
+    };
+    app.recompute_filter();
+    let row = |app: &OctaApp, r: usize| (0..4).map(|c| cell(app, r, c)).collect::<Vec<_>>();
+
+    app.tabs[0].table_state.selected_rows.insert(0);
+    let block = copied(&mut app, |a, ctx| a.do_copy(ctx));
+    app.tabs[0].table_state.selected_rows.clear();
+    app.tabs[0].table_state.selected_cell = Some((1, 0));
+    app.paste_text_into_table(&block);
+    assert_eq!(row(&app, 1), awkward);
+
+    let lone = copied(&mut app, |a, ctx| a.do_copy(ctx));
+    app.tabs[0].table_state.selected_cell = Some((2, 3));
+    app.paste_text_into_table(&lone);
+    assert_eq!(cell(&app, 2, 3), "two\nlines");
+    assert_eq!(cell(&app, 3, 0), "", "no row was added for the second line");
+}
+
+
+#[test]
+fn cut_empties_only_the_cells_it_copied_and_undoes_in_one_step() {
+    let mut app = filtered();
+    app.tabs[0].table_state.selected_cols.insert(1);
+    let undo_before = app.tabs[0].table.undo_stack.len();
+    assert_eq!(copied(&mut app, |a, ctx| a.do_cut(ctx)), "1\n3");
+    let values = |app: &OctaApp| (0..4).map(|r| cell(app, r, 1)).collect::<Vec<_>>();
+    assert_eq!(
+        values(&app),
+        ["", "2", "", "4"],
+        "hidden rows keep their values"
+    );
+    assert_eq!(app.tabs[0].table.undo_stack.len(), undo_before + 1);
+    app.do_undo();
+    assert_eq!(values(&app), ["1", "2", "3", "4"]);
 }

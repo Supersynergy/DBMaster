@@ -1,4 +1,4 @@
-# `octa --validate-schema`
+# `dbmaster --validate-schema`
 
 Check a file's column schema against an expected JSON Schema. Exit
 code is `0` on a clean match and `1` on any drift, so it slots straight
@@ -7,7 +7,7 @@ into a CI pipeline.
 ## Synopsis
 
 ```bash
-octa --validate-schema FILE --expect-schema SCHEMA_FILE [--table NAME] [-f FORMAT]
+dbmaster --validate-schema FILE --expect-schema SCHEMA_FILE [--table NAME] [-f FORMAT]
 ```
 
 | Flag                          | Required | Meaning                                           |
@@ -22,7 +22,7 @@ octa --validate-schema FILE --expect-schema SCHEMA_FILE [--table NAME] [-f FORMA
 `--validate-schema` is **column-level only** (names + types). It does
 not iterate row values. JSON Schema is the only supported expected
 format; produce one with
-[`octa --export-schema -t json-schema`](export-schema.md).
+[`dbmaster --export-schema -t json-schema`](export-schema.md).
 
 ## Output
 
@@ -52,15 +52,15 @@ validation in isolation.
 ### Lock in a schema, then validate against it
 
 ```bash
-octa --export-schema sales.parquet -t json-schema > sales.schema.json
-octa --validate-schema sales.parquet --expect-schema sales.schema.json
+dbmaster --export-schema sales.parquet -t json-schema > sales.schema.json
+dbmaster --validate-schema sales.parquet --expect-schema sales.schema.json
 # exit 0, no output → schema matches
 ```
 
 ### Detect drift after the file changes
 
 ```bash
-$ octa --validate-schema sales_v2.parquet --expect-schema sales.schema.json
+$ dbmaster --validate-schema sales_v2.parquet --expect-schema sales.schema.json
 status         column     actual_type  expected_type
 missing        currency                Utf8
 type_mismatch  amount     Utf8         Float64
@@ -73,7 +73,7 @@ $ echo $?
 ```yaml
 - name: Validate input schema
   run: |
-    octa --validate-schema data/inputs.parquet \
+    dbmaster --validate-schema data/inputs.parquet \
          --expect-schema data/inputs.schema.json -f json
 ```
 
@@ -91,9 +91,9 @@ type mismatch.
 
 ## See also
 
-- [`octa --export-schema -t json-schema`](export-schema.md): produce
+- [`dbmaster --export-schema -t json-schema`](export-schema.md): produce
   the JSON Schema this command consumes.
-- [`octa --compare-schemas`](compare-schemas.md): symmetric two-file
+- [`dbmaster --compare-schemas`](compare-schemas.md): symmetric two-file
   diff, doesn't use exit code for status.
 - [MCP `validate_against_schema`](../mcp/tools/validate_against_schema.md):
   same feature over MCP.

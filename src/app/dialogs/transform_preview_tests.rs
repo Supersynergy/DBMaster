@@ -1,8 +1,8 @@
 use super::*;
 use crate::app::state::{OctaApp, SplitMode};
 use eframe::egui::accesskit::{Action, ActionRequest, TreeId};
-use octa::data::{CellValue::String as Text, ColumnInfo};
-use octa::ui::settings::{AppSettings, IconVariant};
+use dbmaster::data::{CellValue::String as Text, ColumnInfo};
+use dbmaster::ui::settings::{AppSettings, IconVariant};
 
 fn fixture(values: &[&str]) -> DataTable {
     DataTable {

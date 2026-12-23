@@ -1,6 +1,6 @@
 //! MCP tool: `grep_files` - search every tabular file in a directory for a
 //! value. Mirrors the GUI Multi-search "Directory" scope: one level deep,
-//! per-file size cap, reusing `octa::data::multi_search::search_table`.
+//! per-file size cap, reusing `dbmaster::data::multi_search::search_table`.
 
 use std::path::PathBuf;
 
@@ -9,10 +9,10 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::SearchMode;
-use octa::data::multi_search::search_table;
-use octa::data::search::RowMatcher;
-use octa::ui::directory_tree::read_sorted_dir;
+use dbmaster::data::SearchMode;
+use dbmaster::data::multi_search::search_table;
+use dbmaster::data::search::RowMatcher;
+use dbmaster::ui::directory_tree::read_sorted_dir;
 
 use crate::mcp::OctaMcpServer;
 

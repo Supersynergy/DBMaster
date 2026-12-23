@@ -377,6 +377,14 @@ pub(super) fn edit_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAct
                         // can still reach the always-available "Clear all
                         // marks" entry below.
                         ui.add_enabled_ui(has_marks_keys, |ui| {
+                            let current =
+                                mark_keys.first().and_then(|k| table.marks.get(k)).copied();
+                            if let Some(color) = crate::ui::table_view::custom_mark(ui, current) {
+                                action
+                                    .set_marks
+                                    .extend(mark_keys.iter().cloned().map(|key| (key, color)));
+                                ui.close();
+                            }
                             for &color in MarkColor::ALL {
                                 let swatch = ThemeColors::mark_swatch(color);
                                 let label = color.label_t();

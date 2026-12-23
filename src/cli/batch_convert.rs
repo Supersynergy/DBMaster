@@ -1,4 +1,4 @@
-//! `octa --batch-convert --to EXT --out-dir DIR FILE...`
+//! `dbmaster --batch-convert --to EXT --out-dir DIR FILE...`
 //!
 //! Converts every input into one target format in a single run. Prints a bare
 //! `input TAB output TAB status` listing, headerless, exactly as
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
-use octa::data::batch_convert::{BatchStatus, plan_batch, run_batch};
+use dbmaster::data::batch_convert::{BatchStatus, plan_batch, run_batch};
 
 use super::progress::{Progress, short_name};
 
@@ -22,7 +22,7 @@ pub fn run(
     out_dir: PathBuf,
     target_ext: String,
     overwrite: bool,
-    opts: octa::formats::write_options::WriteOptions,
+    opts: dbmaster::formats::write_options::WriteOptions,
     password_env: Option<String>,
 ) -> anyhow::Result<ExitCode> {
     // Read first: a missing variable fails before any directory is created.
@@ -75,6 +75,7 @@ pub fn run(
         if let BatchStatus::Failed(e) = &item.status {
             eprintln!("{}: {e}", item.input.display());
         }
+        super::convert::say_zones_lost(&item.output, &item.zones_lost, &opts);
     }
     eprintln!(
         "{} converted, {} failed, {} skipped",

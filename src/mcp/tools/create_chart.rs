@@ -2,17 +2,17 @@
 //! to an image / PDF / SVG file. This is a **chat-only** tool: it lives under
 //! `tools/` (so the chat macro picks up its `Params`/`DESCRIPTION`/`run`) but is
 //! not registered with the MCP server. It reuses the GUI's pure chart builder
-//! (`octa::data::chart`) and exporter (`octa::data::chart_export`).
+//! (`dbmaster::data::chart`) and exporter (`dbmaster::data::chart_export`).
 
 use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::chart::{
+use dbmaster::data::chart::{
     ChartConfig, ChartKind, ChartLimits, LegendPosition, SeriesStyle, build_chart,
 };
-use octa::data::chart_export::{ExportOptions, to_pdf, to_png, to_svg};
+use dbmaster::data::chart_export::{ExportOptions, to_pdf, to_png, to_svg};
 
 use super::{ToolContext, source_from};
 

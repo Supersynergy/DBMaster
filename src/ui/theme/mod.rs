@@ -236,7 +236,11 @@ impl ThemeColors {
     /// Get the background color for a mark highlight.
     pub fn mark_color(&self, mark: MarkColor) -> Color32 {
         let (r, g, b) = mark.rgb();
-        Color32::from_rgba_unmultiplied(r, g, b, 90)
+        if matches!(mark, MarkColor::Custom { .. }) {
+            Color32::from_rgb(r, g, b)
+        } else {
+            Color32::from_rgba_unmultiplied(r, g, b, 90)
+        }
     }
 
     /// Get a solid color swatch for the color picker.
@@ -286,6 +290,32 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> Color32 {
         _ => (v, p, q),
     };
     Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8)
+}
+
+/// Turn animations and smooth scrolling off while `reduce` is set. Called
+/// every frame: applying a theme builds a fresh default style, which would
+/// bring the motion back. Restores egui's defaults only when the setting was
+/// switched off, so styles set by anyone else are left alone.
+pub fn apply_motion(ctx: &egui::Context, reduce: bool) {
+    let id = egui::Id::new("octa_reduced_motion");
+    let was = ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let style = ctx.global_style();
+    let still = egui::style::ScrollAnimation::none();
+    if reduce && (style.animation_time != 0.0 || style.scroll_animation != still) {
+        ctx.all_styles_mut(|s| {
+            s.animation_time = 0.0;
+            s.scroll_animation = still;
+        });
+    } else if !reduce && was {
+        let default = Style::default();
+        ctx.all_styles_mut(|s| {
+            s.animation_time = default.animation_time;
+            s.scroll_animation = default.scroll_animation;
+        });
+    }
+    if reduce != was {
+        ctx.data_mut(|d| d.insert_temp(id, reduce));
+    }
 }
 
 /// Apply the theme to an egui context.
@@ -485,7 +515,9 @@ pub fn readable_custom_font(path: Option<&str>) -> Option<Vec<u8>> {
     if skrifa::FontRef::from_index(&bytes, 0).is_ok() {
         Some(bytes)
     } else {
-        tracing::warn!("custom font {path} is not a font Octa can read, using the built-in one");
+        tracing::warn!(
+            "custom font {path} is not a font DBMaster can read, using the built-in one"
+        );
         None
     }
 }

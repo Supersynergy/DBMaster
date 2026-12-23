@@ -53,7 +53,7 @@ pub fn connect(
 /// `~/x` -> `<home>/x`. `load_secret_key` takes the path literally, and every
 /// hint Octa shows writes key paths the way a shell user would. Also the
 /// database CA file (`db::tls`).
-pub(crate) fn expand_home(path: &str) -> PathBuf {
+pub fn expand_home(path: &str) -> PathBuf {
     match (path.strip_prefix("~/"), home_dir()) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(path),
@@ -187,7 +187,7 @@ fn host_key_error(
              connect until you check which, and remove the old line yourself if it was a rebuild"
         ),
         Some(HostKeyProblem::Unknown) => anyhow::anyhow!(
-            "{addr} is not in ~/.ssh/known_hosts, so Octa cannot tell whether it is the right \
+            "{addr} is not in ~/.ssh/known_hosts, so DBMaster cannot tell whether it is the right \
              server. Connect to it once with ssh to record its key, or tick \"Accept a new host \
              key\" on this connection to accept it the first time"
         ),

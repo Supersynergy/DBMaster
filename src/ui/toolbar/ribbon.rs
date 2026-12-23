@@ -7,6 +7,8 @@
 //! [`crate::ui::table_view::commit_cell_text`], the function an in-cell edit
 //! ends in, so `=` formulas, time and binary cells behave identically.
 
+use std::collections::HashSet;
+
 use egui::{RichText, Ui};
 
 use crate::data::{BinaryDisplayMode, CellValue, DataTable, MarkColor, MarkKey};
@@ -288,7 +290,20 @@ pub(super) fn draw(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAction) 
         if icon_button(ui, has_data, Icon::Fit, t("edit_menu.fit_all_columns_hint")) {
             action.fit_all_columns = true;
         }
-        mark_menu(ui, cx, can_edit, action);
+        // Marks are annotations, not edits, so this also works on read-only sources.
+        mark_split(
+            ui,
+            has_data,
+            cx.default_mark_color,
+            MarkSelection {
+                cell: selected_cell,
+                rows: cx.selected_rows,
+                columns: cx.selected_cols,
+                cells: cx.selected_cells,
+            },
+            table,
+            action,
+        );
 
         // Zoom sits at the right edge, where Excel keeps it.
         crate::ui::table_zoom::ribbon_controls(ui, zoom_percent, action);
@@ -328,63 +343,145 @@ pub(super) fn draw(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAction) 
     });
 }
 
-/// Colour the selection, like Excel's fill colour. Same marks as **Edit ->
-/// Mark** and the right-click menu.
-fn mark_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, can_edit: bool, action: &mut ToolbarAction) {
-    let ToolbarCtx {
-        selected_cell,
-        selected_rows,
-        selected_cols,
-        selected_cells,
-        table,
-        ..
-    } = cx;
-    let keys: Vec<MarkKey> = if !selected_rows.is_empty() {
-        let mut rs: Vec<usize> = selected_rows.iter().copied().collect();
-        rs.sort();
-        rs.into_iter().map(MarkKey::Row).collect()
-    } else if !selected_cols.is_empty() {
-        let mut cs: Vec<usize> = selected_cols.iter().copied().collect();
-        cs.sort();
-        cs.into_iter().map(MarkKey::Column).collect()
-    } else if !selected_cells.is_empty() {
-        let mut cs: Vec<(usize, usize)> = selected_cells.iter().copied().collect();
-        cs.sort();
-        cs.into_iter().map(|(r, c)| MarkKey::Cell(r, c)).collect()
-    } else if let Some((r, c)) = selected_cell {
-        vec![MarkKey::Cell(r, c)]
-    } else {
-        Vec::new()
-    };
-    let any_marked = keys.iter().any(|k| table.marks.contains_key(k));
-    ui.add_enabled_ui(can_edit && !keys.is_empty(), |ui| {
-        ui.menu_button(t("edit_menu.mark"), |ui| {
-            for &color in MarkColor::ALL {
-                let swatch = ThemeColors::mark_swatch(color);
-                if ui
-                    .add(egui::Button::new(
-                        RichText::new(color.label_t()).color(swatch),
-                    ))
-                    .clicked()
-                {
-                    for k in &keys {
-                        action.set_marks.push((k.clone(), color));
-                    }
+#[derive(Clone, Copy)]
+pub(super) struct MarkSelection<'a> {
+    pub cell: Option<(usize, usize)>,
+    pub rows: &'a HashSet<usize>,
+    pub columns: &'a HashSet<usize>,
+    pub cells: &'a HashSet<(usize, usize)>,
+}
+
+impl MarkSelection<'_> {
+    fn is_empty(self) -> bool {
+        self.rows.is_empty()
+            && self.columns.is_empty()
+            && self.cells.is_empty()
+            && self.cell.is_none()
+    }
+
+    pub(super) fn keys(self) -> Vec<MarkKey> {
+        fn sorted<T: Ord + Copy>(set: &HashSet<T>) -> Vec<T> {
+            let mut keys: Vec<_> = set.iter().copied().collect();
+            keys.sort_unstable();
+            keys
+        }
+        if !self.rows.is_empty() {
+            sorted(self.rows).into_iter().map(MarkKey::Row).collect()
+        } else if !self.columns.is_empty() {
+            sorted(self.columns)
+                .into_iter()
+                .map(MarkKey::Column)
+                .collect()
+        } else if !self.cells.is_empty() {
+            sorted(self.cells)
+                .into_iter()
+                .map(|(r, c)| MarkKey::Cell(r, c))
+                .collect()
+        } else {
+            self.cell
+                .into_iter()
+                .map(|(r, c)| MarkKey::Cell(r, c))
+                .collect()
+        }
+    }
+}
+
+/// Apply the last picked colour directly, or open the named palette. Only
+/// build the selected keys after a click or while the palette is open.
+pub(super) fn mark_split(
+    ui: &mut Ui,
+    has_data: bool,
+    default: MarkColor,
+    selection: MarkSelection<'_>,
+    table: &DataTable,
+    action: &mut ToolbarAction,
+) {
+    let remembered = egui::Id::new("dbviewy_ribbon_mark_colour");
+    let colour = ui.data(|d| d.get_temp(remembered)).unwrap_or(default);
+    let enabled = has_data && !selection.is_empty();
+    let hint = t("edit_menu.mark_hint");
+    let label = format!("{}: {}", t("edit_menu.mark"), colour.label_t());
+    let apply = ui.add_enabled(
+        enabled,
+        egui::Button::new("").min_size(egui::vec2(24.0, 24.0)),
+    );
+    apply.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &label));
+    if ui.is_rect_visible(apply.rect) {
+        let rect = egui::Rect::from_center_size(apply.rect.center(), egui::vec2(14.0, 12.0));
+        let fill = if enabled {
+            ThemeColors::mark_swatch(colour)
+        } else {
+            ui.visuals().widgets.noninteractive.fg_stroke.color
+        };
+        ui.painter().rect(
+            rect,
+            2.0,
+            fill,
+            ui.style().interact(&apply).fg_stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+    if apply
+        .on_hover_text(format!("{hint}: {}", colour.label_t()))
+        .on_disabled_hover_text(t("greyed.need_selection"))
+        .clicked()
+    {
+        action
+            .set_marks
+            .extend(selection.keys().into_iter().map(|key| (key, colour)));
+    }
+
+    let palette = ui
+        .add_enabled_ui(enabled, |ui| {
+            let icon = crate::ui::icons::icon_image(ui, Icon::ArrowDown);
+            ui.menu_image_button(icon, |ui| {
+                let keys = selection.keys();
+                let current = keys
+                    .first()
+                    .and_then(|k| table.marks.get(k))
+                    .copied()
+                    .unwrap_or(colour);
+                if let Some(picked) = crate::ui::table_view::custom_mark(ui, Some(current)) {
+                    ui.data_mut(|d| d.insert_temp(remembered, picked));
+                    action
+                        .set_marks
+                        .extend(keys.iter().cloned().map(|key| (key, picked)));
                     ui.close();
                 }
-            }
-            ui.separator();
-            if ui
-                .add_enabled(any_marked, egui::Button::new(t("edit_menu.clear")))
-                .clicked()
-            {
-                for k in &keys {
-                    action.clear_marks.push(k.clone());
+                for &colour in MarkColor::ALL {
+                    let swatch = ThemeColors::mark_swatch(colour);
+                    let button = egui::Button::new(RichText::new(colour.label_t()).color(swatch));
+                    if ui.add(button).clicked() {
+                        ui.data_mut(|d| d.insert_temp(remembered, colour));
+                        action
+                            .set_marks
+                            .extend(keys.iter().cloned().map(|key| (key, colour)));
+                        ui.close();
+                    }
                 }
-                ui.close();
-            }
+                ui.separator();
+                let is_marked = |key: &MarkKey| table.marks.contains_key(key);
+                if ui
+                    .add_enabled(
+                        keys.iter().any(is_marked),
+                        egui::Button::new(t("edit_menu.clear")),
+                    )
+                    .on_disabled_hover_text(t("greyed.need_marks"))
+                    .clicked()
+                {
+                    action
+                        .clear_marks
+                        .extend(keys.into_iter().filter(is_marked));
+                    ui.close();
+                }
+            })
+            .response
         })
-        .response
-        .on_hover_text(t("edit_menu.mark_hint"));
+        .inner;
+    palette.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, t("edit_menu.mark"))
     });
+    palette
+        .on_hover_text(hint)
+        .on_disabled_hover_text(t("greyed.need_selection"));
 }

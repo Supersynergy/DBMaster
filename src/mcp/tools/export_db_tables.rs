@@ -1,6 +1,6 @@
 //! MCP tool: `export_db_tables` - the tables of one schema of a saved
 //! live-database connection into a folder, one file per table, each streamed
-//! page by page (`octa::db::export`). A **write** tool: it writes files, so
+//! page by page (`dbmaster::db::export`). A **write** tool: it writes files, so
 //! it is removed under `--mcp-read-only` and bails on a read-only context; the
 //! folder goes through the same sandbox as every other write tool's output.
 
@@ -12,7 +12,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::db::export::{ExportFormat, ExportRequest, TableOutcome};
+use dbmaster::db::export::{ExportFormat, ExportRequest, TableOutcome};
 
 use crate::mcp::OctaMcpServer;
 
@@ -59,7 +59,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         })?,
     };
     let conn = ctx.find_db_connection(&p.connection)?;
-    octa::db::reject_catalog(conn.engine, p.catalog.as_deref())?;
+    dbmaster::db::reject_catalog(conn.engine, p.catalog.as_deref())?;
     // Sandbox rules are the same as every other write tool's.
     let dir = ctx.resolve_write_path(&p.out_dir)?;
 
@@ -79,9 +79,9 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         dir,
         format,
         overwrite: p.overwrite,
-        options: octa::ui::settings::AppSettings::load().write_options,
+        options: dbmaster::ui::settings::AppSettings::load().write_options,
     };
-    let outcomes = octa::db::export::export_tables(
+    let outcomes = dbmaster::db::export::export_tables(
         c.as_mut(),
         &request,
         // No terminal to report into: the answer carries the counts.

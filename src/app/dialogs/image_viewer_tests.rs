@@ -25,11 +25,11 @@ fn fit_zoom_never_breaks_on_empty_input() {
 }
 
 fn viewer_app(rows: &[&[&str]], order: &[usize]) -> OctaApp {
-    use octa::data::ColumnInfo;
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::data::ColumnInfo;
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
     let mut app = OctaApp::new(vec![], AppSettings::default(), IconVariant::Rose);
     let tab = &mut app.tabs[0];
-    tab.view_mode = octa::data::ViewMode::Table;
+    tab.view_mode = dbmaster::data::ViewMode::Table;
     tab.table = DataTable {
         columns: ["Vorschaubild", "Bild", "Weitere Ansicht"]
             .map(|name| ColumnInfo {
@@ -127,7 +127,7 @@ fn keyboard_viewer_traverses_filtered_empty_rows_then_returns_selection_to_grid(
 #[test]
 fn sqlite_gallery_switches_tables_by_keyboard_and_album_has_one_picture_per_import() {
     use egui::{Key, Modifiers};
-    use octa::data::embedded_media::{self, Source};
+    use dbmaster::data::embedded_media::{self, Source};
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("shop.sqlite");
     let conn = rusqlite::Connection::open(&db).unwrap();

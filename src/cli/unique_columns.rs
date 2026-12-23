@@ -1,11 +1,11 @@
-//! `octa --unique-columns FILE [--max-combo N]` - print per-column
+//! `dbmaster --unique-columns FILE [--max-combo N]` - print per-column
 //! and per-combo uniqueness for FILE. Useful for spotting primary-key
 //! candidates in undocumented data.
 
 use std::path::PathBuf;
 
-use octa::data::unique_columns::{UniqueAnalysis, find_unique_columns};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::unique_columns::{UniqueAnalysis, find_unique_columns};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;

@@ -10,8 +10,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::api::client;
-use octa::ui::settings::api_secrets;
+use dbmaster::api::client;
+use dbmaster::ui::settings::api_secrets;
 
 use crate::mcp::OctaMcpServer;
 
@@ -41,13 +41,13 @@ pub struct Params {
 }
 
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
-    let mut conn = octa::api::find_connection(&ctx.api_connections, &p.connection)?;
+    let mut conn = ctx.find_api_connection(&p.connection)?;
     if let Some(rp) = &p.records_path {
         conn.records_pointer = rp.clone();
     }
     // Settings are re-read here rather than carried on the context: the
     // credential should not sit in a struct that every tool call holds.
-    let settings = octa::ui::settings::AppSettings::load();
+    let settings = dbmaster::ui::settings::AppSettings::load();
     let secret = api_secrets::get_api_secret(&conn.id, &settings);
 
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

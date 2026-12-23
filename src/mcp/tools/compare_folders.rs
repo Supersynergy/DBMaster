@@ -8,15 +8,15 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::folder_compare::any_difference;
-use octa::data::folder_compare::scan::{FolderSource, cloud_prefix, compare_sources};
+use dbmaster::data::folder_compare::any_difference;
+use dbmaster::data::folder_compare::scan::{FolderSource, cloud_prefix, compare_sources};
 
 use crate::mcp::OctaMcpServer;
 
 use super::{ToolContext, table_to_json};
 
 pub const DESCRIPTION: &str = "Compare two or more folders file by file. `folders` are local paths \
-or cloud URLs (s3://, az://, gs://, sftp://, davs://). Files are matched by their path inside each \
+or cloud URLs (s3://, az://, gs://, sftp://, davs://, hf://datasets/). Files are matched by their path inside each \
 folder; copies of equal size are compared by a BLAKE3 hash of their contents. Returns one row per \
 file: path, status (same / different / missing), in, missing from, and size / modified / hash per \
 folder; plus any_difference and the folders whose listing stopped at the file limit \
@@ -47,7 +47,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         .folders
         .iter()
         .map(|root| {
-            let src = if octa::cloud::parse_cloud_url(root).is_some() {
+            let src = if dbmaster::cloud::parse_cloud_url(root).is_some() {
                 // The sandbox-aware resolver: the chat assistant reaches only
                 // buckets the user saved.
                 let (provider, loc) = ctx.cloud_provider_for(root)?;
@@ -72,7 +72,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let cap = if p.unlimited {
         usize::MAX
     } else {
-        octa::ui::settings::AppSettings::load().folder_compare_cap()
+        dbmaster::ui::settings::AppSettings::load().folder_compare_cap()
     };
     let (table, listings) = compare_sources(
         sources,

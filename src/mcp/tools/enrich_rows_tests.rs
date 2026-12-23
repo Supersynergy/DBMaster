@@ -1,6 +1,6 @@
 use super::*;
 use crate::mcp::tools::{TableSnapshot, ToolContext};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 use std::sync::{Arc, Mutex};
 
 fn ctx_with_tab(unlocked: bool) -> ToolContext {
@@ -180,7 +180,7 @@ fn extract_value_status_and_pattern() {
 
 #[test]
 fn push_column_op_adds_and_sets() {
-    use octa::data::CellValue;
+    use dbmaster::data::CellValue;
     let ctx = ctx_with_tab(true);
     let table = &ctx.open_tabs[0].table;
     let mut ops = Vec::new();

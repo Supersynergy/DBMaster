@@ -3,7 +3,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -42,7 +42,7 @@ pub(crate) fn render_delete_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
         if dialog_header(
             ui,
             "delete_columns_header",
-            RichText::new(octa::i18n::t("dialog.delete_columns_title")),
+            RichText::new(dbmaster::i18n::t("dialog.delete_columns_title")),
             &mut size,
         ) {
             close = true;
@@ -58,33 +58,34 @@ pub(crate) fn render_delete_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
         egui::Panel::bottom("delete_columns_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let delete_btn = ui.add_enabled(
                         selected_count > 0,
                         egui::Button::new(format!(
                             "{} ({} {})",
-                            octa::i18n::t("common.delete"),
+                            dbmaster::i18n::t("common.delete"),
                             selected_count,
-                            octa::i18n::t("dialog.selected")
+                            dbmaster::i18n::t("dialog.selected")
                         )),
                     );
                     if delete_btn.clicked() {
                         should_delete = true;
                     }
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t("dialog.delete_columns_prompt"));
+            ui.label(dbmaster::i18n::t("dialog.delete_columns_prompt"));
             ui.add_space(6.0);
 
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for (idx, col) in tab.table.columns.iter().enumerate() {
                     let mut checked = tab.delete_col_selection[idx];
-                    let label = format!("{} [{}]", col.name, col.data_type);
+                    let label =
+                        format!("{} [{}]", col.name, dbmaster::data::type_label(&col.data_type));
                     if ui.checkbox(&mut checked, label).changed() {
                         tab.delete_col_selection[idx] = checked;
                     }
@@ -93,10 +94,10 @@ pub(crate) fn render_delete_columns_dialog(app: &mut OctaApp, ctx: &egui::Contex
 
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.small_button(octa::i18n::t("dialog.sel_all")).clicked() {
+                if ui.small_button(dbmaster::i18n::t("dialog.sel_all")).clicked() {
                     tab.delete_col_selection.fill(true);
                 }
-                if ui.small_button(octa::i18n::t("dialog.sel_none")).clicked() {
+                if ui.small_button(dbmaster::i18n::t("dialog.sel_none")).clicked() {
                     tab.delete_col_selection.fill(false);
                 }
             });

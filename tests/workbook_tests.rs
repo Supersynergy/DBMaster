@@ -3,11 +3,11 @@
 //! The single-table writer is a one-element call into `write_workbook`, so
 //! these tests also cover the ordinary Save path staying intact.
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::{FormatRegistry, excel_reader};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::{FormatRegistry, excel_reader};
 
 /// Sheet names in workbook order.
-fn sheet_names(reader: &dyn octa::formats::FormatReader, path: &std::path::Path) -> Vec<String> {
+fn sheet_names(reader: &dyn dbmaster::formats::FormatReader, path: &std::path::Path) -> Vec<String> {
     reader
         .list_tables(path)
         .expect("list sheets")

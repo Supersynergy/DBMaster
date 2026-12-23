@@ -6,7 +6,7 @@ and the MCP tools, so all of them behave the same way.
 
 Connections are the ones saved under **Settings > Databases** (see
 [Database Connections](../usage/database-connections.md)). `--db` takes the
-connection's name (case-insensitive) or its id. `octa --list-connections`
+connection's name (case-insensitive) or its id. `dbmaster --list-connections`
 prints what is saved, and `--add-connection` / `--remove-connection` manage
 them without the Settings dialog: see
 [Managing connections](cloud.md#managing-connections).
@@ -23,28 +23,65 @@ connection read-only on the server too (see
 ## Listing tables
 
 ```bash
-octa --db warehouse --db-tables
+dbmaster --db warehouse --db-tables
 ```
 
-Prints every schema and table the connection can see.
+Prints every schema and table the connection can see. A schema the server
+refuses to list (BigQuery refuses a few unlinked datasets of
+`bigquery-public-data`) is named in a `warning:` on stderr with the server's
+reason, and the rest is still listed.
+
+## Database overview
+
+```bash
+dbmaster --db-overview --in-db shop --in-db warehouse/SALES/RAW
+dbmaster --db-overview --in-db shop/public --yes --overview-columns -f csv
+```
+
+Lists every table of the places named, with its kind, rows, size in bytes,
+column count and last change, read from the database's catalogue and never
+from the tables themselves. `--overview-columns` prints every column instead,
+with its position, type and whether it may be empty. Which figures each engine
+keeps is listed under
+[Database overview](../usage/database-overview.md#what-each-database-gives).
+
+`--in-db` names a saved connection, `CONNECTION/SCHEMA`, or on an engine with
+catalogs `CONNECTION/CATALOG` and `CONNECTION/CATALOG/SCHEMA`; repeat it for
+more places. Before anything runs, Octa prints on stderr what it will touch
+and how each service there bills, then asks `Start? [y/N]`. `--yes` answers
+for you. In a script with no terminal and no `--yes`, nothing runs and the
+exit code is 1.
+
+A place that cannot be read is named in a `warning:` and the rest is still
+listed. A catalogue answer longer than the initial-load row cap is cut, with a
+warning; `--rows all` lifts the cap.
 
 ## Querying
 
 ```bash
-octa --db warehouse --db-query "SELECT * FROM public.users LIMIT 10"
+dbmaster --db warehouse --db-query "SELECT * FROM public.users LIMIT 10"
+dbmaster --db shop --db-query 'db.orders.find({ status: "A" }).limit(10)'   # MongoDB
+dbmaster --db logs --db-query $'GET orders/_search\n{ "size": 5 }'           # Elasticsearch
 ```
 
 The query runs on the server in the engine's own SQL dialect, not in DuckDB.
+MongoDB has no SQL, so on it the query is written in MongoDB's own
+language, as `mongosh` writes it, reads only; see
+[MongoDB](../usage/database-connections.md#mongodb) for what it reads.
+Elasticsearch and OpenSearch also take a search or count in their Query
+DSL, as Kibana's Dev Tools writes it; see
+[Elasticsearch and OpenSearch](../usage/database-connections.md#elasticsearch-and-opensearch).
 Output works like every other action: `-f tsv|csv|json` and `--rows`.
 
 To see the server's plan without running the statement, add `--explain`
-(PostgreSQL, MySQL / MariaDB, Databricks and BigQuery; one statement). The
+(PostgreSQL, YugabyteDB, MySQL / MariaDB, Databricks, BigQuery and
+MongoDB; one statement). The
 default is the steps in plain words, numbered in the order the server works
 through them; `-f json` or `-f csv` gives one row per step. Nothing is
 executed.
 
 ```bash
-octa --db warehouse --db-query "SELECT * FROM public.users WHERE id > 10" --explain -f json
+dbmaster --db warehouse --db-query "SELECT * FROM public.users WHERE id > 10" --explain -f json
 ```
 
 In the app: [Explain a query](../usage/sql.md#explain-a-query).
@@ -52,11 +89,38 @@ In the app: [Explain a query](../usage/sql.md#explain-a-query).
 ## Writing a file into a table
 
 ```bash
-octa --db warehouse --db-write-table staging.users users.parquet --db-write-mode replace
+dbmaster --db warehouse --db-write-table staging.users users.parquet --db-write-mode replace
 ```
 
 `--db-write-mode` is `create` (the default: error if the table exists),
-`replace` (drop and recreate) or `append` (insert into an existing table).
+`replace` (drop and recreate), `append` (insert into an existing table) or
+`update`.
+
+### Updating matching rows
+
+```bash
+dbmaster --db warehouse --db-write-table shop.items items.csv \
+     --db-write-mode update --db-key id
+```
+
+`update` changes the rows whose key is in the table already and adds the
+others. A row that is the same on both sides is not written, and columns that
+only the table has keep their values. The counts go to stderr:
+
+```text
+updated 3, added 5, unchanged 1200 in shop.items
+```
+
+`--db-key` names the columns that tell one row from another, several separated
+by commas. Without it the table's primary key is used. Snowflake, Databricks,
+BigQuery, Trino and Athena report none, so there `--db-key` is needed. The
+document stores and Cassandra match on their own id and take no other key; they
+do not compare, so no `unchanged` is printed. ClickHouse has no `update`.
+
+Nothing is written, and the exit code is not 0, when a key is empty, comes
+twice in the file or matches more than one row of the table. Unlike the app, the
+command line does not ask first. More on it under
+[Updating matching rows](../usage/working-with-databases.md#updating-matching-rows).
 
 ## Catalogs
 
@@ -65,13 +129,13 @@ schema. Pass it with `--db-catalog`:
 
 ```bash
 # list the catalogs
-octa --db warehouse --db-tables
+dbmaster --db warehouse --db-tables
 
 # list the tables inside one
-octa --db warehouse --db-tables --db-catalog sales_prod
+dbmaster --db warehouse --db-tables --db-catalog sales_prod
 
 # write into a table in one
-octa --db warehouse --db-write-table analytics.daily \
+dbmaster --db warehouse --db-write-table analytics.daily \
      --db-catalog sales_prod rows.parquet
 ```
 
@@ -82,7 +146,7 @@ engines `--db-catalog` is an error, because they have no catalog level.
 ## Copying a table between servers
 
 ```bash
-octa --db source_conn --db-copy analytics.orders \
+dbmaster --db source_conn --db-copy analytics.orders \
      --db-copy-to target_conn \
      --db-copy-target reporting.orders \
      --db-write-mode replace
@@ -91,8 +155,9 @@ octa --db source_conn --db-copy analytics.orders \
 The target table defaults to the source schema and table, so
 `--db-copy-target` is optional. On an engine with catalogs, name them with
 `--db-catalog` (source) and `--db-copy-target-catalog` (target). The target
-connection's **Allow writes** switch must be on. PostgreSQL, MySQL/MariaDB
-and Redshift copy directly server to server; the other engines stream through
+connection's **Allow writes** switch must be on. `--db-write-mode update` with
+`--db-key` works here too. PostgreSQL, MySQL/MariaDB,
+Redshift and YugabyteDB copy directly server to server; the other engines stream through
 Octa, exactly as the dialog's two lanes do (see
 [Copying a table between servers](../usage/working-with-databases.md#copying-a-table-between-servers)).
 
@@ -100,10 +165,10 @@ Octa, exactly as the dialog's two lanes do (see
 
 ```bash
 # every table of the schema, as Parquet
-octa --db warehouse --db-export sales --out-dir ./dump
+dbmaster --db warehouse --db-export sales --out-dir ./dump
 
 # two tables as CSV, replacing files that are already there
-octa --db warehouse --db-export sales --db-export-tables orders,customers \
+dbmaster --db warehouse --db-export sales --db-export-tables orders,customers \
      --out-dir ./dump --to csv --overwrite
 ```
 
@@ -122,7 +187,7 @@ make this server table match this file? It reads the table, compares it on the
 key columns you name, and prints one transaction. Nothing is written.
 
 ```bash
-octa --sync-sql users.csv --db prod --sync-table public.users --sync-on id > change.sql
+dbmaster --sync-sql users.csv --db prod --sync-table public.users --sync-on id > change.sql
 ```
 
 The script goes to stdout and the counts to stderr, so it pipes straight into a
@@ -143,10 +208,12 @@ no progress after the connection's timeout (default 60 seconds). Set it with
 
 ## See also
 
-- In the app: [Database Connections](../usage/database-connections.md) and
-  [Working with Databases](../usage/working-with-databases.md)
+- In the app: [Database Connections](../usage/database-connections.md),
+  [Working with Databases](../usage/working-with-databases.md), and
+  [Database overview](../usage/database-overview.md)
 - MCP: [`list_db_connections`](../mcp/tools/list_db_connections.md),
   [`list_db_tables`](../mcp/tools/list_db_tables.md),
+  [`database_overview`](../mcp/tools/database_overview.md),
   [`query_db`](../mcp/tools/query_db.md),
   [`write_db_table`](../mcp/tools/write_db_table.md),
   [`copy_db_table`](../mcp/tools/copy_db_table.md),

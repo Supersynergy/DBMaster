@@ -66,5 +66,5 @@ when that is not the whole table.
 
 ## Command line and MCP
 
-`octa --bands` (see [`--bands`](../cli/bands.md)) and the
+`dbmaster --bands` (see [`--bands`](../cli/bands.md)) and the
 [`number_bands`](../mcp/tools/number_bands.md) MCP tool do the same.

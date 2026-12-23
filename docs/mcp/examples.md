@@ -264,7 +264,7 @@ For very large filtered results, the model would likely:
 2. If reasonable, fetch with `limit: 0`.
 3. *(can't currently `convert` the SQL output directly; that's a
    v1 limitation.)* The user would manually save via the GUI or
-   use the CLI: `octa --sql IN -q 'SELECT ...' -f csv > out.csv`.
+   use the CLI: `dbmaster --sql IN -q 'SELECT ...' -f csv > out.csv`.
 
 **Model response**:
 
@@ -273,7 +273,7 @@ For very large filtered results, the model would likely:
 > directly. If you want this on disk, run from the terminal:
 >
 > ```bash
-> octa --sql ~/data/quarterly-sales.parquet -q "SELECT * FROM data WHERE region = 'EU'" -f csv > eu.csv
+> dbmaster --sql ~/data/quarterly-sales.parquet -q "SELECT * FROM data WHERE region = 'EU'" -f csv > eu.csv
 > ```
 
 ## Schema comparison

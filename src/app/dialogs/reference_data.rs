@@ -6,17 +6,17 @@ use std::time::Instant;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::DataTable;
-use octa::data::reference::currency::{CurrencySpec, Mark, Rates};
-use octa::data::reference::inflation::{Indices, InflationSpec};
-use octa::data::reference::names;
-use octa::data::reference::places::{self, KeyKind, Output, PlacesSpec};
-use octa::data::reference::{Computed, Pick, Rounding, Several, insert_columns};
-use octa::i18n::t;
-use octa::reference::{Dataset, ReferenceSettings, Request, lookup};
-use octa::ui::control_row::{control_grid, control_row, control_text_edit};
-use octa::ui::menu_entry::disabled_tip;
-use octa::ui::settings::{
+use dbmaster::data::DataTable;
+use dbmaster::data::reference::currency::{CurrencySpec, Mark, Rates};
+use dbmaster::data::reference::inflation::{Indices, InflationSpec};
+use dbmaster::data::reference::names;
+use dbmaster::data::reference::places::{self, KeyKind, Output, PlacesSpec};
+use dbmaster::data::reference::{Computed, Pick, Rounding, Several, insert_columns};
+use dbmaster::i18n::t;
+use dbmaster::reference::{Dataset, ReferenceSettings, Request, lookup};
+use dbmaster::ui::control_row::{control_grid, control_row, control_text_edit};
+use dbmaster::ui::menu_entry::disabled_tip;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -81,7 +81,7 @@ pub(crate) fn render_reference_errors(app: &mut OctaApp, ctx: &egui::Context) {
             ui.label(t("online.errors_intro"));
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for e in &app.reference_errors {
-                    octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                    dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
                 }
             });
         });
@@ -232,12 +232,12 @@ impl ReferenceState {
 
     /// Reload the code and month lists from what is stored.
     fn reload_lists(&mut self) {
-        let Ok(dir) = octa::reference::store::dir() else {
+        let Ok(dir) = dbmaster::reference::store::dir() else {
             return;
         };
         self.kreis_stored = [
-            octa::reference::sources::openplz::FILE,
-            octa::reference::sources::eurostat::MUNICIPALITIES,
+            dbmaster::reference::sources::openplz::FILE,
+            dbmaster::reference::sources::eurostat::MUNICIPALITIES,
         ]
         .iter()
         .any(|f| dir.join(f).exists());
@@ -250,7 +250,7 @@ impl ReferenceState {
             self.areas = names::labelled(&idx.areas(), names::country_label);
             self.months = idx.months();
         }
-        let all: Vec<String> = octa::reference::sources::geonames::COUNTRIES
+        let all: Vec<String> = dbmaster::reference::sources::geonames::COUNTRIES
             .iter()
             .map(|c| c.to_string())
             .collect();
@@ -838,10 +838,10 @@ pub(crate) fn render_reference_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 if let Some(why) = &why_not
                     && st.running.is_none()
                 {
-                    octa::ui::message::selectable_message(ui, ui.visuals().warn_fg_color, why);
+                    dbmaster::ui::message::selectable_message(ui, ui.visuals().warn_fg_color, why);
                 }
                 if let Some(e) = &st.error {
-                    octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                    dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
                 }
             });
         });

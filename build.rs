@@ -71,7 +71,7 @@ fn main() {
             .expect("run macOS SDK compiler");
         assert!(status.success(), "compile Finder document delegate");
         println!("cargo:rerun-if-changed=pkg/macos/open_documents.m");
-        println!("cargo:rustc-link-arg-bin=octa={}", out.display());
+        println!("cargo:rustc-link-arg-bin=dbmaster={}", out.display());
     }
     // With a `rerun-if-changed` line anywhere, cargo reruns this only for the
     // paths named, rather than for every file of the package.
@@ -93,15 +93,15 @@ fn main() {
 
     #[cfg(target_os = "windows")]
     {
-        println!("cargo:rerun-if-changed=windows/octa.exe.manifest");
-        println!("cargo:rerun-if-changed=assets/octa.ico");
+        println!("cargo:rerun-if-changed=windows/dbmaster.exe.manifest");
+        println!("cargo:rerun-if-changed=assets/dbmaster.ico");
         let mut res = winresource::WindowsResource::new();
-        res.set_manifest_file("windows/octa.exe.manifest");
-        res.set("ProductName", "Octa");
+        res.set_manifest_file("windows/dbmaster.exe.manifest");
+        res.set("ProductName", "DBMaster");
         res.set("FileDescription", "Multi-format data viewer and editor");
         res.set("LegalCopyright", "MIT License");
-        if std::path::Path::new("assets/octa.ico").exists() {
-            res.set_icon("assets/octa.ico");
+        if std::path::Path::new("assets/dbmaster.ico").exists() {
+            res.set_icon("assets/dbmaster.ico");
         }
         res.compile().expect("Failed to compile Windows resources");
     }

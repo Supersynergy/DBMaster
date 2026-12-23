@@ -7,12 +7,12 @@
 #   * builder  - full Rust toolchain + the GUI dev headers the crate needs to
 #                *compile* (gtk-sys / rfd / x11 bindings resolve at build time
 #                even though they are never dlopen'd in headless mode).
-#   * runtime  - gcr.io/distroless/cc-debian12: glibc + libstdc++ + libgcc only.
+#   * runtime  - gcr.io/distroless/cc-debian13: glibc + libstdc++ + libgcc only.
 #
 # Podman builds and runs this unchanged: `podman build` / `podman run`.
 
 # ---- builder ----------------------------------------------------------------
-FROM rust:1-bookworm AS builder
+FROM rust:1-trixie AS builder
 
 # build-essential: g++/make for the bundled DuckDB and rusqlite C/C++ sources.
 # The libgtk/xcb/xkb/fontconfig/freetype/ssl -dev packages satisfy the GUI
@@ -48,9 +48,9 @@ COPY LICENSE NOTICE THIRD_PARTY_LICENSES.md release_notes.md ./
 COPY licenses ./licenses
 
 # Release builds pass --build-arg OCTA_VERSION=X.Y.Z to stamp the binary's
-# embedded CARGO_PKG_VERSION (octa --version / About dialog). Local builds omit
+# embedded CARGO_PKG_VERSION (dbmaster --version / About dialog). Local builds omit
 # it and stay on the locked 0.0.0-dev placeholder. Sed'ing the version makes
-# Cargo.lock's octa entry stale, so --locked is only used in the unstamped
+# Cargo.lock's dbmaster entry stale, so --locked is only used in the unstamped
 # (local) path - the release path mirrors release.yml's plain build.
 ARG OCTA_VERSION=
 RUN if [ -n "$OCTA_VERSION" ]; then \
@@ -64,49 +64,50 @@ RUN if [ -n "$OCTA_VERSION" ]; then \
 # so the runtime stage needs exactly one COPY. liblzma is the only NEEDED
 # library beyond what distroless/cc ships (glibc, libstdc++, libgcc, libm);
 # cp resolves the versioned symlink to a real file. The licenses live under
-# /usr/share/octa, mirroring what install.sh ships alongside the binary.
+# /usr/share/dbmaster, mirroring what install.sh ships alongside the binary.
 #
 # distroless has no shell/useradd, so we hand-write a minimal passwd/group
-# defining a non-root `octa` user (uid 65532, the conventional distroless
+# defining a non-root `dbmaster` user (uid 65532, the conventional distroless
 # nonroot id) plus root, and give it a home dir. These land under /out/etc and
 # get merged over distroless's own passwd/group by the single COPY below
 # (other /etc files like the CA bundle are left untouched).
 RUN set -eux; \
-    mkdir -p /out/usr/local/bin /out/usr/share/octa /out/usr/lib/x86_64-linux-gnu \
-             /out/etc /out/home/octa /out/config; \
-    cp target/release/octa            /out/usr/local/bin/octa; \
-    cp THIRD_PARTY_LICENSES.md LICENSE NOTICE /out/usr/share/octa/; \
-    cp -r licenses                    /out/usr/share/octa/licenses; \
+    mkdir -p /out/usr/local/bin /out/usr/share/dbmaster /out/usr/lib/x86_64-linux-gnu \
+             /out/etc /out/home/dbmaster /out/config; \
+    cp target/release/dbmaster            /out/usr/local/bin/dbmaster; \
+    cp THIRD_PARTY_LICENSES.md LICENSE NOTICE /out/usr/share/dbmaster/; \
+    cp -r licenses                    /out/usr/share/dbmaster/licenses; \
     cp /usr/lib/x86_64-linux-gnu/liblzma.so.5 /out/usr/lib/x86_64-linux-gnu/liblzma.so.5; \
-    printf 'root:x:0:0:root:/root:/usr/sbin/nologin\nocta:x:65532:65532:octa:/home/octa:/usr/sbin/nologin\n' > /out/etc/passwd; \
+    printf 'root:x:0:0:root:/root:/usr/sbin/nologin\nocta:x:65532:65532:dbmaster:/home/dbmaster:/usr/sbin/nologin\n' > /out/etc/passwd; \
     printf 'root:x:0:\nocta:x:65532:\n' > /out/etc/group; \
-    chown -R 65532:65532 /out/home/octa /out/config
+    chown -R 65532:65532 /out/home/dbmaster /out/config
 
 # ---- runtime ----------------------------------------------------------------
 # Tagged `nonroot` rather than left untagged: an untagged base means `latest`,
 # which makes the build unreproducible from one day to the next. The tag also
 # matches how the image is run - as uid 65532, set below.
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian13:nonroot
 
 # Single copy of the pre-assembled tree (binary + liblzma + licenses + the
-# octa user's passwd/group/home). COPY --from preserves the builder's uid/gid,
-# so /home/octa stays owned by 65532.
+# dbmaster user's passwd/group/home). COPY --from preserves the builder's uid/gid,
+# so /home/dbmaster stays owned by 65532.
 COPY --from=builder /out/ /
 
-# Run as the non-root `octa` user so the container never executes as root.
-# HOME points at the owned home dir so config lookups (~/.config/octa) resolve
+# Run as the non-root `dbmaster` user so the container never executes as root.
+# HOME points at the owned home dir so config lookups (~/.config/dbmaster) resolve
 # even if OCTA_CONFIG_DIR is overridden to nothing.
 #
-# Spelled numerically (65532 is the `octa` user written above): a name has to
+# Spelled numerically (65532 is the `dbmaster` user written above): a name has to
 # be resolved through the image's passwd, which a host-side tool inspecting the
 # image cannot do, and Kubernetes' `runAsNonRoot` check rejects a container
 # whose USER it cannot prove is non-zero.
 USER 65532:65532
-ENV HOME=/home/octa
+ENV HOME=/home/dbmaster
 
 # One obvious place to mount settings.toml, instead of a nested
-# ~/.config/octa. Everything Octa persists (saved cloud / database
-# connections, MCP row + cell caps, chat profiles) lives in this one file, so
+# ~/.config/octa. Everything Octa persists (settings.toml with the saved
+# cloud / database connections, MCP row + cell caps and chat profiles, beside
+# it cache/ with the downloaded models) lives in this one folder, so
 # `-v ./octa-config:/config` is all it takes to make a container's setup
 # survive `docker run --rm`. Unmounted, the directory exists and is writable,
 # so the container still works; the settings just do not outlive it.
@@ -122,6 +123,6 @@ ENV OCTA_CONFIG_DIR=/config
 # secret store if the plaintext matters to you.
 ENV OCTA_NO_KEYRING=1
 
-# No default action flag: `docker run octa --mcp` starts the MCP server,
-# `docker run octa --schema /data/file.parquet` runs a one-shot CLI action.
-ENTRYPOINT ["/usr/local/bin/octa"]
+# No default action flag: `docker run dbmaster --mcp` starts the MCP server,
+# `docker run dbmaster --schema /data/file.parquet` runs a one-shot CLI action.
+ENTRYPOINT ["/usr/local/bin/dbmaster"]

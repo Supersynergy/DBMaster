@@ -1,13 +1,13 @@
-//! `octa --anonymize SPEC FILE` - sanitise columns per a JSON spec file and
+//! `dbmaster --anonymize SPEC FILE` - sanitise columns per a JSON spec file and
 //! print the result. Never mutates the input file in place (always emits the
-//! new-table form). The spec mirrors [`octa::data::transform::AnonSpec`] but
+//! new-table form). The spec mirrors [`dbmaster::data::transform::AnonSpec`] but
 //! addresses columns by **name**; [`anonymize_by_name`] resolves them.
 
 use std::path::PathBuf;
 
 use serde::Deserialize;
 
-use octa::data::transform::{NamedAnonRule, anonymize_by_name};
+use dbmaster::data::transform::{NamedAnonRule, anonymize_by_name};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -25,7 +25,7 @@ struct NamedSpec {
 }
 
 pub fn run(spec_path: PathBuf, file: PathBuf, format: OutputFormat) -> anyhow::Result<()> {
-    let spec_text = std::fs::read_to_string(&spec_path)
+    let spec_text = dbmaster::data::encoding::read_to_string_detected(&spec_path)
         .map_err(|e| anyhow::anyhow!("reading spec {}: {e}", spec_path.display()))?;
     let named: NamedSpec = serde_json::from_str(&spec_text)
         .map_err(|e| anyhow::anyhow!("parsing spec {}: {e}", spec_path.display()))?;

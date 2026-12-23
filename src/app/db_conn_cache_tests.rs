@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use octa::data::DataTable;
-use octa::db::{DbAuth, DbEngine, DbWriteMode, DbWriteReport};
+use dbmaster::data::DataTable;
+use dbmaster::db::{DbAuth, DbEngine, DbWriteMode, DbWriteReport};
 
 use super::*;
 
@@ -61,8 +61,11 @@ fn test_conn() -> DbConnection {
         athena_workgroup: None,
         athena_output_location: None,
         datetimeoffset_as_timestamp: false,
+        billing_project: None,
+        srv: false,
+        auth_database: None,
         ssh: None,
-        query_timeout_secs: octa::db::DEFAULT_QUERY_TIMEOUT_SECS,
+        query_timeout_secs: dbmaster::db::DEFAULT_QUERY_TIMEOUT_SECS,
         tls: Default::default(),
         tunnel_port: None,
     }
@@ -164,5 +167,33 @@ fn invalidate_and_clear_drop_entries() {
     cache
         .with_conn(&conn, None, None, |c| c.query("x"))
         .unwrap();
+    assert_eq!(connects.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn relationship_source_tag_binds_to_the_actual_connector_not_the_settings_id() {
+    let (cache, connects) = fake_cache(0);
+    let first = test_conn();
+    let access = |conn| {
+        cache
+            .with_tagged(conn, None, None, |c| c.query("x"))
+            .unwrap()
+            .1
+    };
+    let a = access(&first);
+    assert_eq!(cache.current_tag(&first), Some(a));
+    assert_eq!(access(&first), a);
+    let mut second = first.clone();
+    second.host = "new-endpoint".into();
+    second.database = "other-database".into();
+    assert_eq!(second.id, first.id);
+    assert_eq!(cache.current_tag(&second), None);
+    let b = access(&second);
+    assert_ne!(a, b);
+    assert_eq!(cache.current_tag(&first), None);
+    assert_eq!(cache.current_tag(&second), Some(b));
+    cache.clear();
+    assert_eq!(cache.current_tag(&second), None);
+    assert_ne!(access(&second), b);
     assert_eq!(connects.load(Ordering::SeqCst), 3);
 }

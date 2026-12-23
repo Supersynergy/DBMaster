@@ -5,10 +5,9 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use crate::ui::settings::AppSettings;
 use anyhow::{Context, Result, bail};
 use eframe::egui;
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 #[derive(Default)]
 pub(super) struct VoiceInput {
@@ -30,7 +29,7 @@ fn local_command(program: &str) -> Result<Command> {
         paths.push(PathBuf::from(home).join(".local/bin"));
     }
     paths.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-    let mut cmd = Command::new(program);
+    let mut cmd = dbmaster::platform::tool_command(program);
     cmd.env("PATH", std::env::join_paths(paths)?);
     Ok(cmd)
 }
@@ -102,7 +101,7 @@ fn record(wav: &Path, stop: Receiver<()>, cancel: &Receiver<()>) -> Result<()> {
     let status = run_owned(&mut recorder, cancel, Duration::from_secs(70), Some(&stop))
         .context("Record the default microphone with ffmpeg")?;
     if !status.success() {
-        bail!("Microphone recording failed ({status}). Check microphone access for Octa.");
+        bail!("Microphone recording failed ({status}). Check microphone access for DBMaster.");
     }
     Ok(())
 }
@@ -112,10 +111,12 @@ fn transcribe(audio: &Path, directory: &Path, cancel: &Receiver<()>) -> Result<S
     let transcript = if mlx {
         transcribe_mlx(audio, directory, cancel)?
     } else {
-        let config =
-            AppSettings::config_dir().context("Locate the Octa configuration directory")?;
-        let model = config.join("parakeet-ultra-Q8_0.gguf");
-        let runner = config.join("parakeet-ultra");
+        let (Some(model), Some(runner)) = (
+            dbmaster::config_paths::voice_model_file(),
+            dbmaster::config_paths::voice_runner(),
+        ) else {
+            bail!("Locate the DBMaster configuration directory");
+        };
         if !model.is_file() || !runner.is_file() {
             bail!("Set up the local Parakeet Ultra Q8_0 model and runner. See Help > Voice input.");
         }
@@ -134,7 +135,10 @@ fn transcribe(audio: &Path, directory: &Path, cancel: &Receiver<()>) -> Result<S
         // Files leave the child free to write while the worker watches cancellation.
         let transcript = directory.join("transcript.txt");
         let diagnostic = directory.join("diagnostic.txt");
-        let mut command = Command::new(runner);
+        let runner = runner
+            .to_str()
+            .context("Read the path of the local Parakeet Ultra runner")?;
+        let mut command = dbmaster::platform::tool_command(runner);
         command
             .arg(model)
             .arg(pcm)
@@ -170,7 +174,7 @@ fn transcribe_mlx(audio: &Path, directory: &Path, cancel: &Receiver<()>) -> Resu
         ])
         .arg(directory);
     if std::env::var_os("PARAKEET_MODEL").is_none()
-        && let Some(model) = AppSettings::config_dir().map(|dir| dir.join("parakeet-model"))
+        && let Some(model) = dbmaster::config_paths::voice_mlx_model_dir()
         && model.is_dir()
     {
         cmd.arg("--model").arg(model);
@@ -281,13 +285,13 @@ impl VoiceInput {
             ui.spinner().on_hover_text(t("chat.voice_hint"));
         } else {
             let atoms = if label == "🎙" {
-                egui::Atoms::new(octa::ui::icons::icon_image(
+                egui::Atoms::new(dbmaster::ui::icons::icon_image(
                     ui,
-                    octa::ui::icons::Icon::Microphone,
+                    dbmaster::ui::icons::Icon::Microphone,
                 ))
             } else {
                 egui::Atoms::new((
-                    octa::ui::icons::icon_image(ui, octa::ui::icons::Icon::Microphone),
+                    dbmaster::ui::icons::icon_image(ui, dbmaster::ui::icons::Icon::Microphone),
                     label,
                 ))
             };

@@ -483,6 +483,7 @@ fn frame_with_font(
             folder_compare_labels: None,
             header_row_unavailable: None,
             hide_rows_unavailable: None,
+            rows_behind_unavailable: &|_, _, _| None,
             column_filters: &empty_filters,
             hidden_columns: &empty_cols,
             thousands_separators: false,
@@ -1191,7 +1192,7 @@ fn a_read_only_tab_keeps_every_way_of_reading_and_no_edit() {
         ctx_paste: true,
         paste_text: Some("x".into()),
         rename_column: Some((0, "x".into())),
-        change_col_type: Some((0, crate::data::retype::TargetType::ALL[0])),
+        change_col_type: Some((vec![0], crate::data::retype::TargetType::ALL[0])),
         ctx_use_header_rows: Some((0, 0)),
         sort_rows_asc_by: Some(1),
         ctx_copy: true,
@@ -1619,10 +1620,30 @@ fn row_grip_drops_on_the_lower_half_of_a_filtered_data_row() {
 
 #[test]
 fn domain_cell_opens_from_command_click_and_context_menu() {
+    assert_link_opens(None);
+}
+
+#[test]
+fn xlsx_label_link_is_underlined_and_opens_from_both_actions() {
+    assert_link_opens(Some("Projekt ↗"));
+}
+
+fn assert_link_opens(label: Option<&str>) {
     let ctx = egui::Context::default();
     let mut table = scrollable_table();
-    table.columns[0].name = "Domain".into();
-    table.rows[0][0] = crate::data::CellValue::String("example.org".into());
+    if let Some(label) = label {
+        let mut origin =
+            crate::data::SheetOrigin::at("Engines", (0, 0), table.row_count(), table.col_count());
+        let value = crate::data::CellValue::String(label.into());
+        origin
+            .hyperlinks
+            .insert((1, 0), (value.clone(), "https://example.org".into()));
+        table.sheet_origin = Some(origin);
+        table.rows[0][0] = value;
+    } else {
+        table.columns[0].name = "Domain".into();
+        table.rows[0][0] = crate::data::CellValue::String("example.org".into());
+    }
     let mut state = TableViewState::default();
     let mut frame = |events| {
         frame_with(
@@ -1655,7 +1676,10 @@ fn domain_cell_opens_from_command_click_and_context_menu() {
             |c| matches!(c, egui::OutputCommand::OpenUrl(url) if url.url == "https://example.org"),
         )
     };
-    frame(vec![]);
+    let first = frame(vec![]);
+    if let Some(label) = label {
+        assert!(first.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label && t.galley.job.sections.iter().any(|section|section.format.underline.width>0.0))));
+    }
     frame(vec![
         egui::Event::PointerMoved(cell),
         egui::Event::ModifiersChanged(command),
@@ -1807,6 +1831,8 @@ fn fit_all_columns_shows_titles_types_and_far_values_whole() {
     use crate::data::{CellValue, ColumnInfo};
     let title = "WWW MMM Quarterly Gross Margin WWW";
     let long_type = "Timestamp(Microsecond, Some(\"Europe/Berlin\"))";
+    // The header shows only the zone.
+    let shown_type = "Timestamp(Europe/Berlin)";
     let far = "a value that only turns up six thousand rows down the table";
     let ctx = egui::Context::default();
     let mut table = DataTable::empty();
@@ -1843,7 +1869,7 @@ fn fit_all_columns_shows_titles_types_and_far_values_whole() {
         out = Some(run_frame(&ctx, &mut table, &mut state, Vec::new()));
     }
     let shapes = out.unwrap().shapes;
-    for text in [title, long_type] {
+    for text in [title, shown_type] {
         let (painted, clip) = shapes
             .iter()
             .find_map(|c| match &c.shape {
@@ -2115,7 +2141,9 @@ fn focus_guides_disappear_for_hidden_and_filtered_active_cells() {
     assert_eq!(painted_focus_rails(&initial).len(), 2);
     let cell = painted_focus_outline(&initial);
     assert_eq!(cell.len(), 1);
-    assert!(painted_row(&initial, 3));
+    assert!(initial.shapes.iter().any(|item| matches!(
+        &item.shape, egui::Shape::Text(text) if text.galley.text() == "r3c0"
+    )));
     let no_row = frame(&mut table, &mut state, missing.as_slice(), &shown);
     assert!(painted_focus_rails(&no_row).is_empty());
     let no_column = frame(&mut table, &mut state, rows.as_slice(), &hidden);
@@ -2278,6 +2306,80 @@ fn cell_context_filters_the_clicked_value_even_in_a_filtered_readonly_table() {
 }
 
 #[test]
+fn context_colour_filter_uses_clicked_source_row_and_honours_manual_precedence() {
+    use crate::data::CellValue;
+    use crate::data::conditional_format::CondRule;
+    let ctx = egui::Context::default();
+    let mut table = scrollable_table();
+    table.rows[3][0] = CellValue::String("Overdue".into());
+    table.set_mark(MarkKey::Cell(3, 0), MarkColor::Blue);
+    let marks = table.marks.clone();
+    let rules = [CondRule {
+        column: Some(0),
+        whole_row: true,
+        value: "Overdue".into(),
+        color: MarkColor::Red,
+        ..CondRule::new()
+    }];
+    let mut state = TableViewState::default();
+    let mut results = Vec::new();
+    let mut frame = |events| {
+        frame_with(
+            &ctx,
+            &mut table,
+            &mut state,
+            events,
+            None,
+            |ui, table, state, cx| {
+                let cx = TableCtx {
+                    filtered_rows: &[3, 7],
+                    conditional_format_rules: &rules,
+                    readonly: true,
+                    ..cx
+                };
+                let action = draw_table(ui, table, state, cx).without_edits();
+                if let Some(result) = action.colour_filter {
+                    results.push(result);
+                }
+            },
+        )
+    };
+    let pos = egui::pos2(80.0, HEADER_HEIGHT + base_row_height(13.0) / 2.0);
+    let pointer = |pos, button, pressed| egui::Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(vec![]);
+    frame(vec![
+        egui::Event::PointerMoved(pos),
+        pointer(pos, egui::PointerButton::Secondary, true),
+    ]);
+    frame(vec![pointer(pos, egui::PointerButton::Secondary, false)]);
+    let output = frame(vec![]);
+    let label = crate::i18n::t("facet.by_colour");
+    let point = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => {
+                Some(text.pos + text.galley.size() / 2.0)
+            }
+            _ => None,
+        })
+        .expect("Filter by colour is available in the cell menu");
+    frame(vec![egui::Event::PointerMoved(point)]);
+    frame(vec![pointer(point, egui::PointerButton::Primary, true)]);
+    frame(vec![pointer(point, egui::PointerButton::Primary, false)]);
+    frame(vec![]);
+    assert_eq!(results, [(0, MarkColor::Blue)]);
+    assert_eq!(state.selected_cell, Some((3, 0)));
+    assert!(table.edits.is_empty());
+    assert_eq!(table.marks, marks);
+}
+
+#[test]
 fn quick_facet_never_uses_binary_preview_or_a_remote_formatted_number() {
     use crate::data::CellValue;
     let mut table = scrollable_table();
@@ -2301,5 +2403,361 @@ fn quick_facet_never_uses_binary_preview_or_a_remote_formatted_number() {
     assert_eq!(
         cell_filter_value(&table, 0, 0, false),
         Err("facet.from_cell_list_hint")
+    );
+}
+
+#[test]
+fn lead_contact_click_hands_off_only_on_explicit_action_even_in_readonly() {
+    let ctx = egui::Context::default();
+    let mut table = scrollable_table();
+    table.columns[0].name = "email".into();
+    table.rows[0][0] = crate::data::CellValue::String("sales+leads@example.org".into());
+    let mut state = TableViewState::default();
+    let mut frame = |events| {
+        let mut request = None;
+        let out = frame_with(
+            &ctx,
+            &mut table,
+            &mut state,
+            events,
+            None,
+            |ui, table, state, mut cx| {
+                cx.clickable_links = true;
+                cx.readonly = true;
+                request = draw_table(ui, table, state, cx)
+                    .without_edits()
+                    .open_contact;
+            },
+        );
+        (out, request)
+    };
+    let cell = egui::pos2(82.0, HEADER_HEIGHT + base_row_height(13.0) * 0.5);
+    let plain = egui::Modifiers::NONE;
+    let command = egui::Modifiers {
+        command: true,
+        mac_cmd: true,
+        ..plain
+    };
+    let button = |button, pressed, modifiers| egui::Event::PointerButton {
+        pos: cell,
+        button,
+        pressed,
+        modifiers,
+    };
+    frame(vec![]);
+    frame(vec![
+        egui::Event::PointerMoved(cell),
+        button(egui::PointerButton::Primary, true, plain),
+    ]);
+    assert!(
+        frame(vec![button(egui::PointerButton::Primary, false, plain)])
+            .1
+            .is_none()
+    );
+    frame(vec![
+        egui::Event::ModifiersChanged(command),
+        button(egui::PointerButton::Primary, true, command),
+    ]);
+    let (out, uri) = frame(vec![button(egui::PointerButton::Primary, false, command)]);
+    assert_eq!(uri.as_deref(), Some("mailto:sales+leads@example.org"));
+    assert!(
+        !out.platform_output
+            .commands
+            .iter()
+            .any(|c| matches!(c, egui::OutputCommand::OpenUrl(_)))
+    );
+    assert!(table.edits.is_empty());
+    assert_eq!(
+        table.rows[0][0],
+        crate::data::CellValue::String("sales+leads@example.org".into())
+    );
+}
+
+#[test]
+fn lead_contact_list_requires_choosing_one_number_from_the_cell_menu() {
+    let ctx = egui::Context::default();
+    let mut table = scrollable_table();
+    table.columns[0].name = "phones_found".into();
+    let original = crate::data::CellValue::Nested(r#"["+49 89 123456","089 456789"]"#.into());
+    table.rows[0][0] = original.clone();
+    let mut state = TableViewState::default();
+    let mut frame = |events| {
+        let mut request = None;
+        let out = frame_with(
+            &ctx,
+            &mut table,
+            &mut state,
+            events,
+            None,
+            |ui, table, state, mut cx| {
+                cx.clickable_links = true;
+                request = draw_table(ui, table, state, cx).open_contact;
+            },
+        );
+        (out, request)
+    };
+    let cell = egui::pos2(82.0, HEADER_HEIGHT + base_row_height(13.0) * 0.5);
+    let plain = egui::Modifiers::NONE;
+    let command = egui::Modifiers {
+        command: true,
+        mac_cmd: true,
+        ..plain
+    };
+    let press = |pos, button, pressed, modifiers| egui::Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers,
+    };
+    frame(vec![]);
+    frame(vec![
+        egui::Event::PointerMoved(cell),
+        egui::Event::ModifiersChanged(command),
+        press(cell, egui::PointerButton::Primary, true, command),
+    ]);
+    assert!(
+        frame(vec![press(
+            cell,
+            egui::PointerButton::Primary,
+            false,
+            command
+        )])
+        .1
+        .is_none()
+    );
+    frame(vec![
+        egui::Event::ModifiersChanged(plain),
+        press(cell, egui::PointerButton::Secondary, true, plain),
+    ]);
+    frame(vec![press(
+        cell,
+        egui::PointerButton::Secondary,
+        false,
+        plain,
+    )]);
+    let (out, request) = frame(vec![]);
+    assert!(request.is_none());
+    let text = |number: &str| {
+        out.shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text().ends_with(number) => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("No contact action for {number}"))
+    };
+    let _ = text("+49 89 123456");
+    let second = text("089 456789");
+    frame(vec![egui::Event::PointerMoved(second)]);
+    frame(vec![press(
+        second,
+        egui::PointerButton::Primary,
+        true,
+        plain,
+    )]);
+    assert_eq!(
+        frame(vec![press(
+            second,
+            egui::PointerButton::Primary,
+            false,
+            plain
+        )])
+        .1
+        .as_deref(),
+        Some("tel:089456789")
+    );
+    assert_eq!(table.rows[0][0], original);
+    assert!(table.edits.is_empty());
+}
+
+#[test]
+fn lead_row_links_follow_the_visible_source_row_and_allow_keyboard_choice() {
+    use egui::accesskit::{Action, ActionRequest, NodeId, Role, TreeId};
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut table = scrollable_table();
+    table.columns[0].name = "email".into();
+    table.rows[0][0] = crate::data::CellValue::String("wrong@example.org".into());
+    table.rows[1][0] = crate::data::CellValue::String("visible@example.org".into());
+    table.columns[1].name = "Website".into();
+    table.rows[1][1] = crate::data::CellValue::String("example.org".into());
+    let mut state = TableViewState::default();
+    let mut frame = |events| {
+        let mut request = None;
+        let out = frame_with(
+            &ctx,
+            &mut table,
+            &mut state,
+            events,
+            None,
+            |ui, table, state, mut cx| {
+                cx.filtered_rows = &[1];
+                cx.clickable_links = true;
+                cx.readonly = true;
+                request = draw_table(ui, table, state, cx)
+                    .without_edits()
+                    .open_contact;
+            },
+        );
+        (
+            out.platform_output.accesskit_update.unwrap(),
+            request,
+            out.platform_output.commands,
+        )
+    };
+    let point = egui::pos2(13.0, HEADER_HEIGHT + base_row_height(13.0) * 0.5);
+    let press = |pressed| egui::Event::PointerButton {
+        pos: point,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(vec![]);
+    frame(vec![egui::Event::PointerMoved(point), press(true)]);
+    frame(vec![press(false)]);
+    let (menu, request, commands) = frame(vec![]);
+    assert!(
+        commands
+            .iter()
+            .all(|c| !matches!(c, egui::OutputCommand::OpenUrl(_)))
+    );
+    assert!(request.is_none());
+    let choose = |tree: &egui::accesskit::TreeUpdate, label: &str| {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == Role::Button && node.label().is_some_and(|s| s.starts_with(label))
+            })
+            .unwrap_or_else(|| panic!("Missing menu action: {label}"))
+            .0
+    };
+    let group = format!(
+        "{} / {}",
+        crate::i18n::t("fake_kind.email"),
+        crate::i18n::t("fake_kind.phone")
+    );
+    let _web = choose(&menu, &crate::i18n::t("report.open"));
+    let select = |action, target_node: NodeId| {
+        egui::Event::AccessKitActionRequest(ActionRequest {
+            action,
+            target_node,
+            target_tree: TreeId::ROOT,
+            data: None,
+        })
+    };
+    frame(vec![select(Action::Click, choose(&menu, &group))]);
+    let (choices, request, _) = frame(vec![]);
+    assert!(request.is_none());
+    assert!(!choices.nodes.iter().any(|(_, node)| {
+        node.label()
+            .is_some_and(|label| label.contains("wrong@example.org"))
+    }));
+    let mail = choose(
+        &choices,
+        &format!("{}: visible@example.org", crate::i18n::t("fake_kind.email")),
+    );
+    assert_eq!(frame(vec![select(Action::Focus, mail)]).0.focus, mail);
+    let enter = egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    assert_eq!(
+        frame(vec![enter]).1.as_deref(),
+        Some("mailto:visible@example.org")
+    );
+    frame(vec![egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    // The user's second explicit action on the same filtered row is a
+    // browser request, never a second call or email.
+    frame(vec![egui::Event::PointerMoved(point), press(true)]);
+    frame(vec![press(false)]);
+    let (menu, _, _) = frame(vec![]);
+    frame(vec![select(
+        Action::Click,
+        choose(&menu, &crate::i18n::t("report.open")),
+    )]);
+    let (sites, request, _) = frame(vec![]);
+    assert!(request.is_none());
+    let site = choose(&sites, "https://example.org");
+    let (_, request, commands) = frame(vec![select(Action::Click, site)]);
+    assert!(request.is_none());
+    assert_eq!(
+        commands
+            .iter()
+            .filter(
+                |c| matches!(c,egui::OutputCommand::OpenUrl(url) if url.url=="https://example.org")
+            )
+            .count(),
+        1
+    );
+
+    assert!(table.edits.is_empty());
+}
+
+#[test]
+fn short_virtual_page_does_not_scroll_on_first_paint() {
+    let ctx = egui::Context::default();
+    let mut table = scrollable_table();
+    table.rows.truncate(100);
+    table.total_rows = Some(350);
+    let mut state = TableViewState::default();
+    state.set_virtual_rows(Some((0, 350)));
+    let mut needs_more = false;
+    frame_with(
+        &ctx,
+        &mut table,
+        &mut state,
+        vec![],
+        None,
+        |ui, table, state, cx| {
+            needs_more = draw_table(ui, table, state, cx).needs_more_rows;
+        },
+    );
+    assert!(
+        !needs_more,
+        "do not replace the first page before anyone scrolls"
+    );
+    state.scroll_to_row(99);
+    frame_with(
+        &ctx,
+        &mut table,
+        &mut state,
+        vec![],
+        None,
+        |ui, table, state, cx| {
+            needs_more = draw_table(ui, table, state, cx).needs_more_rows;
+        },
+    );
+    assert!(
+        needs_more,
+        "request a new page when the loaded end is reached"
+    );
+
+    table.rows.truncate(20);
+    state.scroll_y = 0.0;
+    state.set_virtual_rows(Some((75, 350)));
+    frame_with(
+        &ctx,
+        &mut table,
+        &mut state,
+        vec![],
+        None,
+        |ui, table, state, cx| {
+            let action = draw_table(ui, table, state, cx);
+            assert!(
+                !action.needs_more_rows && !action.needs_previous_rows,
+                "a virtual page fitting the viewport stays put without an input"
+            );
+        },
     );
 }

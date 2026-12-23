@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::ColumnInfo;
+use dbmaster::data::ColumnInfo;
 use std::collections::HashSet;
 
 fn tab_with_columns(names: &[&str]) -> TabState {
@@ -101,7 +101,7 @@ fn a_database_tab_saves_in_place_even_without_a_source_path() {
         catalog: None,
         schema: "public".to_string(),
         table: "people".to_string(),
-        identity: Some(octa::db::write_back::RowIdentity::Key(vec![
+        identity: Some(dbmaster::db::write_back::RowIdentity::Key(vec![
             "id".to_string(),
         ])),
     });
@@ -122,9 +122,9 @@ fn deleting_a_column_renumbers_the_filters_that_follow_it() {
         .insert(2, HashSet::from(["active".to_string()]));
     tab.hidden_columns.insert(1);
     tab.predicate_filters
-        .push(octa::data::predicate_filter::PredicateFilter {
+        .push(dbmaster::data::predicate_filter::PredicateFilter {
             col: 2,
-            op: octa::data::conditional_format::CondOp::Eq,
+            op: dbmaster::data::conditional_format::CondOp::Eq,
             value: "active".into(),
             case_sensitive: false,
         });
@@ -190,7 +190,7 @@ fn git_location_follows_the_file_when_a_blank_tab_is_reused() {
     }
     let file = dir.path().join("p.csv");
     std::fs::write(&file, "a\n1\n").unwrap();
-    let mut tab = TabState::new(octa::data::SearchMode::default());
+    let mut tab = TabState::new(dbmaster::data::SearchMode::default());
     assert_eq!(tab.git_location(), None, "the blank tab has no file");
     tab.table.source_path = Some(file.to_string_lossy().into_owned());
     assert_eq!(

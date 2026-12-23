@@ -1,7 +1,7 @@
-//! Tests for `octa::data::unique_columns::find_unique_columns`.
+//! Tests for `dbmaster::data::unique_columns::find_unique_columns`.
 
-use octa::data::unique_columns::{MAX_COMBO_SIZE, find_unique_columns};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::unique_columns::{MAX_COMBO_SIZE, find_unique_columns};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 fn build(columns: &[(&str, &str)], rows: Vec<Vec<CellValue>>) -> DataTable {
     DataTable {
@@ -217,5 +217,5 @@ fn compound_unique_keys_match_find_duplicates_even_with_control_characters() {
     assert_eq!(result.combos.len(), 1);
     assert_eq!(result.combos[0].distinct_count, 4);
     assert!(result.combos[0].is_unique);
-    assert!(octa::data::duplicates::find_duplicate_rows(&t, &[0, 1]).is_empty());
+    assert!(dbmaster::data::duplicates::find_duplicate_rows(&t, &[0, 1]).is_empty());
 }

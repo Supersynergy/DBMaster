@@ -1,6 +1,6 @@
-use octa::data::CellValue;
-use octa::formats::FormatReader;
-use octa::formats::toml_reader::*;
+use dbmaster::data::CellValue;
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::toml_reader::*;
 use serde_json::json;
 
 #[test]
@@ -82,8 +82,8 @@ fn toml_local_times_are_a_time_column_and_write_back_as_local_times() {
 
 #[test]
 fn a_time_column_with_an_empty_row_reads_back_as_time() {
-    use octa::data::times::TimeKind;
-    use octa::data::{ColumnInfo, DataTable};
+    use dbmaster::data::times::TimeKind;
+    use dbmaster::data::{ColumnInfo, DataTable};
     let t = DataTable {
         columns: vec![
             ColumnInfo {

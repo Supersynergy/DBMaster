@@ -5,18 +5,19 @@
 use eframe::egui;
 
 use super::state::{OctaApp, UpdateState};
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
 impl eframe::App for OctaApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        dbmaster::ui::theme::apply_motion(&ctx, self.settings.reduce_motion);
         // `cfg!` rather than `#[cfg]`: the branch stays type-checked on the
         // Linux CI even though only Windows runs it.
         if cfg!(windows) && std::mem::take(&mut self.taskbar_icon_pending) {
             let icon = super::init::render_icon(self.resolved_icon.svg_source());
-            octa::platform::set_taskbar_icon(&*frame, &icon.rgba, icon.width, icon.height);
+            dbmaster::platform::set_taskbar_icon(&*frame, &icon.rgba, icon.width, icon.height);
         }
         #[cfg(target_os = "macos")]
         {
@@ -43,53 +44,8 @@ impl eframe::App for OctaApp {
         // CLI args), and missing pinned paths are pruned from settings so
         // the list doesn't keep failing.
         if !self.initial_files.is_empty() || !self.startup_pin_load_done {
-            let files = std::mem::take(&mut self.initial_files);
-            let already: std::collections::HashSet<std::path::PathBuf> =
-                files.iter().cloned().collect();
-            let mut to_enqueue = files;
-            let mut pruned = false;
-            let mut surviving = Vec::with_capacity(self.settings.pinned_tabs.len());
-            for path_str in std::mem::take(&mut self.settings.pinned_tabs) {
-                let path = std::path::PathBuf::from(&path_str);
-                if path.exists() {
-                    if !already.contains(&path) {
-                        to_enqueue.push(path);
-                    }
-                    surviving.push(path_str);
-                } else if std::fs::read_dir(
-                    // A bare file name has an empty parent, which means the
-                    // working directory.
-                    path.parent()
-                        .filter(|p| !p.as_os_str().is_empty())
-                        .unwrap_or(std::path::Path::new(".")),
-                )
-                .is_ok()
-                {
-                    // The folder is there and readable, so the file really is
-                    // gone.
-                    pruned = true;
-                } else {
-                    // The folder is not reachable: an unmounted NAS, a volume
-                    // still locked at login, a slow autofs mount. "Missing" is
-                    // not the same as "deleted", and this prune is persisted
-                    // on frame one with no undo.
-                    surviving.push(path_str);
-                }
-            }
-            self.settings.pinned_tabs = surviving;
-            if pruned {
-                self.settings.save();
-            }
-            // Last session's tabs join the queue after the command line and
-            // the pinned ones; the same path is opened once.
-            for path in self.restore_session(&ctx) {
-                if !to_enqueue.contains(&path) {
-                    to_enqueue.push(path);
-                }
-            }
-            if !to_enqueue.is_empty() {
-                self.enqueue_open_files(to_enqueue);
-            }
+            let files = self.files_to_open_at_start(&ctx);
+            self.enqueue_open_files(files);
             self.startup_pin_load_done = true;
         }
 
@@ -114,7 +70,8 @@ impl eframe::App for OctaApp {
         // (MSIX) copy runs it too: the Store installs updates on its own
         // schedule, days late at times, so the user wants to hear of a
         // release and go fetch it (user's call 2026-10-30).
-        if !self.startup_update_started
+        if option_env!("DBMASTER_RELEASE_BUILD").is_none()
+            && !self.startup_update_started
             && self.settings.check_updates_on_start
             && env!("CARGO_PKG_VERSION") != "0.0.0-dev"
         {
@@ -128,11 +85,14 @@ impl eframe::App for OctaApp {
             self.reference_started = true;
             self.reference_jobs.set_repaint(ctx.clone());
             self.settings_dialog.reference_jobs = Some(self.reference_jobs.clone());
+            self.ocr_work.set_repaint(ctx.clone());
+            self.settings_dialog.ocr_work = Some(self.ocr_work.clone());
             self.reference_jobs.start_due(&self.settings.reference);
         }
         self.reference_errors
             .extend(self.reference_jobs.take_errors());
         self.reference_jobs.take_finished();
+        self.drive_ocr();
         // Workers spawned from paths that carry no context (a cloud save-back
         // starts three calls below `save_tab`) borrow this one to wake the UI.
         if self.cloud_browser.repaint.is_none() {
@@ -141,9 +101,9 @@ impl eframe::App for OctaApp {
 
         // Recording a binding takes the keyboard away from every shortcut for
         // that frame - see `ui::shortcuts::set_capture_mode`.
-        octa::ui::shortcuts::set_capture_mode(self.settings_dialog.is_recording_shortcut());
+        dbmaster::ui::shortcuts::set_capture_mode(self.settings_dialog.is_recording_shortcut());
         // A command picked in Find a command fires during this frame.
-        octa::ui::shortcuts::begin_frame();
+        dbmaster::ui::shortcuts::begin_frame();
         crate::view_modes::multi_cursor::set_config(
             &ctx,
             crate::view_modes::multi_cursor::CaretConfig::new(
@@ -158,7 +118,6 @@ impl eframe::App for OctaApp {
         self.drive_pending_load(&ctx);
         self.poll_date_detection(&ctx);
         self.poll_column_casts(&ctx);
-        self.drive_sql_imports(&ctx);
         self.drive_other_tab_copies(&ctx);
         self.drive_save_jobs(&ctx);
         self.poll_large_exports(&ctx);
@@ -196,6 +155,7 @@ impl eframe::App for OctaApp {
         self.drain_db_load_job();
         self.drain_sql_server_job();
         self.drain_pushdown_job();
+        self.drain_rows_behind_job(&ctx);
         self.drive_sql_jobs(&ctx);
         self.drain_db_write_back_job();
         self.drain_batch_convert();
@@ -257,7 +217,7 @@ impl eframe::App for OctaApp {
         self.render_crash_offer(&ctx);
         // Last, so the overlays it switches on describe the frame just built.
         if self.settings.debug_mode {
-            octa::diagnostics::input_trace::trace(&ctx);
+            dbmaster::diagnostics::input_trace::trace(&ctx);
         }
     }
 
@@ -280,8 +240,11 @@ impl eframe::App for OctaApp {
         }
         self.pending_protected_origins.clear();
         self.stop_save_jobs();
+        // Fetched library tables: a run that keeps nothing removes its run
+        // folder, a kept cache writes its index.
+        dbmaster::sql::library::cache::LibraryCache::global().shutdown();
         self.chat.ollama.stop_server();
-        octa::diagnostics::crash::clear_running();
+        dbmaster::diagnostics::crash::clear_running();
     }
 }
 
@@ -301,13 +264,14 @@ impl OctaApp {
                 self.startup_update_seen = true;
                 // A Store copy has no Check for updates entry to point to,
                 // and the Store may not offer the version yet.
-                let key = if octa::platform::is_store_packaged() {
+                let key = if dbmaster::platform::is_store_packaged() {
                     "release.toast_store"
                 } else {
                     "release.toast"
                 };
                 self.status_message = Some((
-                    octa::i18n::t(key).replace("{version}", &version),
+                    dbmaster::i18n::t(key)
+                        .replace("{version}", crate::app::update_check::tag_version(&version)),
                     std::time::Instant::now(),
                 ));
             }
@@ -353,7 +317,7 @@ impl OctaApp {
             if dialog_header(
                 ui,
                 "crash_offer_header",
-                egui::RichText::new(octa::i18n::t("diagnostics.crash_title")),
+                egui::RichText::new(dbmaster::i18n::t("diagnostics.crash_title")),
                 &mut size,
             ) {
                 chrome_close = true;
@@ -362,16 +326,19 @@ impl OctaApp {
                 return;
             }
             egui::CentralPanel::default().show(ui, |ui| {
-                ui.label(octa::i18n::t("diagnostics.crash_body"));
+                ui.label(dbmaster::i18n::t("diagnostics.crash_body"));
                 ui.add_space(8.0);
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("diagnostics.export")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("diagnostics.export")).clicked() {
                         self.export_debug_report_now();
                         close = true;
                     }
-                    if ui.button(octa::i18n::t("diagnostics.dismiss")).clicked() {
+                    if ui
+                        .button(dbmaster::i18n::t("diagnostics.dismiss"))
+                        .clicked()
+                    {
                         // Discard the waiting crash file so this fires only once.
-                        let _ = octa::diagnostics::crash::take_last_crash();
+                        let _ = dbmaster::diagnostics::crash::take_last_crash();
                         close = true;
                     }
                 });
@@ -391,7 +358,7 @@ impl OctaApp {
             )
         });
         if chrome_close {
-            let _ = octa::diagnostics::crash::take_last_crash();
+            let _ = dbmaster::diagnostics::crash::take_last_crash();
             close = true;
         }
         if close {

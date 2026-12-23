@@ -64,11 +64,11 @@ saying how many rows the report covers, and **Load whole table...** gets the res
 The same engine runs on the command line and over MCP:
 
 ```bash
-octa --report sales.html sales.parquet
-octa --report peek.html huge.parquet --report-sample 10000
+dbmaster --report sales.html sales.parquet
+dbmaster --report peek.html huge.parquet --report-sample 10000
 ```
 
-See [`octa --report`](../cli/report.md) and the
+See [`dbmaster --report`](../cli/report.md) and the
 [`create_report`](../mcp/tools/create_report.md) MCP tool, which the
 in-app Assistant can also call.
 

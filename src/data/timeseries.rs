@@ -3,7 +3,7 @@
 //! Pure builders in the shape of `src/data/pivot.rs`: they produce SQL strings
 //! and plain-language explanations and execute nothing, so the GUI dialog, the
 //! CLI and the MCP tools all emit identical SQL. The caller registers the
-//! active table as `data` (which `octa::sql::run_query` does).
+//! active table as `data` (which `dbmaster::sql::run_query` does).
 
 use crate::data::ColumnInfo;
 use crate::data::times::{TimeKind, kind_of, sql_aggregate};

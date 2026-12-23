@@ -1,7 +1,7 @@
 use super::*;
-use octa::cloud::{CloudConnection, CloudKind, CloudSecret};
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::ui::settings::AppSettings;
+use dbmaster::cloud::{CloudConnection, CloudKind, CloudSecret};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::ui::settings::AppSettings;
 
 fn two_rows() -> DataTable {
     let mut t = DataTable::empty();
@@ -18,10 +18,10 @@ fn sftp(host: &str, port: u16, user: &str, start: Option<&str>) -> CloudConnecti
         id: format!("upload-test-{}", std::process::id()),
         name: "files".into(),
         kind: CloudKind::Sftp,
-        bucket: octa::cloud::sftp_authority(host, port),
+        bucket: dbmaster::cloud::sftp_authority(host, port),
         prefix: start.map(str::to_string),
         username: Some(user.into()),
-        ssh_auth: Some(octa::ssh::SshAuth::Password),
+        ssh_auth: Some(dbmaster::ssh::SshAuth::Password),
         accept_new_host_key: true,
         allow_writes: true,
         ..Default::default()
@@ -37,7 +37,7 @@ fn app_with(conn: CloudConnection, password: &str) -> OctaApp {
         serde_json::to_string(&CloudSecret::Password(password.into())).unwrap(),
     );
     settings.cloud_connections.push(conn);
-    let mut app = OctaApp::new(vec![], settings, octa::ui::settings::IconVariant::Rose);
+    let mut app = OctaApp::new(vec![], settings, dbmaster::ui::settings::IconVariant::Rose);
     app.tabs[0].table = two_rows();
     // What the app's filter pass fills in: every row shown.
     app.tabs[0].filtered_rows = vec![0, 1];
@@ -183,9 +183,9 @@ fn an_upload_reaches_a_real_sftp_server() {
     let msg = upload_status(&app, 60);
     assert!(msg.starts_with(&t("cloud.uploaded")), "{msg}");
 
-    let provider = octa::cloud::build_provider(
+    let provider = dbmaster::cloud::build_provider(
         &conn,
-        &octa::cloud::ProviderCreds::Password(s["pass"].into()),
+        &dbmaster::cloud::ProviderCreds::Password(s["pass"].into()),
     )
     .unwrap();
     let bytes = provider.get(&key).unwrap();
@@ -257,7 +257,7 @@ fn without_a_connection_the_dialog_points_at_settings() {
     let mut app = OctaApp::new(
         vec![],
         AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs[0].table = two_rows();
     app.open_cloud_upload(None);

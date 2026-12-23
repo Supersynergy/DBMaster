@@ -5,7 +5,7 @@ become `9`, capital letters `A`, other letters `a`, punctuation stays
 (`D-80331` is `A-99999`), and a run of letters of one kind is written once
 (`Anna Schmidt` is `Aa Aa`). The same shapes as the GUI's
 [Value Shapes](../../usage/value-shapes.md) funnel switch and Quality
-Report section, and `octa --shapes`.
+Report section, and `dbmaster --shapes`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

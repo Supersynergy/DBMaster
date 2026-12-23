@@ -23,11 +23,11 @@ pub(crate) fn explain(conn: &mut dyn DbConnector, q: &str) -> Result<Plan> {
 /// (the table being turned into a hash table) is folded into the join.
 pub fn parse(json: &str) -> Result<Vec<PlanStep>> {
     let v: Value =
-        serde_json::from_str(json).context("PostgreSQL returned a plan Octa could not read")?;
+        serde_json::from_str(json).context("PostgreSQL returned a plan DBMaster could not read")?;
     let root = v
         .get(0)
         .and_then(|p| p.get("Plan"))
-        .context("PostgreSQL returned a plan Octa could not read")?;
+        .context("PostgreSQL returned a plan DBMaster could not read")?;
     let mut out = Vec::new();
     walk(root, 0, &mut out);
     Ok(out)

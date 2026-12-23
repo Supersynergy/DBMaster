@@ -4,8 +4,8 @@
 //!
 //! Versions are read on a worker, 50 commits a page, into the tab's
 //! `cell_history_cache`, so a second cell of the same tab opens instantly.
-//! The pure part is [`octa::data::cell_history`]; the Git part is
-//! [`octa::git::history`].
+//! The pure part is [`dbmaster::data::cell_history`]; the Git part is
+//! [`dbmaster::git::history`].
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,13 +13,13 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::cell_history::{
+use dbmaster::data::cell_history::{
     CellState, CommitInfo, RowRef, Version, cell_history, change_id, first_unique_column,
     key_values,
 };
-use octa::i18n::t;
-use octa::ui::control_row::control_row;
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::control_row;
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{CellHistoryCache, CellHistoryState, OctaApp, TabState};
 
@@ -40,7 +40,7 @@ impl OctaApp {
         let Some(column) = tab.table.columns.get(col).map(|c| c.name.clone()) else {
             return;
         };
-        let head = octa::git::head_sha(&root).unwrap_or_default();
+        let head = dbmaster::git::head_sha(&root).unwrap_or_default();
         if tab
             .cell_history_cache
             .as_ref()
@@ -52,7 +52,7 @@ impl OctaApp {
         current.apply_edits();
         let path = std::path::PathBuf::from(tab.table.source_path.clone().unwrap_or_default());
         let differs =
-            tab.is_modified() || octa::git::history::working_copy_differs(&root, &rel, &path);
+            tab.is_modified() || dbmaster::git::history::working_copy_differs(&root, &rel, &path);
         let working = differs.then(|| Version {
             commit: CommitInfo {
                 subject: t("cellhist.not_committed"),
@@ -95,13 +95,13 @@ fn start_load(
 ) {
     let (pending, running, path) = (st.pending.clone(), st.running.clone(), st.path.clone());
     running.store(true, Ordering::Relaxed);
-    let task = long_tasks.start(octa::i18n::t("cellhist.title"));
+    let task = long_tasks.start(dbmaster::i18n::t("cellhist.title"));
     std::thread::spawn(move || {
         let _task = task;
         // Clears `running` however the worker ends, so a panic never leaves
         // the spinner on.
         let _running = crate::app::flag_guard::FlagOnDrop::new(running, false);
-        let page = octa::git::history::load_versions(&path, skip, PAGE, cap);
+        let page = dbmaster::git::history::load_versions(&path, skip, PAGE, cap);
         if let Ok(mut slot) = pending.lock() {
             *slot = Some(page);
         }
@@ -132,7 +132,7 @@ fn suggest_keys(st: &mut CellHistoryState, tab: &TabState) {
         return;
     }
     st.keys_guessed = false;
-    if let Some(name) = octa::data::merge_versions::suggest_key(&[&newest.table, &oldest.table])
+    if let Some(name) = dbmaster::data::merge_versions::suggest_key(&[&newest.table, &oldest.table])
         && let Some(i) = newest.table.columns.iter().position(|c| c.name == name)
     {
         st.keys = vec![i];
@@ -267,7 +267,7 @@ pub(crate) fn render_cell_history_dialog(app: &mut OctaApp, ctx: &egui::Context)
         egui::Panel::bottom("cell_history_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let older = ui
                         .add_enabled(
                             more && !is_running,
@@ -342,12 +342,12 @@ pub(crate) fn render_cell_history_dialog(app: &mut OctaApp, ctx: &egui::Context)
 
             let warn = ui.visuals().warn_fg_color;
             if let Some(e) = &st.error {
-                octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
             }
             if let Some(h) = &st.history
                 && !h.positional.is_empty()
             {
-                octa::ui::message::selectable_message(
+                dbmaster::ui::message::selectable_message(
                     ui,
                     warn,
                     &t("cellhist.positional_banner")
@@ -355,7 +355,7 @@ pub(crate) fn render_cell_history_dialog(app: &mut OctaApp, ctx: &egui::Context)
                 );
             }
             for (commit, error) in &unreadable {
-                octa::ui::message::selectable_message(
+                dbmaster::ui::message::selectable_message(
                     ui,
                     warn,
                     &t("cellhist.unreadable")
@@ -422,7 +422,7 @@ pub(crate) fn render_cell_history_dialog(app: &mut OctaApp, ctx: &egui::Context)
     if let Some(commit) = open_version {
         // `commit.path`, not today's name: an old sha under a renamed
         // file's current path does not exist.
-        match octa::git::show_at(&st.root, &commit.sha, &commit.path) {
+        match dbmaster::git::show_at(&st.root, &commit.sha, &commit.path) {
             Ok(bytes) => {
                 let ext = std::path::Path::new(&commit.path)
                     .extension()

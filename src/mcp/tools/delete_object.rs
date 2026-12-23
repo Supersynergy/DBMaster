@@ -32,14 +32,14 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         anyhow::bail!("`url` is required (e.g. s3://bucket/old.csv)");
     }
     let (provider, loc) = ctx.cloud_provider_for_write(&p.url)?;
-    if octa::cloud::is_prefix(&loc.key) && p.recursive != Some(true) {
+    if dbmaster::cloud::is_prefix(&loc.key) && p.recursive != Some(true) {
         anyhow::bail!(
             "{} names a folder; pass recursive: true to delete everything under it",
             p.url
         );
     }
     let report =
-        octa::cloud::ops::delete(provider.as_ref(), &loc.key, ctx.cloud_parallel(&[&p.url]))?;
+        dbmaster::cloud::ops::delete(provider.as_ref(), &loc.key, ctx.cloud_parallel(&[&p.url]))?;
     Ok(json!({
         "url": p.url,
         "deleted": report.objects,

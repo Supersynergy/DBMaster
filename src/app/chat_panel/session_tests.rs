@@ -2,16 +2,16 @@ use std::sync::atomic::Ordering;
 
 use super::super::ChatTurnMode;
 use crate::app::state::OctaApp;
-use octa::ui::settings::chat_profiles::{ChatModelProfile, active_profile};
+use dbmaster::ui::settings::chat_profiles::{ChatModelProfile, active_profile};
 
 fn app() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.settings.show_readonly_notice = false;
-    octa::ui::settings::chat_profiles::ensure_profiles(&mut app.settings);
+    dbmaster::ui::settings::chat_profiles::ensure_profiles(&mut app.settings);
     app
 }
 
@@ -25,11 +25,11 @@ fn profile(app: &OctaApp, allow_writes: bool) -> ChatModelProfile {
 #[test]
 fn a_database_tab_says_when_it_holds_only_part_of_its_table() {
     let mut app = app();
-    app.tabs[0].table.columns = vec![octa::data::ColumnInfo {
+    app.tabs[0].table.columns = vec![dbmaster::data::ColumnInfo {
         name: "id".into(),
         data_type: "Int64".into(),
     }];
-    app.tabs[0].table.rows = vec![vec![octa::data::CellValue::Int(1)]];
+    app.tabs[0].table.rows = vec![vec![dbmaster::data::CellValue::Int(1)]];
     let snapshot = |app: &OctaApp| app.build_tool_context(false).open_tabs.remove(0);
     assert!(snapshot(&app).db.is_none(), "a file tab has no server");
 
@@ -49,10 +49,10 @@ fn a_database_tab_says_when_it_holds_only_part_of_its_table() {
     assert!(!db.edited);
     assert!(db.source.is_none(), "no saved connection to ask");
 
-    let conn = octa::db::DbConnection::file(
+    let conn = dbmaster::db::DbConnection::file(
         "c".into(),
         "Warehouse",
-        octa::db::DbEngine::DuckDb,
+        dbmaster::db::DbEngine::DuckDb,
         "/tmp/x.duckdb",
         false,
     );
@@ -68,12 +68,12 @@ fn a_database_tab_says_when_it_holds_only_part_of_its_table() {
     );
     app.settings.db_pushdown = true;
 
-    app.settings.db_connections[0].engine = octa::db::DbEngine::Sqlite;
+    app.settings.db_connections[0].engine = dbmaster::db::DbEngine::Sqlite;
     assert!(
         snapshot(&app).db.unwrap().source.is_none(),
         "too little SQL"
     );
-    app.settings.db_connections[0].engine = octa::db::DbEngine::DuckDb;
+    app.settings.db_connections[0].engine = dbmaster::db::DbEngine::DuckDb;
 
     app.tabs[0].raw_content_modified = true;
     let db = snapshot(&app).db.unwrap();
@@ -151,8 +151,8 @@ fn the_label_and_its_tooltip_are_real_strings() {
             p.allow_writes = allow;
         }
         let (label, hint) = app.writes_status_keys();
-        assert_ne!(octa::i18n::t(label), label);
-        assert_ne!(octa::i18n::t(hint), hint);
+        assert_ne!(dbmaster::i18n::t(label), label);
+        assert_ne!(dbmaster::i18n::t(hint), hint);
     }
 }
 
@@ -261,7 +261,7 @@ fn use_cli_profile(app: &mut OctaApp) {
     let id = app.settings.chat_active_profile.clone();
     for p in &mut app.settings.chat_profiles {
         if p.id == id {
-            p.kind = octa::ui::settings::ChatProviderKind::CodexCli;
+            p.kind = dbmaster::ui::settings::ChatProviderKind::CodexCli;
             p.base_url = "octa-no-such-program-xyz".into();
         }
     }
@@ -269,7 +269,7 @@ fn use_cli_profile(app: &mut OctaApp) {
 
 #[test]
 fn a_subscription_profile_needs_no_key_and_names_its_program() {
-    use octa::ui::settings::ChatProviderKind as K;
+    use dbmaster::ui::settings::ChatProviderKind as K;
     for kind in [K::ClaudeCli, K::CopilotCli, K::CodexCli] {
         assert!(!kind.needs_api_key());
         assert!(kind.cli_program().is_some());
@@ -318,4 +318,92 @@ fn a_subscription_profile_sends_a_writing_turn_without_tools() {
         Some("hello\n")
     );
     app.cancel_chat();
+}
+
+/// Waits until the chat's book holds a question; panics after 5 seconds.
+fn wait_for_question(app: &OctaApp) {
+    let start = std::time::Instant::now();
+    while app.chat.consent.pending().is_none() {
+        assert!(start.elapsed().as_secs() < 5, "no question was posted");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// A new chat starts without the last one's answers, and a question still
+/// open there ends as refused.
+#[test]
+fn a_new_chat_forgets_answers_and_refuses_the_left_chats_question() {
+    use crate::mcp::tools::consent::{ConsentGate, ConsentTarget};
+    let mut app = app();
+    let cancel = app.chat.session.lock().unwrap().cancel.clone();
+    let gate = ConsentGate::new(
+        app.chat.consent.clone(),
+        [],
+        cancel.clone(),
+        std::sync::Arc::new(|| {}),
+    );
+    let target = ConsentTarget {
+        kind: dbmaster::ui::settings::ConsentKind::Database,
+        id: "db-1".into(),
+        name: "Shop".into(),
+        detail: String::new(),
+    };
+    let worker = std::thread::spawn(move || gate.check(target));
+    wait_for_question(&app);
+    let old_book = app.chat.consent.clone();
+    app.new_chat_session();
+    let e = worker.join().unwrap().unwrap_err();
+    assert!(format!("{e:#}").contains("was closed"), "{e:#}");
+    assert!(old_book.pending().is_none());
+    assert!(app.chat.consent.pending().is_none());
+}
+
+/// The turn's gate asks through the chat's book and lets the connections
+/// whose box is unticked through without a question.
+#[test]
+fn a_turn_asks_through_the_chats_book() {
+    use crate::mcp::tools::consent::ConsentTarget;
+    use dbmaster::ui::settings::ConsentKind;
+    fn target(id: &str) -> ConsentTarget {
+        ConsentTarget {
+            kind: ConsentKind::Database,
+            id: id.into(),
+            name: id.into(),
+            detail: String::new(),
+        }
+    }
+    let mut app = app();
+    app.settings.assistant_without_asking = vec![ConsentKind::Database.key("db-1")];
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let gate = app.consent_gate(cancel.clone(), &egui::Context::default());
+    gate.check(target("db-1")).unwrap();
+    assert!(
+        app.chat.consent.pending().is_none(),
+        "an unticked box asked"
+    );
+    let worker = std::thread::spawn(move || gate.check(target("db-2")));
+    wait_for_question(&app);
+    assert_eq!(app.chat.consent.pending().unwrap().target.id, "db-2");
+    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(worker.join().unwrap().is_err());
+}
+
+/// A turn still running when the user leaves its chat gets no connection,
+/// and its question never lands in the new chat's book.
+#[test]
+fn a_turn_of_a_left_chat_gets_no_connection() {
+    use crate::mcp::tools::consent::ConsentTarget;
+    let mut app = app();
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let gate = app.consent_gate(cancel, &egui::Context::default());
+    app.new_chat_session();
+    let target = ConsentTarget {
+        kind: dbmaster::ui::settings::ConsentKind::Database,
+        id: "db-1".into(),
+        name: "Shop".into(),
+        detail: String::new(),
+    };
+    let e = gate.check(target).unwrap_err();
+    assert!(format!("{e:#}").contains("was closed"), "{e:#}");
+    assert!(app.chat.consent.pending().is_none());
 }

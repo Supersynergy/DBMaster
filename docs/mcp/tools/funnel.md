@@ -3,7 +3,7 @@
 Count how many people (`who`) get through `steps` in that order, and where
 they drop out. A person reaches a step when they have that event at or after
 the moment they reached the step before. The same engine as the GUI's
-[Funnel](../../usage/funnel.md) and `octa --funnel`.
+[Funnel](../../usage/funnel.md) and `dbmaster --funnel`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

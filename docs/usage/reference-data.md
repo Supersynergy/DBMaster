@@ -193,7 +193,7 @@ Coordinates mark the area of a postcode, not a street or a house.
 
 ## Where the data lives
 
-In the `reference` folder next to Octa's settings file, as Parquet files:
+In the `cache/reference` folder next to Octa's settings file, as Parquet files:
 
 | File                               | Holds                                        | About           |
 |------------------------------------|----------------------------------------------|-----------------|
@@ -260,6 +260,6 @@ This is a plain reading of the licences, not legal advice.
 
 ## Command line and MCP
 
-`octa --reference` (see [`--reference`](../cli/reference.md)) and the
+`dbmaster --reference` (see [`--reference`](../cli/reference.md)) and the
 [`reference_data`](../mcp/tools/reference_data.md) MCP tool do the same. Both
 refuse while the download they need is switched off.

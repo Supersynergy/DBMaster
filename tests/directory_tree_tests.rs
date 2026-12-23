@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fs;
 
-use octa::ui::directory_tree::{DirectoryTreeState, read_sorted_dir};
+use dbmaster::ui::directory_tree::{DirectoryTreeState, read_sorted_dir};
 
 #[test]
 fn directories_sort_before_files() {

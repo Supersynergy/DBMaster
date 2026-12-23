@@ -22,6 +22,21 @@ pub(super) fn top_menu_button(
     label: impl Into<WidgetText>,
     content: impl FnOnce(&mut Ui),
 ) -> egui::Response {
+    if egui::containers::menu::is_in_menu(ui) {
+        // A tool in the compact DBMaster menu opens as a submenu, not a
+        // second root popup that would dismiss the application menu.
+        let label = label.into();
+        let spoken = label.text().to_owned();
+        let response = egui::containers::menu::SubMenuButton::from_button(
+            egui::Button::new(label).right_text(">").frame(false),
+        )
+        .ui(ui, content)
+        .0;
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &spoken)
+        });
+        return response;
+    }
     let resp = ui.add(crate::ui::icons::menu_button(icon, label).frame(false));
     let ctx = ui.ctx().clone();
     let popup_id = resp.id;

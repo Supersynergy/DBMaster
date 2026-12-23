@@ -11,7 +11,7 @@
 //! it: fewer requests, a smaller bill, less data leaving the machine.
 //!
 //! This file knows the wire format and nothing about HTTP. The request goes
-//! through a `send` closure (`octa::api::jev` supplies the real one), so the
+//! through a `send` closure (`dbmaster::api::jev` supplies the real one), so the
 //! dialog, the CLI action and the MCP tool share one engine and the tests need
 //! no network.
 
@@ -248,8 +248,8 @@ impl SavedClassifier {
 
     pub fn load(path: &std::path::Path) -> anyhow::Result<Self> {
         use anyhow::Context;
-        let text =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text = crate::data::encoding::read_to_string_detected(path)
+            .with_context(|| format!("reading {}", path.display()))?;
         serde_json::from_str(&text)
             .with_context(|| format!("{} is not a saved classifier", path.display()))
     }

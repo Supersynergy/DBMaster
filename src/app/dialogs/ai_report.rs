@@ -15,13 +15,13 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::auth::oauth_browser::open_url_in_browser;
-use octa::i18n::t;
+use dbmaster::auth::oauth_browser::open_url_in_browser;
+use dbmaster::i18n::t;
 
 use crate::ui::settings::{ChatProviderKind, chat_models, chat_profiles};
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -141,10 +141,10 @@ pub(crate) fn render_ai_report_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.add_space(6.0);
             if ui
                 .button(format!("{} TypeSafe AI", t("ai_report.report_to")))
-                .on_hover_text(octa::api::jev::REPORT_URL)
+                .on_hover_text(dbmaster::api::jev::REPORT_URL)
                 .clicked()
             {
-                open_url_in_browser(octa::api::jev::REPORT_URL);
+                open_url_in_browser(dbmaster::api::jev::REPORT_URL);
             }
 
             ui.add_space(10.0);
@@ -154,7 +154,7 @@ pub(crate) fn render_ai_report_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             // --- Octa's own faults: the part that is actually fixable here. ---
             ui.label(t("ai_report.octa_body"));
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .button(t("ai_report.report_octa"))
                     .on_hover_text(t("ai_report.report_octa_hint"))

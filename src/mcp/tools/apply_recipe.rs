@@ -9,13 +9,13 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use octa::data::recipe::{Recipe, apply_recipe};
+use dbmaster::data::recipe::{Recipe, apply_recipe};
 
 use crate::mcp::OctaMcpServer;
 
 use super::{ToolContext, source_from, table_to_json};
 
-pub const DESCRIPTION: &str = "Replay a saved recipe (`.ocp`, recorded in the Octa GUI: renames, type \
+pub const DESCRIPTION: &str = "Replay a saved recipe (`.ocp`, recorded in the DBMaster GUI: renames, type \
 changes, sorts, dropped duplicates, filled gaps, split/merged columns and more, all by column name) \
 on a table and return the result. `recipe_path` is the recipe; `path` / `open_tab` the table. \
 Returns `{steps: [{step, ran, error}], skipped, table}`. A step whose column is missing is skipped \
@@ -46,7 +46,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     ctx.ensure_readable(&p.recipe_path)?;
     let recipe = Recipe::load(&p.recipe_path)?;
     let mut table = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;

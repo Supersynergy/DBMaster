@@ -8,20 +8,28 @@ use std::collections::{HashMap, HashSet};
 
 use eframe::egui;
 
-use octa::cloud::{CloudConnection, CloudKind, ObjectEntry};
-use octa::ui::status_bar::human_size;
-use octa::ui::tree_filter::{self, RowFilter, TreeSearch};
+use dbmaster::cloud::{CloudConnection, CloudKind, ObjectEntry};
+use dbmaster::ui::status_bar::human_size;
+use dbmaster::ui::tree_filter::{self, RowFilter, TreeSearch};
 
 use super::cloud_browser::{
     CloudHit, CloudSelection, CloudSort, ConnPrefix, ListState, SignInState, root_prefix,
     sorted_entries,
 };
+use super::sidebar_hidden;
 
 const INDENT_PER_LEVEL: f32 = 14.0;
 
 /// What the user did in the cloud tree this frame.
 #[derive(Default)]
 pub(crate) struct CloudTreeAction {
+    /// **Hide** on a connection: its `sidebar_hidden` key.
+    pub(crate) hide: Option<String>,
+    /// **Show** in the Hidden section: the key to show again.
+    pub(crate) show: Option<String>,
+    /// **Add as library...**: the Settings library form, prefilled with
+    /// `(name to suggest, connection id, key)`; a folder's key ends in `/`.
+    pub(crate) add_library: Option<(String, String, String)>,
     /// Expand/collapse a node (connection root has prefix `""`).
     pub(crate) toggle: Option<ConnPrefix>,
     /// Open a file: (conn_id, key, name).
@@ -50,6 +58,8 @@ pub(crate) struct CloudTreeAction {
     /// "List contents as table...": recursively inventory (conn_id, prefix)
     /// into a detached tab.
     pub(crate) inventory: Option<(String, String)>,
+    /// "Earlier versions...": (conn_id, file key).
+    pub(crate) versions: Option<(String, String)>,
     /// "Save the active tab here...": (conn_id, folder key).
     pub(crate) save_here: Option<(String, String)>,
     /// "Add to folder comparison...": (conn_id, folder key).
@@ -103,6 +113,8 @@ pub(crate) struct TreeCtx<'a> {
 #[derive(Clone, Copy)]
 struct Node<'a, 'f> {
     conn_id: &'a str,
+    /// The connection's kind, for the entries a read-only kind greys.
+    kind: CloudKind,
     prefix: &'a str,
     depth: usize,
     filter: Option<&'f str>,
@@ -137,6 +149,7 @@ fn skip_rows(ui: &mut egui::Ui, skipped: &mut usize, pitch: f32) {
 pub(crate) fn render_cloud_tree<'a>(
     ui: &mut egui::Ui,
     connections: &'a [CloudConnection],
+    hidden: &[(String, String)],
     ctx: &TreeCtx<'a>,
     query: &mut String,
 ) -> CloudTreeAction {
@@ -151,7 +164,7 @@ pub(crate) fn render_cloud_tree<'a>(
             .inner_margin(ui.style().spacing.button_padding)
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(octa::i18n::t("cloud.connections"))
+                    egui::RichText::new(dbmaster::i18n::t("cloud.connections"))
                         .text_style(egui::TextStyle::Button),
                 );
             });
@@ -160,8 +173,8 @@ pub(crate) fn render_cloud_tree<'a>(
         // `menu_button` cannot be small at all, so mixing them (as this header
         // used to) gives every control a different height.
         if ui
-            .button(octa::i18n::t("cloud.add_connection_btn"))
-            .on_hover_text(octa::i18n::t("cloud.add_connection_btn_hint"))
+            .button(dbmaster::i18n::t("cloud.add_connection_btn"))
+            .on_hover_text(dbmaster::i18n::t("cloud.add_connection_btn_hint"))
             .clicked()
         {
             // Sits in the header, above the `connections.is_empty()` early
@@ -174,7 +187,7 @@ pub(crate) fn render_cloud_tree<'a>(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .button("×")
-                .on_hover_text(octa::i18n::t("cloud.close_hint"))
+                .on_hover_text(dbmaster::i18n::t("cloud.close_hint"))
                 .clicked()
             {
                 action.close = true;
@@ -191,23 +204,23 @@ pub(crate) fn render_cloud_tree<'a>(
             ui.label(
                 egui::RichText::new(format!(
                     "{count} {}",
-                    octa::i18n::t("union_tree.n_selected")
+                    dbmaster::i18n::t("union_tree.n_selected")
                 ))
                 .size(11.0),
             );
             if ui
                 .add_enabled(
                     count >= 2,
-                    egui::Button::new(octa::i18n::t("union_tree.union_btn")).small(),
+                    egui::Button::new(dbmaster::i18n::t("union_tree.union_btn")).small(),
                 )
-                .on_hover_text(octa::i18n::t("cloud.union_hint"))
+                .on_hover_text(dbmaster::i18n::t("cloud.union_hint"))
                 .clicked()
             {
                 action.union_selected = true;
             }
             if ui
                 .small_button("×")
-                .on_hover_text(octa::i18n::t("union_tree.clear"))
+                .on_hover_text(dbmaster::i18n::t("union_tree.clear"))
                 .clicked()
             {
                 action.clear_selection = true;
@@ -216,11 +229,15 @@ pub(crate) fn render_cloud_tree<'a>(
     }
 
     if connections.is_empty() {
-        ui.label(
-            egui::RichText::new(octa::i18n::t("cloud.connect_hint"))
-                .size(11.0)
-                .color(ui.visuals().weak_text_color()),
-        );
+        if hidden.is_empty() {
+            ui.label(
+                egui::RichText::new(dbmaster::i18n::t("cloud.connect_hint"))
+                    .size(11.0)
+                    .color(ui.visuals().weak_text_color()),
+            );
+        } else {
+            action.show = sidebar_hidden::hidden_section(ui, "cloud_tree", hidden);
+        }
         return action;
     }
 
@@ -252,6 +269,7 @@ pub(crate) fn render_cloud_tree<'a>(
                 draw_connection(ui, ctx, conn, needle.as_deref(), &mut action, &mut rows);
             }
 
+            action.show = sidebar_hidden::hidden_section(ui, "cloud_tree", hidden);
             cloud_marquee(ui, ctx, viewport, &rows, &mut action);
             delete_key_shortcut(ui, ctx, &mut action);
         });
@@ -260,7 +278,7 @@ pub(crate) fn render_cloud_tree<'a>(
 
 /// A compact "Sort" menu: pick how files are ordered in every folder.
 fn draw_sort_menu(ui: &mut egui::Ui, current: CloudSort, action: &mut CloudTreeAction) {
-    ui.menu_button(octa::i18n::t("cloud.sort"), |ui| {
+    ui.menu_button(dbmaster::i18n::t("cloud.sort"), |ui| {
         for (opt, key) in [
             (CloudSort::NameAsc, "cloud.sort_name_asc"),
             (CloudSort::NameDesc, "cloud.sort_name_desc"),
@@ -270,7 +288,7 @@ fn draw_sort_menu(ui: &mut egui::Ui, current: CloudSort, action: &mut CloudTreeA
             (CloudSort::SizeSmallest, "cloud.sort_smallest"),
         ] {
             if ui
-                .selectable_label(current == opt, octa::i18n::t(key))
+                .selectable_label(current == opt, dbmaster::i18n::t(key))
                 .clicked()
             {
                 action.set_sort = Some(opt);
@@ -279,7 +297,7 @@ fn draw_sort_menu(ui: &mut egui::Ui, current: CloudSort, action: &mut CloudTreeA
         }
     })
     .response
-    .on_hover_text(octa::i18n::t("cloud.sort_hint"));
+    .on_hover_text(dbmaster::i18n::t("cloud.sort_hint"));
 }
 
 /// Delete / Backspace on a selection asks to delete it, opening the same
@@ -395,7 +413,7 @@ fn draw_hit(ui: &mut egui::Ui, hit: &CloudHit, action: &mut CloudTreeAction) {
             let resp = ui
                 .add(egui::Label::new(label).sense(egui::Sense::click()))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(format!("{}\n{}", hit.key, octa::i18n::t(hint)));
+                .on_hover_text(format!("{}\n{}", hit.key, dbmaster::i18n::t(hint)));
             ui.label(
                 egui::RichText::new(&place)
                     .small()
@@ -460,44 +478,49 @@ fn draw_connection<'a>(
         }
         resp.context_menu(|ui| {
             if ui
-                .button(octa::i18n::t("inventory.list_contents"))
-                .on_hover_text(octa::i18n::t("inventory.list_contents_hint"))
+                .button(dbmaster::i18n::t("inventory.list_contents"))
+                .on_hover_text(dbmaster::i18n::t("inventory.list_contents_hint"))
                 .clicked()
             {
                 action.inventory = Some((conn.id.clone(), root.clone()));
                 ui.close();
             }
             // An account-level root is no folder yet: its children are buckets.
-            if octa::ui::menu_entry::menu_entry(
+            if dbmaster::ui::menu_entry::menu_entry(
                 ui,
-                &octa::i18n::t("folder_compare.add"),
-                &octa::i18n::t("folder_compare.add_hint"),
+                &dbmaster::i18n::t("folder_compare.add"),
+                &dbmaster::i18n::t("folder_compare.add_hint"),
                 conn.account_level
-                    .then(|| octa::i18n::t("greyed.need_folder_root"))
+                    .then(|| dbmaster::i18n::t("greyed.need_folder_root"))
                     .as_deref(),
             ) {
                 action.compare_folder = Some((conn.id.clone(), root.clone()));
                 ui.close();
             }
             if !conn.account_level && ctx.can_upload {
-                save_here_entry(ui, action, &conn.id, &root);
+                save_here_entry(ui, action, &conn.id, &root, conn.kind);
             }
+            add_library_entry(ui, action, &conn.name, &conn.id, &root);
             ui.separator();
             if ui
-                .button(octa::i18n::t("union_tree.union_folder"))
-                .on_hover_text(octa::i18n::t("union_tree.union_folder_hint"))
+                .button(dbmaster::i18n::t("union_tree.union_folder"))
+                .on_hover_text(dbmaster::i18n::t("union_tree.union_folder_hint"))
                 .clicked()
             {
                 action.union_folder = Some((conn.id.clone(), root.clone(), false));
                 ui.close();
             }
             if ui
-                .button(octa::i18n::t("union_tree.union_folder_recursive"))
-                .on_hover_text(octa::i18n::t("union_tree.union_folder_hint"))
+                .button(dbmaster::i18n::t("union_tree.union_folder_recursive"))
+                .on_hover_text(dbmaster::i18n::t("union_tree.union_folder_hint"))
                 .clicked()
             {
                 action.union_folder = Some((conn.id.clone(), root.clone(), true));
                 ui.close();
+            }
+            ui.separator();
+            if sidebar_hidden::hide_entry(ui) {
+                action.hide = Some(sidebar_hidden::key(sidebar_hidden::Kind::Cloud, &conn.id));
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -505,12 +528,12 @@ fn draw_connection<'a>(
             let refresh = ui
                 .add_enabled(
                     is_open,
-                    egui::Button::new(octa::i18n::t("cloud.refresh")).small(),
+                    egui::Button::new(dbmaster::i18n::t("cloud.refresh")).small(),
                 )
-                .on_hover_text(octa::i18n::t("cloud.refresh_hint"))
-                .on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(
-                    &octa::i18n::t("cloud.refresh_hint"),
-                    &octa::i18n::t("greyed.need_conn_open"),
+                .on_hover_text(dbmaster::i18n::t("cloud.refresh_hint"))
+                .on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(
+                    &dbmaster::i18n::t("cloud.refresh_hint"),
+                    &dbmaster::i18n::t("greyed.need_conn_open"),
                 ));
             if refresh.clicked() {
                 action.refresh = Some(conn.id.clone());
@@ -522,8 +545,8 @@ fn draw_connection<'a>(
                 // nothing: the mode shows on the status line below.
             } else if has_secret {
                 if ui
-                    .add(egui::Button::new(octa::i18n::t("cloud.sign_out")).small())
-                    .on_hover_text(octa::i18n::t("cloud.sign_out_hint"))
+                    .add(egui::Button::new(dbmaster::i18n::t("cloud.sign_out")).small())
+                    .on_hover_text(dbmaster::i18n::t("cloud.sign_out_hint"))
                     .clicked()
                 {
                     action.sign_out_arm = Some(conn.id.clone());
@@ -535,12 +558,12 @@ fn draw_connection<'a>(
                 match ctx.sign_in.get(&conn.id) {
                     Some(SignInState::InProgress) => {
                         ui.add(egui::Spinner::new().size(12.0));
-                        ui.label(octa::i18n::t("cloud.signing_in"));
+                        ui.label(dbmaster::i18n::t("cloud.signing_in"));
                     }
                     _ if has_cli => {
                         if ui
-                            .add(egui::Button::new(octa::i18n::t("cloud.sign_in")).small())
-                            .on_hover_text(octa::i18n::t("cloud.sign_in_hint"))
+                            .add(egui::Button::new(dbmaster::i18n::t("cloud.sign_in")).small())
+                            .on_hover_text(dbmaster::i18n::t("cloud.sign_in_hint"))
                             .clicked()
                         {
                             action.sign_in = Some(conn.id.clone());
@@ -550,11 +573,11 @@ fn draw_connection<'a>(
                     // hovering), with the full explanation on hover.
                     _ => {
                         ui.label(
-                            egui::RichText::new(octa::i18n::t("cloud.sign_in_no_cli"))
+                            egui::RichText::new(dbmaster::i18n::t("cloud.sign_in_no_cli"))
                                 .small()
                                 .color(ui.visuals().warn_fg_color),
                         )
-                        .on_hover_text(octa::i18n::t("cloud.sign_in_needs_cli"));
+                        .on_hover_text(dbmaster::i18n::t("cloud.sign_in_needs_cli"));
                     }
                 }
             }
@@ -570,18 +593,18 @@ fn draw_connection<'a>(
         ui.horizontal(|ui| {
             ui.add_space(INDENT_PER_LEVEL);
             ui.label(
-                egui::RichText::new(octa::i18n::t("cloud.secret_clear_confirm"))
+                egui::RichText::new(dbmaster::i18n::t("cloud.secret_clear_confirm"))
                     .small()
                     .color(ui.visuals().warn_fg_color),
             );
             if ui
-                .small_button(octa::i18n::t("cloud.secret_clear_yes"))
+                .small_button(dbmaster::i18n::t("cloud.secret_clear_yes"))
                 .clicked()
             {
                 action.sign_out_yes = Some(conn.id.clone());
             }
             if ui
-                .small_button(octa::i18n::t("cloud.secret_clear_cancel"))
+                .small_button(dbmaster::i18n::t("cloud.secret_clear_cancel"))
                 .clicked()
             {
                 action.sign_out_cancel = true;
@@ -593,13 +616,14 @@ fn draw_connection<'a>(
     if let Some(SignInState::Failed(msg)) = ctx.sign_in.get(&conn.id) {
         ui.colored_label(
             ui.visuals().error_fg_color,
-            format!("{} {msg}", octa::i18n::t("cloud.sign_in_failed")),
+            format!("{} {msg}", dbmaster::i18n::t("cloud.sign_in_failed")),
         );
     }
 
     if is_open {
         let node = Node {
             conn_id: &conn.id,
+            kind: conn.kind,
             // `root_prefix`'s text, borrowed for as long as the rows are.
             prefix: conn.prefix.as_deref().unwrap_or_default(),
             depth: 1,
@@ -614,15 +638,18 @@ fn draw_connection<'a>(
 /// cached root listing (so it persists when the node is collapsed).
 fn draw_status_line(ui: &mut egui::Ui, ctx: &TreeCtx, conn: &CloudConnection, has_secret: bool) {
     let mode = if conn.anonymous {
-        octa::i18n::t("cloud.mode_public")
+        dbmaster::i18n::t("cloud.mode_public")
     } else if has_secret {
-        octa::i18n::t("cloud.mode_keys")
+        dbmaster::i18n::t("cloud.mode_keys")
     } else if conn.kind == CloudKind::Sftp {
-        octa::i18n::t("cloud.mode_agent_or_key")
+        dbmaster::i18n::t("cloud.mode_agent_or_key")
     } else if conn.kind == CloudKind::WebDav {
-        octa::i18n::t("cloud.mode_no_password")
+        dbmaster::i18n::t("cloud.mode_no_password")
+    } else if conn.kind == CloudKind::HuggingFace {
+        // No token: the dataset is read as anyone may read it.
+        dbmaster::i18n::t("cloud.mode_public")
     } else {
-        octa::i18n::t("cloud.mode_signin")
+        dbmaster::i18n::t("cloud.mode_signin")
     };
     ui.horizontal(|ui| {
         ui.add_space(INDENT_PER_LEVEL);
@@ -634,14 +661,14 @@ fn draw_status_line(ui: &mut egui::Ui, ctx: &TreeCtx, conn: &CloudConnection, ha
         match ctx.listings.get(&(conn.id.clone(), root_prefix(conn))) {
             Some(ListState::Ready(_)) => {
                 ui.label(
-                    egui::RichText::new(octa::i18n::t("cloud.reachable"))
+                    egui::RichText::new(dbmaster::i18n::t("cloud.reachable"))
                         .small()
                         .color(egui::Color32::from_rgb(0x4c, 0xaf, 0x50)),
                 );
             }
             Some(ListState::Error(_)) => {
                 ui.label(
-                    egui::RichText::new(octa::i18n::t("cloud.unreachable"))
+                    egui::RichText::new(dbmaster::i18n::t("cloud.unreachable"))
                         .small()
                         .color(ui.visuals().error_fg_color),
                 );
@@ -668,6 +695,7 @@ fn draw_listing<'a>(
 ) {
     let Node {
         conn_id,
+        kind,
         prefix,
         depth,
         filter,
@@ -677,19 +705,19 @@ fn draw_listing<'a>(
         None | Some(ListState::Loading) => {
             indented(ui, indent, |ui| {
                 ui.add(egui::Spinner::new().size(12.0));
-                ui.label(octa::i18n::t("cloud.loading"));
+                ui.label(dbmaster::i18n::t("cloud.loading"));
             });
         }
         Some(ListState::Error(msg)) => {
             indented(ui, indent, |ui| {
-                octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, msg);
+                dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, msg);
             });
         }
         Some(ListState::Ready(entries)) => {
             if entries.is_empty() {
                 indented(ui, indent, |ui| {
                     ui.label(
-                        egui::RichText::new(octa::i18n::t("cloud.empty"))
+                        egui::RichText::new(dbmaster::i18n::t("cloud.empty"))
                             .color(ui.visuals().weak_text_color()),
                     );
                 });
@@ -746,28 +774,29 @@ fn draw_listing<'a>(
                     }
                     resp.context_menu(|ui| {
                         if ui
-                            .button(octa::i18n::t("inventory.list_contents"))
-                            .on_hover_text(octa::i18n::t("inventory.list_contents_hint"))
+                            .button(dbmaster::i18n::t("inventory.list_contents"))
+                            .on_hover_text(dbmaster::i18n::t("inventory.list_contents_hint"))
                             .clicked()
                         {
                             action.inventory = Some((conn_id.to_string(), entry.key.clone()));
                             ui.close();
                         }
                         if ui
-                            .button(octa::i18n::t("folder_compare.add"))
-                            .on_hover_text(octa::i18n::t("folder_compare.add_hint"))
+                            .button(dbmaster::i18n::t("folder_compare.add"))
+                            .on_hover_text(dbmaster::i18n::t("folder_compare.add_hint"))
                             .clicked()
                         {
                             action.compare_folder = Some((conn_id.to_string(), entry.key.clone()));
                             ui.close();
                         }
                         if ctx.can_upload {
-                            save_here_entry(ui, action, conn_id, &entry.key);
+                            save_here_entry(ui, action, conn_id, &entry.key, kind);
                         }
+                        add_library_entry(ui, action, &entry.name, conn_id, &entry.key);
                         ui.separator();
                         if ui
-                            .button(octa::i18n::t("union_tree.union_folder"))
-                            .on_hover_text(octa::i18n::t("union_tree.union_folder_hint"))
+                            .button(dbmaster::i18n::t("union_tree.union_folder"))
+                            .on_hover_text(dbmaster::i18n::t("union_tree.union_folder_hint"))
                             .clicked()
                         {
                             action.union_folder =
@@ -775,8 +804,8 @@ fn draw_listing<'a>(
                             ui.close();
                         }
                         if ui
-                            .button(octa::i18n::t("union_tree.union_folder_recursive"))
-                            .on_hover_text(octa::i18n::t("union_tree.union_folder_hint"))
+                            .button(dbmaster::i18n::t("union_tree.union_folder_recursive"))
+                            .on_hover_text(dbmaster::i18n::t("union_tree.union_folder_hint"))
                             .clicked()
                         {
                             action.union_folder =
@@ -791,6 +820,7 @@ fn draw_listing<'a>(
                                 name: entry.name.clone(),
                             }],
                             action,
+                            kind,
                         );
                     });
                     if is_open {
@@ -823,7 +853,7 @@ fn draw_listing<'a>(
                     if let Some(sz) = entry.size {
                         tip.push_str(&format!(
                             "\n{} {} ({} bytes)",
-                            octa::i18n::t("cloud.size"),
+                            dbmaster::i18n::t("cloud.size"),
                             human_size(sz),
                             sz
                         ));
@@ -831,7 +861,7 @@ fn draw_listing<'a>(
                     if let Some(m) = entry.modified.as_ref() {
                         tip.push_str(&format!(
                             "\n{} {} UTC",
-                            octa::i18n::t("cloud.modified"),
+                            dbmaster::i18n::t("cloud.modified"),
                             m.format("%Y-%m-%d %H:%M:%S")
                         ));
                     }
@@ -874,9 +904,9 @@ fn draw_listing<'a>(
                             if ui
                                 .button(format!(
                                     "{} ({count})",
-                                    octa::i18n::t("union_tree.selected")
+                                    dbmaster::i18n::t("union_tree.selected")
                                 ))
-                                .on_hover_text(octa::i18n::t("cloud.union_hint"))
+                                .on_hover_text(dbmaster::i18n::t("cloud.union_hint"))
                                 .clicked()
                             {
                                 action.union_selected = true;
@@ -885,15 +915,15 @@ fn draw_listing<'a>(
                         } else {
                             ui.add_enabled(
                                 false,
-                                egui::Button::new(octa::i18n::t("union_tree.need_two")),
+                                egui::Button::new(dbmaster::i18n::t("union_tree.need_two")),
                             );
                         }
-                        if octa::ui::menu_entry::menu_entry(
+                        if dbmaster::ui::menu_entry::menu_entry(
                             ui,
-                            &octa::i18n::t("union_tree.clear"),
+                            &dbmaster::i18n::t("union_tree.clear"),
                             "",
                             (count == 0)
-                                .then(|| octa::i18n::t("greyed.need_file_selection"))
+                                .then(|| dbmaster::i18n::t("greyed.need_file_selection"))
                                 .as_deref(),
                         ) {
                             action.clear_selection = true;
@@ -907,7 +937,19 @@ fn draw_listing<'a>(
                         } else {
                             vec![sel.clone()]
                         };
-                        object_op_menu(ui, targets, action);
+                        object_op_menu(ui, targets, action, kind);
+                        if dbmaster::ui::menu_entry::menu_entry(
+                            ui,
+                            &dbmaster::i18n::t("cloud.versions"),
+                            &dbmaster::i18n::t("cloud.versions_hint"),
+                            (!kind.keeps_versions())
+                                .then(|| dbmaster::i18n::t("greyed.no_cloud_versions"))
+                                .as_deref(),
+                        ) {
+                            action.versions = Some((conn_id.to_string(), entry.key.clone()));
+                            ui.close();
+                        }
+                        add_library_entry(ui, action, &entry.name, conn_id, &entry.key);
                     });
                 }
             }
@@ -924,13 +966,53 @@ pub(crate) enum CloudObjOp {
     Delete,
 }
 
-/// The folder menu's "Save the active tab here...".
-fn save_here_entry(ui: &mut egui::Ui, action: &mut CloudTreeAction, conn_id: &str, folder: &str) {
+/// **Add as library...** on a cloud root, folder or object: the library
+/// form opens with it, named after `name` without its extension.
+fn add_library_entry(
+    ui: &mut egui::Ui,
+    action: &mut CloudTreeAction,
+    name: &str,
+    conn_id: &str,
+    key: &str,
+) {
     if ui
-        .button(octa::i18n::t("cloud.save_here"))
-        .on_hover_text(octa::i18n::t("cloud.save_here_hint"))
+        .button(dbmaster::i18n::t("library.add_as"))
+        .on_hover_text(dbmaster::i18n::t("library.add_as_hint"))
         .clicked()
     {
+        let stem = name
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or(name)
+            .split('.')
+            .next()
+            .unwrap_or(name);
+        action.add_library = Some((stem.to_string(), conn_id.to_string(), key.to_string()));
+        ui.close();
+    }
+}
+
+/// Why nothing can be written to a connection of `kind`, for the entries
+/// that write: a Hugging Face dataset is read-only whatever its settings say.
+fn read_only_why(kind: CloudKind) -> Option<String> {
+    (!kind.writable()).then(|| dbmaster::i18n::t("greyed.hf_read_only"))
+}
+
+/// The folder menu's "Save the active tab here...".
+fn save_here_entry(
+    ui: &mut egui::Ui,
+    action: &mut CloudTreeAction,
+    conn_id: &str,
+    folder: &str,
+    kind: CloudKind,
+) {
+    if dbmaster::ui::menu_entry::menu_entry(
+        ui,
+        &dbmaster::i18n::t("cloud.save_here"),
+        &dbmaster::i18n::t("cloud.save_here_hint"),
+        read_only_why(kind).as_deref(),
+    ) {
         action.save_here = Some((conn_id.to_string(), folder.to_string()));
         ui.close();
     }
@@ -944,20 +1026,30 @@ fn save_here_entry(ui: &mut egui::Ui, action: &mut CloudTreeAction, conn_id: &st
 /// clicked row belongs to one, otherwise just that row. The count is shown in
 /// the label for a batch, mirroring the Union entry, so it is obvious before
 /// clicking that this is about more than the row under the pointer.
-fn object_op_menu(ui: &mut egui::Ui, targets: Vec<CloudSelection>, action: &mut CloudTreeAction) {
+fn object_op_menu(
+    ui: &mut egui::Ui,
+    targets: Vec<CloudSelection>,
+    action: &mut CloudTreeAction,
+    kind: CloudKind,
+) {
     ui.separator();
     let n = targets.len();
+    let read_only = read_only_why(kind);
     for (label, hint, op) in [
         ("cloud.copy_to", "cloud.copy_to_hint", CloudObjOp::Copy),
         ("cloud.move_to", "cloud.move_to_hint", CloudObjOp::Move),
         ("common.delete", "cloud.delete_hint", CloudObjOp::Delete),
     ] {
         let text = if n > 1 {
-            format!("{} ({n})", octa::i18n::t(label))
+            format!("{} ({n})", dbmaster::i18n::t(label))
         } else {
-            octa::i18n::t(label)
+            dbmaster::i18n::t(label)
         };
-        if ui.button(text).on_hover_text(octa::i18n::t(hint)).clicked() {
+        // Copying out of a read-only source is fine; moving or deleting is not.
+        let why = (op != CloudObjOp::Copy)
+            .then_some(read_only.as_deref())
+            .flatten();
+        if dbmaster::ui::menu_entry::menu_entry(ui, &text, &dbmaster::i18n::t(hint), why) {
             action.object_op = Some((targets.clone(), op));
             ui.close();
         }
@@ -982,6 +1074,7 @@ fn kind_short(kind: CloudKind) -> &'static str {
         CloudKind::Gcs => "GCS",
         CloudKind::Sftp => "SFTP",
         CloudKind::WebDav => "WebDAV",
+        CloudKind::HuggingFace => "Hugging Face",
     }
 }
 

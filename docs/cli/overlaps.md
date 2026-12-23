@@ -5,7 +5,7 @@ on two shifts. Prints one row per overlapping pair and **exits 1 when any
 is found**, so a script can gate on it.
 
 ```sh
-octa --overlaps bookings.csv --overlaps-lane room --overlaps-label title
+dbmaster --overlaps bookings.csv --overlaps-lane room --overlaps-label title
 ```
 
 Spans that only touch (one ends at 11:00, the next starts at 11:00) do not

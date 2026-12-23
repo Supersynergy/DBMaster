@@ -87,9 +87,9 @@ impl OctaApp {
 
         // The limits and the folder are the active profile's, each falling
         // back to the general setting.
-        let profile = octa::ui::settings::chat_profiles::active_profile(&self.settings);
+        let profile = dbmaster::ui::settings::chat_profiles::active_profile(&self.settings);
         let export_dir =
-            octa::ui::settings::chat_profiles::export_dir_for(&profile, &self.settings);
+            dbmaster::ui::settings::chat_profiles::export_dir_for(&profile, &self.settings);
 
         ToolContext {
             loaded_rows_note: Default::default(),
@@ -99,7 +99,7 @@ impl OctaApp {
             // User-configurable (Settings > Chat); the Unlimited checkbox sends
             // `None` (no cap).
             large_file_min_bytes: self.settings.large_file_min_bytes,
-            default_row_limit: octa::ui::settings::chat_profiles::result_row_limit_for(
+            default_row_limit: dbmaster::ui::settings::chat_profiles::result_row_limit_for(
                 &profile,
                 &self.settings,
             ),
@@ -116,7 +116,10 @@ impl OctaApp {
             cloud_settings: Some(self.settings.clone()),
             db_connections: self.settings.db_connections.clone(),
             api_connections: self.settings.api_connections.clone(),
+            libraries: self.settings.libraries.clone(),
             read_only: !allow_writes,
+            consent: None,
+            run_gate: None,
         }
     }
 
@@ -162,7 +165,7 @@ impl OctaApp {
             std::mem::take(&mut *q)
         };
 
-        let order = octa::data::TextOrder::from_natural(self.settings.natural_sort);
+        let order = dbmaster::data::TextOrder::from_natural(self.settings.natural_sort);
         for batch in batches {
             // Plan mode: hold the batch for review instead of applying it. The
             // flag rides on the batch, so flipping the panel's mode mid-turn
@@ -177,7 +180,7 @@ impl OctaApp {
             let tab_idx = self.tab_index_for_handle(&batch.tab_handle);
             let Some(tab_idx) = tab_idx else {
                 self.status_message = Some((
-                    octa::i18n::t("gui.chat_skip_closed")
+                    dbmaster::i18n::t("gui.chat_skip_closed")
                         .replace("{tab}", &batch.tab_handle.to_string()),
                     std::time::Instant::now(),
                 ));
@@ -189,7 +192,7 @@ impl OctaApp {
                 || !chat_profiles::active_profile(&self.settings).allow_writes
             {
                 self.status_message = Some((
-                    octa::i18n::t("gui.chat_skip_disabled"),
+                    dbmaster::i18n::t("gui.chat_skip_disabled"),
                     std::time::Instant::now(),
                 ));
                 continue;
@@ -197,7 +200,7 @@ impl OctaApp {
             let tab = &mut self.tabs[tab_idx];
             if tab.table.row_count() != batch.snapshot_rows {
                 self.status_message = Some((
-                    octa::i18n::t("gui.chat_skip_changed"),
+                    dbmaster::i18n::t("gui.chat_skip_changed"),
                     std::time::Instant::now(),
                 ));
                 continue;

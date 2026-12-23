@@ -28,13 +28,13 @@ fn entry_meta_shows_full_timestamp() {
 
 /// One open connection holding `n` objects, as the sidebar hands it over.
 struct Bucket {
-    conn: octa::cloud::CloudConnection,
+    conn: dbmaster::cloud::CloudConnection,
     listings: std::collections::HashMap<super::ConnPrefix, super::ListState>,
     expanded: std::collections::HashSet<super::ConnPrefix>,
 }
 
 fn bucket(n: usize) -> Bucket {
-    let conn = octa::cloud::CloudConnection {
+    let conn = dbmaster::cloud::CloudConnection {
         id: "c".into(),
         name: "bucket".into(),
         bucket: "b".into(),
@@ -42,7 +42,7 @@ fn bucket(n: usize) -> Bucket {
         ..Default::default()
     };
     let entries = (0..n)
-        .map(|i| octa::cloud::ObjectEntry {
+        .map(|i| dbmaster::cloud::ObjectEntry {
             name: format!("part-{i:06}.parquet"),
             key: format!("part-{i:06}.parquet"),
             is_prefix: false,
@@ -65,10 +65,10 @@ fn bucket(n: usize) -> Bucket {
 #[derive(Default)]
 struct Quiet {
     sign_in: std::collections::HashMap<String, super::SignInState>,
-    cli: std::collections::HashMap<octa::cloud::CloudKind, bool>,
+    cli: std::collections::HashMap<dbmaster::cloud::CloudKind, bool>,
     secrets: std::collections::HashMap<String, bool>,
     selected: std::collections::HashSet<super::CloudSelection>,
-    search: octa::ui::tree_filter::TreeSearch<super::CloudHit>,
+    search: dbmaster::ui::tree_filter::TreeSearch<super::CloudHit>,
 }
 
 fn tree_ctx<'a>(b: &'a Bucket, q: &'a Quiet) -> super::TreeCtx<'a> {
@@ -107,7 +107,13 @@ fn draw(b: &Bucket, frames: usize) -> (std::time::Duration, usize) {
     let mut texts = 0;
     for _ in 0..frames {
         let mut out = ctx.run_ui(screen(600.0), |ui| {
-            super::render_cloud_tree(ui, std::slice::from_ref(&b.conn), &tree_ctx, &mut query);
+            super::render_cloud_tree(
+                ui,
+                std::slice::from_ref(&b.conn),
+                &[],
+                &tree_ctx,
+                &mut query,
+            );
         });
         out.textures_delta.clear();
         texts = out
@@ -136,6 +142,7 @@ fn rows_out_of_view_take_the_room_drawn_rows_take() {
             let mut action = super::CloudTreeAction::default();
             let node = super::Node {
                 conn_id: "c",
+                kind: dbmaster::cloud::CloudKind::S3,
                 prefix: "",
                 depth: 1,
                 filter: None,

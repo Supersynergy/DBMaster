@@ -4,7 +4,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -40,7 +40,7 @@ pub(crate) fn render_tidy_up_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "tidy_up_header",
-            RichText::new(octa::i18n::t("tidyup.title")),
+            RichText::new(dbmaster::i18n::t("tidyup.title")),
             &mut size,
         ) {
             close = true;
@@ -52,25 +52,25 @@ pub(crate) fn render_tidy_up_dialog(app: &mut OctaApp, ctx: &egui::Context) {
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
-                RichText::new(octa::i18n::t("tidyup.hint"))
+                RichText::new(dbmaster::i18n::t("tidyup.hint"))
                     .size(11.0)
                     .color(ui.visuals().weak_text_color()),
             );
             ui.add_space(6.0);
-            ui.checkbox(&mut state.trim, octa::i18n::t("tidyup.trim"));
-            ui.checkbox(&mut state.headers, octa::i18n::t("tidyup.headers"));
+            ui.checkbox(&mut state.trim, dbmaster::i18n::t("tidyup.trim"));
+            ui.checkbox(&mut state.headers, dbmaster::i18n::t("tidyup.headers"));
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 let can_apply = state.trim || state.headers;
                 if ui
-                    .add_enabled(can_apply, egui::Button::new(octa::i18n::t("tidyup.apply")))
+                    .add_enabled(can_apply, egui::Button::new(dbmaster::i18n::t("tidyup.apply")))
                     .clicked()
                 {
                     apply = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });

@@ -4,7 +4,7 @@
 #   ./windows/build-msix.sh            # newest release
 #   ./windows/build-msix.sh 0.15.1     # a specific tag
 #
-# The package lands next to this script as windows/octa-<version>.0.msix and is
+# The package lands next to this script as windows/dbmaster-<version>.0.msix and is
 # gitignored. Upload it to Partner Center under "Pakete".
 #
 # Why this exists: the release workflow packs the MSIX with makeappx.exe, which
@@ -85,7 +85,7 @@ export LD_LIBRARY_PATH="$TOOLS/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # --- fetch and verify the released binary ------------------------------------
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-ZIP="octa-$VERSION-windows-x86_64.zip"
+ZIP="dbmaster-$VERSION-windows-x86_64.zip"
 BASE="https://github.com/$REPO_SLUG/releases/download/$VERSION"
 
 echo "Downloading $ZIP..."
@@ -113,29 +113,29 @@ else
 fi
 
 unzip -q -o "$WORK/$ZIP" -d "$WORK/extracted"
-[[ -f "$WORK/extracted/octa.exe" ]] || {
-	echo "error: octa.exe not in the zip." >&2
+[[ -f "$WORK/extracted/dbmaster.exe" ]] || {
+	echo "error: dbmaster.exe not in the zip." >&2
 	exit 1
 }
 
 # --- stage the payload (mirrors the release workflow) ------------------------
 mkdir -p "$WORK/msix/Images"
-cp "$WORK/extracted/octa.exe" "$WORK/msix/octa.exe"
+cp "$WORK/extracted/dbmaster.exe" "$WORK/msix/dbmaster.exe"
 # Attribution bundle, taken from the repo like the logos below: the Store
 # package redistributes the same binary and owes the same notices.
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD_PARTY_LICENSES.md" "$WORK/msix/"
 cp -r "$ROOT/licenses" "$WORK/msix/licenses"
-magick "$ROOT/assets/octa.png" -resize 44x44 "$WORK/msix/Images/Square44x44Logo.png"
-magick "$ROOT/assets/octa.png" -resize 71x71 "$WORK/msix/Images/Square71x71Logo.png"
-magick "$ROOT/assets/octa.png" -resize 150x150 "$WORK/msix/Images/Square150x150Logo.png"
-magick "$ROOT/assets/octa.png" -resize 310x310 "$WORK/msix/Images/Square310x310Logo.png"
-magick "$ROOT/assets/octa.png" -resize 50x50 "$WORK/msix/Images/StoreLogo.png"
-magick "$ROOT/assets/octa.png" -resize 150x150 -background none -gravity center \
+magick "$ROOT/assets/dbmaster.png" -resize 44x44 "$WORK/msix/Images/Square44x44Logo.png"
+magick "$ROOT/assets/dbmaster.png" -resize 71x71 "$WORK/msix/Images/Square71x71Logo.png"
+magick "$ROOT/assets/dbmaster.png" -resize 150x150 "$WORK/msix/Images/Square150x150Logo.png"
+magick "$ROOT/assets/dbmaster.png" -resize 310x310 "$WORK/msix/Images/Square310x310Logo.png"
+magick "$ROOT/assets/dbmaster.png" -resize 50x50 "$WORK/msix/Images/StoreLogo.png"
+magick "$ROOT/assets/dbmaster.png" -resize 150x150 -background none -gravity center \
 	-extent 310x150 "$WORK/msix/Images/Wide310x150Logo.png"
 if [[ -n "$PRI" ]]; then
 	cp "$PRI" "$WORK/msix/resources.pri"
 	for s in 16 24 32 48 256; do
-		magick "$ROOT/assets/octa.png" -resize "${s}x${s}" \
+		magick "$ROOT/assets/dbmaster.png" -resize "${s}x${s}" \
 			"$WORK/msix/Images/Square44x44Logo.targetsize-${s}_altform-unplated.png"
 	done
 fi
@@ -167,7 +167,7 @@ if [[ -n "${OCTA_MSIX_TEST:-}" ]]; then
 fi
 
 # --- pack --------------------------------------------------------------------
-OUT="$HERE/octa-$VERSION.0$SUFFIX.msix"
+OUT="$HERE/dbmaster-$VERSION.0$SUFFIX.msix"
 rm -f "$OUT"
 "$MAKEMSIX" pack -d "$WORK/msix" -p "$OUT" >"$WORK/pack.log" 2>&1 ||
 	{
@@ -184,9 +184,9 @@ rm -f "$OUT"
 		echo "error: the package failed verification." >&2
 		exit 1
 	}
-cmp -s "$WORK/extracted/octa.exe" "$WORK/verify/octa.exe" ||
+cmp -s "$WORK/extracted/dbmaster.exe" "$WORK/verify/dbmaster.exe" ||
 	{
-		echo "error: packaged octa.exe does not match the release binary." >&2
+		echo "error: packaged dbmaster.exe does not match the release binary." >&2
 		exit 1
 	}
 if [[ -n "$PRI" ]]; then

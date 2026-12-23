@@ -13,7 +13,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::CompareMode;
+use dbmaster::data::CompareMode;
 
 use crate::app::state::TabState;
 use crate::ui;
@@ -26,10 +26,13 @@ pub mod text_diff;
 pub mod tolerance;
 
 /// User actions emitted by the Compare view in one frame.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Default)]
 pub struct CompareAction {
     /// Clear the right-side and exit Compare back to Table view.
     pub close: bool,
+    /// **Open as table** on an Ordered or Join result: the whole result,
+    /// for the app to open in a tab of its own.
+    pub open_table: Option<dbmaster::data::DataTable>,
 }
 
 /// Render the Compare view. Returns user actions for the app shell to dispatch.
@@ -61,26 +64,27 @@ pub fn render_compare_view(
     }
 
     // Toolbar: which file is on which side + mode toggle + close.
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         let left_full = tab
             .table
             .source_path
             .clone()
-            .unwrap_or_else(|| octa::i18n::t("msg.tab_untitled"));
+            .unwrap_or_else(|| dbmaster::i18n::t("msg.tab_untitled"));
         let right_full = tab
             .compare_right_path
             .as_ref()
             .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|| octa::i18n::t("views.no_file"));
+            .unwrap_or_else(|| dbmaster::i18n::t("views.no_file"));
         let left_label = short_filename(&left_full);
-        let right_label = short_filename(&right_full);
+        // The name the status column uses: another tab's name, else the file.
+        let right_label = tab.compare_right_name();
         // The text diff's left pane is a real editor, so say so on the row
         // that names the side, and say why when it is not.
         // A binary format has no text on either side, so neither note is
         // true of it; only a genuinely locked tab gets the read-only reason.
         let left_note = match (tab.compare_mode, readonly, tab.raw_content.is_some()) {
-            (CompareMode::TextDiff, true, _) => Some(octa::i18n::t("compare.left_readonly")),
-            (CompareMode::TextDiff, false, true) => Some(octa::i18n::t("compare.left_editable")),
+            (CompareMode::TextDiff, true, _) => Some(dbmaster::i18n::t("compare.left_readonly")),
+            (CompareMode::TextDiff, false, true) => Some(dbmaster::i18n::t("compare.left_editable")),
             _ => None,
         };
         let left_hover = match left_note {
@@ -88,16 +92,16 @@ pub fn render_compare_view(
             None => left_full.clone(),
         };
         let right_hover = if tab.compare_mode == CompareMode::TextDiff {
-            format!("{right_full}\n{}", octa::i18n::t("compare.right_readonly"))
+            format!("{right_full}\n{}", dbmaster::i18n::t("compare.right_readonly"))
         } else {
             right_full.clone()
         };
-        ui.label(RichText::new(octa::i18n::t("views.left_label")).strong())
+        ui.label(RichText::new(dbmaster::i18n::t("views.left_label")).strong())
             .on_hover_text(&left_hover);
         ui.label(RichText::new(left_label).color(colors.text_secondary))
             .on_hover_text(&left_hover);
         ui.add_space(12.0);
-        ui.label(RichText::new(octa::i18n::t("views.right_label")).strong())
+        ui.label(RichText::new(dbmaster::i18n::t("views.right_label")).strong())
             .on_hover_text(&right_hover);
         ui.label(RichText::new(right_label).color(colors.text_secondary))
             .on_hover_text(&right_hover);
@@ -121,7 +125,7 @@ pub fn render_compare_view(
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(octa::i18n::t("common.close")).clicked() {
+            if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                 action.close = true;
             }
         });
@@ -133,12 +137,12 @@ pub fn render_compare_view(
     if tab.compare_right_path.is_none() {
         ui.centered_and_justified(|ui| {
             ui.label(
-                RichText::new(octa::i18n::t("views.pick_right").replace(
+                RichText::new(dbmaster::i18n::t("views.pick_right").replace(
                     "{menu}",
                     &format!(
                         "{} > {}",
-                        octa::i18n::t("menu.view"),
-                        octa::i18n::t("view_menu.compare_with")
+                        dbmaster::i18n::t("menu.view"),
+                        dbmaster::i18n::t("view_menu.compare_with")
                     ),
                 ))
                 .color(colors.text_muted),
@@ -162,10 +166,10 @@ pub fn render_compare_view(
             row_diff::render(ui, tab, theme_mode);
         }
         CompareMode::Ordered => {
-            key_diff::render(ui, tab, theme_mode, false);
+            action.open_table = key_diff::render(ui, tab, theme_mode, false);
         }
         CompareMode::Join => {
-            key_diff::render(ui, tab, theme_mode, true);
+            action.open_table = key_diff::render(ui, tab, theme_mode, true);
         }
     }
 

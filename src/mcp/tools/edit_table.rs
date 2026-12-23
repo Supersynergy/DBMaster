@@ -17,7 +17,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 
 use crate::mcp::OctaMcpServer;
 
@@ -135,7 +135,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
 
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     let path = &p.path;
     // In-place edits are only allowed on files the user has open (no-op for
@@ -157,7 +157,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     table.refuse_partial_overwrite(path, path)?;
     let col_count_before = table.col_count();
 
-    use octa::data::{EditColRef, EditOp};
+    use dbmaster::data::{EditColRef, EditOp};
     let mut ops: Vec<EditOp> = Vec::new();
 
     for a in &p.add_column {
@@ -225,7 +225,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         ops.push(EditOp::DropColumns(cols));
     }
 
-    let summary = octa::data::apply_edit_ops(&mut table, &ops)?;
+    let summary = dbmaster::data::apply_edit_ops(&mut table, &ops)?;
 
     // A column add/remove against a DB file is a schema change: give a friendly
     // refusal before the writer would fail.
@@ -242,7 +242,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     // leaves untouched.
     table.apply_edits();
     if ctx.backup_before_modify && path.exists() {
-        octa::formats::backup_existing_file(path)?;
+        dbmaster::formats::backup_existing_file(path)?;
     }
     reader.write_file_schema_aware(path, &table, ctx.allow_schema_changes, &Default::default())?;
 

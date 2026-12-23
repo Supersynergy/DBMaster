@@ -78,7 +78,7 @@ fn a_failed_run_says_why() {
 }
 
 /// Talks to the real service on the signed-in account, so it only runs when
-/// asked for: `OCTA_TEST_CLAUDE_CLI=1 cargo test --bin octa claude_cli -- --ignored`.
+/// asked for: `OCTA_TEST_CLAUDE_CLI=1 cargo test --bin dbmaster claude_cli -- --ignored`.
 #[test]
 #[ignore = "needs a signed-in Claude Code CLI and spends plan allowance"]
 fn the_real_program_answers_and_asks_for_a_tool() {
@@ -134,7 +134,7 @@ fn the_real_program_answers_and_asks_for_a_tool() {
 }
 
 /// The Ask box of the SQL panel on a subscription: question in, one SELECT
-/// out. `OCTA_TEST_CLAUDE_CLI=1 cargo test --bin octa claude_cli -- --ignored`.
+/// out. `OCTA_TEST_CLAUDE_CLI=1 cargo test --bin dbmaster claude_cli -- --ignored`.
 #[test]
 #[ignore = "needs a signed-in Claude Code CLI and spends plan allowance"]
 fn the_ask_box_of_the_sql_panel_gets_a_select_from_the_real_program() {
@@ -142,7 +142,7 @@ fn the_ask_box_of_the_sql_panel_gets_a_select_from_the_real_program() {
     if std::env::var("OCTA_TEST_CLAUDE_CLI").is_err() {
         return;
     }
-    let column = |name: &str, data_type: &str| octa::data::ColumnInfo {
+    let column = |name: &str, data_type: &str| dbmaster::data::ColumnInfo {
         name: name.to_string(),
         data_type: data_type.to_string(),
     };
@@ -151,18 +151,22 @@ fn the_ask_box_of_the_sql_panel_gets_a_select_from_the_real_program() {
         dialect: "DuckDB".to_string(),
         columns: vec![column("country", "Utf8"), column("amount", "Float64")],
         row_count: Some(42),
-        related: String::new(),
-        workspace: String::new(),
+        ..Default::default()
     };
     let sql = ask_sql::ask(
-        &ClaudeCli,
-        &cfg("haiku", None),
-        &ask_sql::build_prompt(&facts, "total amount per country"),
+        &crate::app::chat::ask::Asker {
+            provider: &ClaudeCli,
+            cfg: &cfg("haiku", None),
+            cancel: &AtomicBool::new(false),
+        },
+        &ask_sql::build_prompt(&facts),
         "total amount per country",
-        &AtomicBool::new(false),
+        dbmaster::db::QueryLanguage::Sql,
+        &|_| Ok(()),
         &mut (0, 0),
     )
-    .unwrap();
+    .unwrap()
+    .sql;
     let lower = sql.to_lowercase();
     assert!(
         lower.starts_with("select") || lower.starts_with("with"),

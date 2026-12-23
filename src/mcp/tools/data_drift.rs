@@ -1,7 +1,7 @@
 //! MCP tool: `data_drift` - how two versions of the same dataset differ.
 //!
 //! Read-only, so it stays available under `--mcp-read-only`. Wraps the pure
-//! `octa::data::drift` engine, which in turn reads everything out of the same
+//! `dbmaster::data::drift` engine, which in turn reads everything out of the same
 //! Summary pass the GUI's Summary tab uses.
 
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use octa::data::drift::{DEFAULT_CATEGORY_CAP, DriftOptions, compare_profiles, parse_thresholds};
+use dbmaster::data::drift::{DEFAULT_CATEGORY_CAP, DriftOptions, compare_profiles, parse_thresholds};
 
 use crate::mcp::OctaMcpServer;
 
@@ -73,7 +73,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     let opts = DriftOptions {
         category_cap: p.category_cap.unwrap_or(DEFAULT_CATEGORY_CAP),

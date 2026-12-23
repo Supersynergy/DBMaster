@@ -1,13 +1,13 @@
-//! `octa --resample COL --interval UNIT --value-cols A,B FILE`
-//! `octa --rolling COL --order-by COL --window N FILE`
+//! `dbmaster --resample COL --interval UNIT --value-cols A,B FILE`
+//! `dbmaster --rolling COL --order-by COL --window N FILE`
 //!
-//! Both build DuckDB SQL with the shared `octa::data::timeseries` builders (the
+//! Both build DuckDB SQL with the shared `dbmaster::data::timeseries` builders (the
 //! same ones the GUI dialog and the MCP tools use) and print the result through
 //! the normal output formatter.
 
 use std::path::PathBuf;
 
-use octa::data::timeseries::{ResampleSpec, RollingSpec, build_resample_sql, build_rolling_sql};
+use dbmaster::data::timeseries::{ResampleSpec, RollingSpec, build_resample_sql, build_rolling_sql};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -15,13 +15,13 @@ use super::output::write_table;
 pub fn run_resample(path: PathBuf, spec: ResampleSpec, format: OutputFormat) -> anyhow::Result<()> {
     let table = super::read_table(&path)?;
     let sql = build_resample_sql(&spec, &table.columns)?;
-    let outcome = octa::sql::run_query(&table, &sql)?;
+    let outcome = dbmaster::sql::run_query(&table, &sql)?;
     write_table(&outcome.table, format)
 }
 
 pub fn run_rolling(path: PathBuf, spec: RollingSpec, format: OutputFormat) -> anyhow::Result<()> {
     let table = super::read_table(&path)?;
     let sql = build_rolling_sql(&spec, &table.columns)?;
-    let outcome = octa::sql::run_query(&table, &sql)?;
+    let outcome = dbmaster::sql::run_query(&table, &sql)?;
     write_table(&outcome.table, format)
 }

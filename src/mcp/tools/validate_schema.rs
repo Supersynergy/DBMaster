@@ -12,7 +12,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::validate_schema::{ValidationReport, validate_against_json_schema};
+use dbmaster::data::validate_schema::{ValidationReport, validate_against_json_schema};
 
 use crate::mcp::OctaMcpServer;
 
@@ -58,7 +58,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
     let dt = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;
     let schema_text = match (&p.schema_path, &p.schema_inline) {
-        (Some(sp), None) => std::fs::read_to_string(sp)
+        (Some(sp), None) => dbmaster::data::encoding::read_to_string_detected(sp)
             .map_err(|e| anyhow::anyhow!("read schema_path {}: {e:#}", sp.display()))?,
         (None, Some(s)) => s.clone(),
         _ => unreachable!("xor checked above"),

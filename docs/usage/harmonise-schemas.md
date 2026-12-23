@@ -89,13 +89,13 @@ written to the path you name.
 ## Command line
 
 ```bash
-octa --harmonise-schema ./parts --out-dir ./parts-clean
+dbmaster --harmonise-schema ./parts --out-dir ./parts-clean
 ```
 
 To combine instead, name a single output **file**:
 
 ```bash
-octa --harmonise-schema ./parts --combine --out ./all-parts.csv
+dbmaster --harmonise-schema ./parts --combine --out ./all-parts.csv
 ```
 
 Options: `--recursive`, `--ignore-case`, `--overwrite`, and `--target-file

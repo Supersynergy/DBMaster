@@ -86,11 +86,11 @@ would hide where it came from.
 ## Command line and MCP
 
 ```bash
-octa --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
+dbmaster --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
      --fuzzy-on customer=account
 ```
 
-See [`octa --fuzzy-join`](../cli/fuzzy-join.md) and the
+See [`dbmaster --fuzzy-join`](../cli/fuzzy-join.md) and the
 [`fuzzy_join`](../mcp/tools/fuzzy_join.md) MCP tool, which the in-app
 Assistant can also call.
 

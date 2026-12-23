@@ -1,6 +1,6 @@
 //! MCP tool: `reference_data` - currency at the row's date, In today's
 //! money, places and region keys. The same lookups as Data > Reference
-//! data... and `octa --reference`. Changes no file.
+//! data... and `dbmaster --reference`. Changes no file.
 
 use std::path::PathBuf;
 
@@ -9,12 +9,12 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::DataTable;
-use octa::data::reference::currency::{CurrencySpec, Mark};
-use octa::data::reference::inflation::InflationSpec;
-use octa::data::reference::places::{self, KeyKind, Output, PlacesSpec};
-use octa::data::reference::{Pick, Rounding, Several, insert_columns};
-use octa::reference::{Request, lookup};
+use dbmaster::data::DataTable;
+use dbmaster::data::reference::currency::{CurrencySpec, Mark};
+use dbmaster::data::reference::inflation::InflationSpec;
+use dbmaster::data::reference::places::{self, KeyKind, Output, PlacesSpec};
+use dbmaster::data::reference::{Pick, Rounding, Several, insert_columns};
+use dbmaster::reference::{Request, lookup};
 
 use crate::mcp::OctaMcpServer;
 
@@ -105,7 +105,7 @@ fn rounding(p: &Params, default: Rounding) -> anyhow::Result<Rounding> {
 }
 
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
-    let settings = octa::ui::settings::AppSettings::load();
+    let settings = dbmaster::ui::settings::AppSettings::load();
     let r = &settings.reference;
     let mut data = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;
     let req = match p.mode.as_str() {

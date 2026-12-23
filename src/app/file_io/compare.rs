@@ -18,8 +18,8 @@ impl OctaApp {
             }
         }
         let all_ext_refs: Vec<&str> = all_exts.iter().map(|s| s.as_str()).collect();
-        dialog = dialog.add_filter(octa::i18n::t("msg.filter_all_supported"), &all_ext_refs);
-        dialog = dialog.add_filter(octa::i18n::t("msg.filter_all_files"), &["*"]);
+        dialog = dialog.add_filter(dbmaster::i18n::t("msg.filter_all_supported"), &all_ext_refs);
+        dialog = dialog.add_filter(dbmaster::i18n::t("msg.filter_all_files"), &["*"]);
         let Some(path) = dialog.pick_file() else {
             return;
         };
@@ -31,10 +31,10 @@ impl OctaApp {
     /// `.zst` file is compared by what it holds.
     pub(crate) fn begin_compare_with_path(&mut self, path: std::path::PathBuf) {
         let _decompressed;
-        let path = match octa::formats::compression::detect_codec(&path) {
+        let path = match dbmaster::formats::compression::detect_codec(&path) {
             Some(codec) => {
                 let cap = self.settings.max_decompressed();
-                match octa::formats::compression::decompress_to_temp(&path, codec, cap) {
+                match dbmaster::formats::compression::decompress_to_temp(&path, codec, cap) {
                     Ok(tmp) => {
                         let inner = tmp.path().to_path_buf();
                         _decompressed = tmp;
@@ -57,12 +57,7 @@ impl OctaApp {
         let tab = &mut self.tabs[self.active_tab];
         tab.compare_error = None;
         tab.compare_right_path = Some(path.clone());
-
-        tab.compare_right_raw = if raw_allowed {
-            std::fs::read_to_string(&path).ok()
-        } else {
-            None
-        };
+        tab.compare_right_label = None;
 
         // Best-effort DataTable load via the registry. Failures fall
         // through with `compare_right_table = None` - the row-diff
@@ -73,13 +68,26 @@ impl OctaApp {
                 Ok(t) => Some(Box::new(t)),
                 Err(e) => {
                     tab.compare_error = Some(
-                        octa::i18n::t("msg.compare_right_failed")
+                        dbmaster::i18n::t("msg.compare_right_failed")
                             .replace("{error}", &format!("{e:#}")),
                     );
                     None
                 }
             },
             None => None,
+        };
+        // After the table: the text is read in the character set it found.
+        tab.compare_right_raw = if raw_allowed {
+            match tab.compare_right_table.as_deref() {
+                Some(t) => super::raw_text(&path, t),
+                None => super::raw_text_as(
+                    &path,
+                    None,
+                    self.registry.reader_for_path(&path).map(|r| r.name()),
+                ),
+            }
+        } else {
+            None
         };
 
         // Reset column picks so the user starts from "hash every column"
@@ -94,11 +102,11 @@ impl OctaApp {
         // user doesn't see an empty diff and have to manually flip.
         let both_have_text = tab.raw_content.is_some() && tab.compare_right_raw.is_some();
         tab.compare_mode = if both_have_text {
-            octa::data::CompareMode::TextDiff
+            dbmaster::data::CompareMode::TextDiff
         } else {
-            octa::data::CompareMode::RowHashDiff
+            dbmaster::data::CompareMode::RowHashDiff
         };
-        tab.view_mode = octa::data::ViewMode::Compare;
+        tab.view_mode = dbmaster::data::ViewMode::Compare;
     }
 
     /// Build and open the git revision-picker for the active tab. Surfaces a
@@ -106,29 +114,29 @@ impl OctaApp {
     pub(crate) fn open_git_compare_dialog(&mut self) {
         let Some(src) = self.tabs[self.active_tab].table.source_path.clone() else {
             self.status_message = Some((
-                octa::i18n::t("msg.git_needs_saved"),
+                dbmaster::i18n::t("msg.git_needs_saved"),
                 std::time::Instant::now(),
             ));
             return;
         };
         let path = std::path::PathBuf::from(&src);
-        let root = match octa::git::repo_root_or_why(&path) {
+        let root = match dbmaster::git::repo_root_or_why(&path) {
             Ok(root) => root,
             Err(why) => {
                 // A missing git is not "not a repository": say which it is,
                 // or the user looks for the fault in their folder.
-                let text = if why.starts_with(octa::git::COULD_NOT_RUN) {
+                let text = if why.starts_with(dbmaster::git::COULD_NOT_RUN) {
                     why
                 } else {
-                    octa::i18n::t("dialog.gitcmp_not_repo")
+                    dbmaster::i18n::t("dialog.gitcmp_not_repo")
                 };
                 self.status_message = Some((text, std::time::Instant::now()));
                 return;
             }
         };
-        let Some(relpath) = octa::git::relative_path(&path, &root) else {
+        let Some(relpath) = dbmaster::git::relative_path(&path, &root) else {
             self.status_message = Some((
-                octa::i18n::t("dialog.gitcmp_not_tracked"),
+                dbmaster::i18n::t("dialog.gitcmp_not_tracked"),
                 std::time::Instant::now(),
             ));
             return;
@@ -137,15 +145,15 @@ impl OctaApp {
             .extension()
             .map(|e| e.to_string_lossy().to_string())
             .unwrap_or_default();
-        let commits = octa::git::recent_commits(&root, &relpath, 20);
+        let commits = dbmaster::git::recent_commits(&root, &relpath, 20);
         self.git_compare_dialog = Some(crate::app::state::GitCompareState {
             repo_root: root,
             relpath,
             ext,
             commits,
             selected_rev: "HEAD".to_string(),
-            selected_label: octa::i18n::t("dialog.gitcmp_head"),
-            size: octa::ui::settings::DialogSize::default(),
+            selected_label: dbmaster::i18n::t("dialog.gitcmp_head"),
+            size: dbmaster::ui::settings::DialogSize::default(),
         });
     }
 
@@ -176,7 +184,7 @@ impl OctaApp {
             Ok(mut f) => {
                 if f.write_all(&bytes).is_err() {
                     self.status_message = Some((
-                        octa::i18n::t("msg.git_temp_failed"),
+                        dbmaster::i18n::t("msg.git_temp_failed"),
                         std::time::Instant::now(),
                     ));
                     return;
@@ -185,7 +193,7 @@ impl OctaApp {
             }
             Err(e) => {
                 self.status_message = Some((
-                    octa::i18n::t("msg.temp_file_failed").replace("{error}", &e.to_string()),
+                    dbmaster::i18n::t("msg.temp_file_failed").replace("{error}", &e.to_string()),
                     std::time::Instant::now(),
                 ));
                 return;
@@ -198,18 +206,14 @@ impl OctaApp {
         let tab = &mut self.tabs[self.active_tab];
         tab.compare_error = None;
         tab.compare_right_path = Some(path.clone());
-        tab.compare_right_raw = if raw_allowed {
-            String::from_utf8(bytes).ok()
-        } else {
-            None
-        };
+        tab.compare_right_label = None;
         tab.compare_cache = None;
         tab.compare_right_table = match self.registry.reader_for_path(&path) {
             Some(r) => match r.read_file(&path) {
                 Ok(t) => Some(Box::new(t)),
                 Err(e) => {
                     tab.compare_error = Some(
-                        octa::i18n::t("msg.git_version_failed")
+                        dbmaster::i18n::t("msg.git_version_failed")
                             .replace("{error}", &format!("{e:#}")),
                     );
                     None
@@ -217,20 +221,33 @@ impl OctaApp {
             },
             None => None,
         };
+        // After the table: the text is read in the character set it found.
+        tab.compare_right_raw = if raw_allowed {
+            match tab.compare_right_table.as_deref() {
+                Some(t) => super::raw_text(&path, t),
+                None => super::raw_text_as(
+                    &path,
+                    None,
+                    self.registry.reader_for_path(&path).map(|r| r.name()),
+                ),
+            }
+        } else {
+            None
+        };
         tab.compare_columns_left.clear();
         tab.compare_columns_right.clear();
         let both_have_text = tab.raw_content.is_some() && tab.compare_right_raw.is_some();
         tab.compare_mode = if both_have_text {
-            octa::data::CompareMode::TextDiff
+            dbmaster::data::CompareMode::TextDiff
         } else {
-            octa::data::CompareMode::RowHashDiff
+            dbmaster::data::CompareMode::RowHashDiff
         };
-        tab.view_mode = octa::data::ViewMode::Compare;
+        tab.view_mode = dbmaster::data::ViewMode::Compare;
         // The table was cloned into `compare_right_table` and the raw text
         // copied, so the temp file can drop now.
         drop(tmp);
         self.status_message = Some((
-            format!("{}: {label}", octa::i18n::t("dialog.gitcmp_title")),
+            format!("{}: {label}", dbmaster::i18n::t("dialog.gitcmp_title")),
             std::time::Instant::now(),
         ));
     }
@@ -262,7 +279,7 @@ impl OctaApp {
             Ok(f) => f,
             Err(e) => {
                 self.status_message = Some((
-                    octa::i18n::t("msg.temp_file_failed").replace("{error}", &e.to_string()),
+                    dbmaster::i18n::t("msg.temp_file_failed").replace("{error}", &e.to_string()),
                     std::time::Instant::now(),
                 ));
                 return;
@@ -270,7 +287,7 @@ impl OctaApp {
         };
         if tmp.write_all(&bytes).is_err() {
             self.status_message = Some((
-                octa::i18n::t("msg.git_temp_failed"),
+                dbmaster::i18n::t("msg.git_temp_failed"),
                 std::time::Instant::now(),
             ));
             return;
@@ -310,6 +327,7 @@ impl OctaApp {
             .source_path
             .as_ref()
             .map(std::path::PathBuf::from);
+        let right_label = self.tabs[target_idx].name();
         let right_raw = self.tabs[target_idx].raw_content.clone();
         let right_table = self.tabs[target_idx].table.clone();
         let left_has_text = self.tabs[self.active_tab].raw_content.is_some();
@@ -317,6 +335,7 @@ impl OctaApp {
         let tab = &mut self.tabs[self.active_tab];
         tab.compare_error = None;
         tab.compare_right_path = right_path;
+        tab.compare_right_label = Some(right_label);
         tab.compare_right_raw = right_raw;
         tab.compare_cache = None;
         tab.compare_right_table = Some(Box::new(right_table));
@@ -324,12 +343,16 @@ impl OctaApp {
         tab.compare_columns_right.clear();
         let both_have_text = left_has_text && tab.compare_right_raw.is_some();
         tab.compare_mode = if both_have_text {
-            octa::data::CompareMode::TextDiff
+            dbmaster::data::CompareMode::TextDiff
         } else {
-            octa::data::CompareMode::RowHashDiff
+            dbmaster::data::CompareMode::RowHashDiff
         };
-        tab.view_mode = octa::data::ViewMode::Compare;
+        tab.view_mode = dbmaster::data::ViewMode::Compare;
         // Clear the staging set since we've consumed it.
         self.tab_multi_selection.clear();
     }
 }
+
+#[cfg(test)]
+#[path = "compare_tests.rs"]
+mod tests;

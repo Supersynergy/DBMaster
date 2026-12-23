@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::DataTable;
-use octa::data::folder_compare::FolderListing;
-use octa::i18n::t;
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::DataTable;
+use dbmaster::data::folder_compare::FolderListing;
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::folder_compare::GuiFolderRoot;
 use crate::app::state::OctaApp;
@@ -107,7 +107,7 @@ pub(crate) fn render_folder_compare_dialog(app: &mut OctaApp, ctx: &egui::Contex
         egui::Panel::bottom("folder_compare_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if running {
                         ui.spinner();
                         ui.label(&progress);
@@ -146,7 +146,7 @@ pub(crate) fn render_folder_compare_dialog(app: &mut OctaApp, ctx: &egui::Contex
                     }
                     for (i, name) in shown.iter().enumerate() {
                         // Button first: a long path must not push it off the row.
-                        octa::ui::control_row::control_line(ui, |ui| {
+                        dbmaster::ui::control_row::control_line(ui, |ui| {
                             if ui
                                 .button(t("folder_compare.remove"))
                                 .on_hover_text(t("folder_compare.remove_hint"))
@@ -159,7 +159,7 @@ pub(crate) fn render_folder_compare_dialog(app: &mut OctaApp, ctx: &egui::Contex
                     }
                 });
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .button(t("folder_compare.choose"))
                     .on_hover_text(t("folder_compare.choose_hint"))

@@ -21,6 +21,6 @@ read-only mode.
 
 ## Command line and MCP
 
-Also available as `octa --impute COL=STRATEGY` (see the
+Also available as `dbmaster --impute COL=STRATEGY` (see the
 [`--impute`](../cli/impute.md) reference) and as the
 [`fill_missing`](../mcp/tools/fill_missing.md) MCP / assistant tool.

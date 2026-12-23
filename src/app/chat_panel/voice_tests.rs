@@ -116,11 +116,11 @@ fn timed_out_voice_process_is_reaped() {
 #[ignore = "requires a local lead workbook, independent domain oracle and speech fixture"]
 fn lead_speech_filters_the_exact_open_berlin_rows_with_syc_profile() {
     use crate::app::state::OctaApp;
-    use octa::ui::settings::{ChatProviderKind, IconVariant};
+    use dbmaster::ui::settings::{ChatProviderKind, IconVariant};
     let path = PathBuf::from(std::env::var_os("OCTA_TEST_LEADS").unwrap());
     let domains = std::fs::read_to_string(std::env::var_os("OCTA_TEST_DOMAINS").unwrap()).unwrap();
     let expected: Vec<_> = domains.lines().collect();
-    let mut settings = AppSettings::default();
+    let mut settings = dbmaster::ui::settings::AppSettings::default();
     settings.chat_provider = ChatProviderKind::SycFree;
     settings.chat_profiles.clear();
     let mut app = OctaApp::new(vec![], settings, IconVariant::Rose);
@@ -131,7 +131,7 @@ fn lead_speech_filters_the_exact_open_berlin_rows_with_syc_profile() {
     );
     let ctx = egui::Context::default();
     assert_eq!(
-        octa::ui::settings::chat_profiles::active_profile(&app.settings).kind,
+        dbmaster::ui::settings::chat_profiles::active_profile(&app.settings).kind,
         ChatProviderKind::SycFree
     );
     let command_frame = |app: &mut OctaApp, events: Vec<egui::Event>| {

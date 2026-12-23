@@ -60,7 +60,7 @@ pub fn build_report(
     last_crash: Option<&str>,
 ) -> String {
     let mut s = String::new();
-    s.push_str("# Octa debug report\n\n");
+    s.push_str("# DBMaster debug report\n\n");
     s.push_str(&format!("Generated:      {}\n", meta.timestamp));
     s.push_str(&format!("Version:        {}\n", meta.version));
     s.push_str(&format!("OS / Arch:      {} / {}\n", meta.os, meta.arch));
@@ -116,7 +116,7 @@ pub fn export_debug_report(settings: &AppSettings) -> io::Result<PathBuf> {
     let user = username();
     let settings_red = redact(&settings_toml, home.as_deref(), user.as_deref());
 
-    let log_tail_raw = read_tail(&dir.join("octa.log"), 256 * 1024);
+    let log_tail_raw = read_tail(&dir.join("dbmaster.log"), 256 * 1024);
     let log_tail = redact(&log_tail_raw, home.as_deref(), user.as_deref());
 
     let last_crash = crash::take_last_crash().map(|c| redact(&c, home.as_deref(), user.as_deref()));

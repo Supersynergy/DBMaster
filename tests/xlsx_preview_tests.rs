@@ -13,7 +13,7 @@ fn preview_keeps_sparse_coordinates_and_text_identifiers() {
     sheet.write_string(99, 3, "outside").unwrap();
     book.save(&path).unwrap();
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_octa-xlsx"))
+        Command::new(env!("CARGO_BIN_EXE_dbmaster-xlsx"))
             .arg(&path)
             .args(args)
             .output()

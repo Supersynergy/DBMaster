@@ -1,6 +1,6 @@
 use super::{CloudSort, sorted_entries};
 use chrono::{TimeZone, Utc};
-use octa::cloud::ObjectEntry;
+use dbmaster::cloud::ObjectEntry;
 
 fn file(name: &str, size: u64, day: u32) -> ObjectEntry {
     ObjectEntry {

@@ -291,7 +291,7 @@ fn build_body(
         // default anyway, and the newer models reject the field outright.
         Some(Reasoning::Budget(budget)) => {
             if budget < MIN_THINKING_BUDGET {
-                return Err(octa::i18n::t("errs.anthropic_budget")
+                return Err(dbmaster::i18n::t("errs.anthropic_budget")
                     .replace("{min}", &MIN_THINKING_BUDGET.to_string()));
             }
             body.insert(

@@ -255,7 +255,7 @@ fn a_reply_right_after_a_failed_call_carries_a_warning() {
     let s = state.lock().unwrap();
     assert_eq!(
         s.error.as_deref(),
-        Some(octa::i18n::t("chat.last_tool_failed").as_str())
+        Some(dbmaster::i18n::t("chat.last_tool_failed").as_str())
     );
 }
 

@@ -6,14 +6,14 @@
 //! `batch_convert.rs`: reading several hundred file footers blocks for
 //! seconds and must never sit on the UI thread.
 //!
-//! The engine (`octa::data::schema_drift`) is the same one the CLI
+//! The engine (`dbmaster::data::schema_drift`) is the same one the CLI
 //! `--schema-drift` flag and the `schema_drift` MCP tool run.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::schema_drift::{DriftOptions, analyse, collect_schemas, report_table};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::schema_drift::{DriftOptions, analyse, collect_schemas, report_table};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{OctaApp, SchemaDriftState};
 
@@ -51,7 +51,7 @@ pub(crate) fn render_schema_drift_dialog(app: &mut OctaApp, ctx: &egui::Context)
         if dialog_header(
             ui,
             "schema_drift_header",
-            RichText::new(octa::i18n::t("drift.title")),
+            RichText::new(dbmaster::i18n::t("drift.title")),
             &mut size,
         ) {
             close = true;
@@ -64,16 +64,16 @@ pub(crate) fn render_schema_drift_dialog(app: &mut OctaApp, ctx: &egui::Context)
         egui::Panel::bottom("schema_drift_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if running {
                         ui.spinner();
-                        ui.label(octa::i18n::t("drift.running"));
+                        ui.label(dbmaster::i18n::t("drift.running"));
                     } else {
                         let ready = !st.folder.trim().is_empty();
                         if ui
-                            .add_enabled(ready, egui::Button::new(octa::i18n::t("drift.scan")))
-                            .on_hover_text(octa::i18n::t("drift.scan_hint"))
-                            .on_disabled_hover_text(octa::i18n::t("drift.folder_hint"))
+                            .add_enabled(ready, egui::Button::new(dbmaster::i18n::t("drift.scan")))
+                            .on_hover_text(dbmaster::i18n::t("drift.scan_hint"))
+                            .on_disabled_hover_text(dbmaster::i18n::t("drift.folder_hint"))
                             .clicked()
                         {
                             scan = true;
@@ -83,15 +83,15 @@ pub(crate) fn render_schema_drift_dialog(app: &mut OctaApp, ctx: &egui::Context)
                         // this carries the folder and options rather than a
                         // report, and works whether or not a scan has run yet.
                         if ui
-                            .add_enabled(ready, egui::Button::new(octa::i18n::t("drift.harmonise")))
-                            .on_hover_text(octa::i18n::t("drift.harmonise_hint"))
-                            .on_disabled_hover_text(octa::i18n::t("drift.folder_hint"))
+                            .add_enabled(ready, egui::Button::new(dbmaster::i18n::t("drift.harmonise")))
+                            .on_hover_text(dbmaster::i18n::t("drift.harmonise_hint"))
+                            .on_disabled_hover_text(dbmaster::i18n::t("drift.folder_hint"))
                             .clicked()
                         {
                             harmonise = true;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(octa::i18n::t("drift.cancel")).clicked() {
+                            if ui.button(dbmaster::i18n::t("drift.cancel")).clicked() {
                                 close = true;
                             }
                         });
@@ -100,12 +100,12 @@ pub(crate) fn render_schema_drift_dialog(app: &mut OctaApp, ctx: &egui::Context)
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("drift.folder"))
-                    .on_hover_text(octa::i18n::t("drift.folder_hint"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("drift.folder"))
+                    .on_hover_text(dbmaster::i18n::t("drift.folder_hint"));
                 if ui
-                    .button(octa::i18n::t("drift.browse"))
-                    .on_hover_text(octa::i18n::t("drift.folder_hint"))
+                    .button(dbmaster::i18n::t("drift.browse"))
+                    .on_hover_text(dbmaster::i18n::t("drift.folder_hint"))
                     .clicked()
                 {
                     pick_dir = true;
@@ -114,14 +114,14 @@ pub(crate) fn render_schema_drift_dialog(app: &mut OctaApp, ctx: &egui::Context)
             ui.add(
                 egui::TextEdit::singleline(&mut st.folder)
                     .desired_width(f32::INFINITY)
-                    .hint_text(octa::i18n::t("drift.folder_hint")),
+                    .hint_text(dbmaster::i18n::t("drift.folder_hint")),
             );
 
             ui.add_space(8.0);
-            ui.checkbox(&mut st.recursive, octa::i18n::t("drift.recursive"))
-                .on_hover_text(octa::i18n::t("drift.recursive_hint"));
-            ui.checkbox(&mut st.ignore_case, octa::i18n::t("drift.ignore_case"))
-                .on_hover_text(octa::i18n::t("drift.ignore_case_hint"));
+            ui.checkbox(&mut st.recursive, dbmaster::i18n::t("drift.recursive"))
+                .on_hover_text(dbmaster::i18n::t("drift.recursive_hint"));
+            ui.checkbox(&mut st.ignore_case, dbmaster::i18n::t("drift.ignore_case"))
+                .on_hover_text(dbmaster::i18n::t("drift.ignore_case_hint"));
         });
     });
 
@@ -175,17 +175,17 @@ fn start_scan(app: &mut OctaApp, ctx: &egui::Context) {
         // wedge the flag true for the rest of the session.
         let _running = crate::app::flag_guard::FlagOnDrop::new(running, false);
         let outcome = if dir.is_dir() {
-            let registry = octa::formats::FormatRegistry::new();
+            let registry = dbmaster::formats::FormatRegistry::new();
             let (files, skipped) = collect_schemas(&dir, opts.recursive, &registry);
             if files.is_empty() {
-                Err(octa::i18n::t("drift.empty"))
+                Err(dbmaster::i18n::t("drift.empty"))
             } else {
                 let mut report = analyse(&files, &opts);
                 report.skipped = skipped;
                 Ok(report)
             }
         } else {
-            Err(octa::i18n::t("drift.empty"))
+            Err(dbmaster::i18n::t("drift.empty"))
         };
         if let Ok(mut slot) = result.lock() {
             *slot = Some(outcome);
@@ -219,24 +219,24 @@ impl OctaApp {
 
         let file_count: usize = report.variants.iter().map(|v| v.files.len()).sum();
         let mut note = if report.has_drift {
-            octa::i18n::t("drift.drift_found")
+            dbmaster::i18n::t("drift.drift_found")
                 .replace("{variants}", &report.variants.len().to_string())
                 .replace("{count}", &file_count.to_string())
                 .replace("{columns}", &report.drifting_columns.join(", "))
         } else {
-            octa::i18n::t("drift.no_drift").replace("{count}", &file_count.to_string())
+            dbmaster::i18n::t("drift.no_drift").replace("{count}", &file_count.to_string())
         };
         if !report.skipped.is_empty() {
             note.push(' ');
             note.push_str(
-                &octa::i18n::t("drift.skipped")
+                &dbmaster::i18n::t("drift.skipped")
                     .replace("{count}", &report.skipped.len().to_string()),
             );
         }
 
         let mut tab = super::super::state::TabState::new(self.settings.default_search_mode);
         tab.table = report_table(&report);
-        tab.custom_tab_label = Some(octa::i18n::t("drift.tab_label"));
+        tab.custom_tab_label = Some(dbmaster::i18n::t("drift.tab_label"));
         tab.filter_dirty = true;
         self.tabs.push(tab);
         self.active_tab = self.tabs.len() - 1;

@@ -10,7 +10,7 @@
 //! question was asked about.
 
 use egui::RichText;
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 use crate::app::chat::types::{ContentBlock, Role};
 use crate::app::chat::writing;
@@ -34,7 +34,7 @@ pub struct WritingOffer {
     pub proposal: String,
     /// The view the tab was in before the comparison opened; `None` while the
     /// comparison is not showing.
-    pub shown_from: Option<octa::data::ViewMode>,
+    pub shown_from: Option<dbmaster::data::ViewMode>,
 }
 
 /// The last accepted change, so one button can take it back. The Raw view's
@@ -132,7 +132,7 @@ impl OctaApp {
                 ui.add_space(4.0);
                 // Always all three, so the choice never depends on what was
                 // pressed before.
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if ui
                         .button(t("dialog.versions_compare"))
                         .on_hover_text(t("chat.writing_show_hint"))
@@ -149,7 +149,7 @@ impl OctaApp {
                     );
                     match blocked {
                         Some(why) => {
-                            resp.on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(
+                            resp.on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(
                                 &hint,
                                 &t(why),
                             ));
@@ -171,7 +171,7 @@ impl OctaApp {
             });
         } else if self.chat.writing_undo.is_some() {
             ui.add_space(6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .button(t("chat.writing_undo"))
                     .on_hover_text(t("chat.writing_undo_hint"))
@@ -235,13 +235,14 @@ impl OctaApp {
         // The compare view asks for a file while this is `None`; the label is
         // what it shows as the right side's name.
         tab.compare_right_path = Some(std::path::PathBuf::from(t("chat.writing_proposal_label")));
+        tab.compare_right_label = None;
         tab.compare_right_raw = Some(offer.proposal);
         tab.compare_right_table = None;
         tab.compare_cache = None;
         tab.compare_columns_left.clear();
         tab.compare_columns_right.clear();
-        tab.compare_mode = octa::data::CompareMode::TextDiff;
-        tab.view_mode = octa::data::ViewMode::Compare;
+        tab.compare_mode = dbmaster::data::CompareMode::TextDiff;
+        tab.view_mode = dbmaster::data::ViewMode::Compare;
         self.active_tab = idx;
         if let Some(o) = &mut self.chat.writing_offer {
             o.shown_from = Some(from);
@@ -262,10 +263,11 @@ impl OctaApp {
             let tab = &mut self.tabs[idx];
             // Only if the tab still shows this proposal: the user may have
             // left the comparison or started another one meanwhile.
-            if tab.view_mode == octa::data::ViewMode::Compare
+            if tab.view_mode == dbmaster::data::ViewMode::Compare
                 && tab.compare_right_raw.as_deref() == Some(proposal.as_str())
             {
                 tab.compare_right_path = None;
+                tab.compare_right_label = None;
                 tab.compare_right_raw = None;
                 tab.compare_cache = None;
                 tab.view_mode = from;

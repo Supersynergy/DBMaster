@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use octa::data::{CellValue, DataTable, ViewMode};
-use octa::i18n::t;
-use octa::ui::table_view::TableViewState;
+use dbmaster::data::{CellValue, DataTable, ViewMode};
+use dbmaster::i18n::t;
+use dbmaster::ui::table_view::TableViewState;
 
 use super::state::{OctaApp, TabState};
 

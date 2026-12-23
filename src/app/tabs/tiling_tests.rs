@@ -4,8 +4,8 @@ use crate::app::state::TabState;
 fn app_with_tabs(n: usize) -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs.clear();
     for _ in 0..n {
@@ -81,7 +81,7 @@ fn tiling_the_selection_shows_it_and_a_stale_set_of_one_goes() {
 #[test]
 fn untiling_a_group_leaves_other_sets_and_the_group_alone() {
     let mut app = app_with_tabs(4);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[0, 1]);
     app.tile_tabs(&[0, 1], TileLayout::Grid);
     let other = app.tile_tabs(&[2, 3], TileLayout::SideBySide);
 
@@ -97,7 +97,7 @@ fn untiling_a_group_leaves_other_sets_and_the_group_alone() {
 #[test]
 fn a_set_shared_with_other_tabs_goes_on_without_the_group() {
     let mut app = app_with_tabs(4);
-    let g = app.create_group("G".into(), octa::data::MarkColor::Blue, &[0, 1]);
+    let g = app.create_group("G".into(), dbmaster::data::MarkColor::Blue, &[0, 1]);
     let set = app.tile_tabs(&[0, 1, 2, 3], TileLayout::Grid);
 
     app.untile_group(g);

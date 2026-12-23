@@ -1,7 +1,7 @@
 use super::*;
 
-fn conn(name: &str, engine: octa::db::DbEngine, allow_writes: bool) -> octa::db::DbConnection {
-    octa::db::DbConnection {
+fn conn(name: &str, engine: dbmaster::db::DbEngine, allow_writes: bool) -> dbmaster::db::DbConnection {
+    dbmaster::db::DbConnection {
         id: format!("db-{name}"),
         name: name.into(),
         engine,
@@ -9,15 +9,18 @@ fn conn(name: &str, engine: octa::db::DbEngine, allow_writes: bool) -> octa::db:
         port: engine.default_port(),
         database: "app".into(),
         username: "u".into(),
-        auth: octa::db::DbAuth::Password,
+        auth: dbmaster::db::DbAuth::Password,
         allow_writes,
         oauth_client_id: None,
         oauth_tenant: None,
         athena_workgroup: None,
         athena_output_location: None,
         datetimeoffset_as_timestamp: false,
+        billing_project: None,
+        srv: false,
+        auth_database: None,
         ssh: None,
-        query_timeout_secs: octa::db::DEFAULT_QUERY_TIMEOUT_SECS,
+        query_timeout_secs: dbmaster::db::DEFAULT_QUERY_TIMEOUT_SECS,
         tls: Default::default(),
         tunnel_port: None,
     }
@@ -32,6 +35,7 @@ fn params() -> Params {
         target_schema: None,
         target_table: None,
         mode: None,
+        key: Vec::new(),
         source_catalog: None,
         target_catalog: None,
     }
@@ -40,8 +44,8 @@ fn params() -> Params {
 #[test]
 fn read_only_ctx_refuses_before_any_network() {
     let conns = vec![
-        conn("src", octa::db::DbEngine::MySql, false),
-        conn("tgt", octa::db::DbEngine::Postgres, true),
+        conn("src", dbmaster::db::DbEngine::MySql, false),
+        conn("tgt", dbmaster::db::DbEngine::Postgres, true),
     ];
     let ctx = ToolContext::for_mcp(Some(1000), 65536, false, true, conns, true, 0);
     let err = run(&ctx, &params()).unwrap_err().to_string();
@@ -51,8 +55,8 @@ fn read_only_ctx_refuses_before_any_network() {
 #[test]
 fn readonly_target_connection_is_refused() {
     let conns = vec![
-        conn("src", octa::db::DbEngine::MySql, false),
-        conn("tgt", octa::db::DbEngine::Postgres, false),
+        conn("src", dbmaster::db::DbEngine::MySql, false),
+        conn("tgt", dbmaster::db::DbEngine::Postgres, false),
     ];
     let ctx = ToolContext::for_mcp(Some(1000), 65536, false, true, conns, false, 0);
     let err = run(&ctx, &params()).unwrap_err().to_string();

@@ -1,5 +1,5 @@
-use octa::data::{CellValue, ColumnInfo, DataTable, ViewMode};
-use octa::i18n::t;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable, ViewMode};
+use dbmaster::i18n::t;
 
 use crate::app::state::OctaApp;
 
@@ -73,8 +73,8 @@ fn click_on(app: &mut OctaApp, ctx: &egui::Context, text: &str, texts: &[(String
 fn view_map_reaches_the_map(table: DataTable) -> bool {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs[0].table = table;
     let ctx = egui::Context::default();
@@ -101,8 +101,8 @@ fn ribbon_uses_displayed_row_numbers_and_saves_a_formula_at_the_selected_cell() 
     std::fs::write(&file, "qty,price\n2,10\n3,20\n").unwrap();
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.settings.show_ribbon = true;
     app.load_file(file.clone());
@@ -171,8 +171,8 @@ fn ribbon_uses_displayed_row_numbers_and_saves_a_formula_at_the_selected_cell() 
     app.save_tab(app.active_tab);
     let mut reopened = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     reopened.load_file(file);
     assert_eq!(
@@ -226,7 +226,7 @@ fn search_menu_selects_blanks_without_changing_a_readonly_source() {
     let mut app = OctaApp::new(
         vec![],
         Default::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.readonly_mode = true;
     app.tabs[0].table = table(

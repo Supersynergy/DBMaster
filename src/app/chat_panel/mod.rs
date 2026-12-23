@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 
 use crate::ui::settings::{AppSettings, ChatProviderKind, PanelPosition, chat_profiles};
-use octa::i18n::t;
+use dbmaster::i18n::t;
 
 use super::chat::session::{ChatSessionState, TurnPhase};
 use super::chat::{ollama, secrets};
@@ -96,6 +96,10 @@ impl OllamaUi {
 /// UI-side state for the chat panel. The live conversation lives behind the
 /// `Arc<Mutex<..>>` so the worker thread can mutate it.
 pub(crate) struct ChatPanelState {
+    /// This chat's answers to "may the Assistant use this connection".
+    pub(crate) consent: crate::mcp::tools::consent::ConsentBook,
+    /// The Assistant's open "Start this run?" question.
+    pub(crate) run_book: crate::mcp::tools::run_gate::RunBook,
     pub visible: bool,
     pub input: String,
     voice: voice::VoiceInput,
@@ -111,11 +115,11 @@ pub(crate) struct ChatPanelState {
     /// The debug box under the conversation. Session only, off at every start.
     pub show_trace: bool,
     /// Window-size mode (Normal/Maximized/Minimized) for the History window.
-    pub session_list_size: octa::ui::settings::DialogSize,
+    pub session_list_size: dbmaster::ui::settings::DialogSize,
     /// Whether the saved-prompts manager window is open.
     pub prompts_window_open: bool,
     /// Window-size mode for the saved-prompts manager window.
-    pub prompts_window_size: octa::ui::settings::DialogSize,
+    pub prompts_window_size: dbmaster::ui::settings::DialogSize,
     /// Message count at the last autosave, to debounce per-turn saves.
     pub last_saved_len: usize,
     /// Local-Ollama discovery state (model list, running flag).
@@ -182,6 +186,8 @@ impl ChatPanelState {
     pub fn new(settings: &AppSettings) -> Self {
         let profile = chat_profiles::active_profile(settings);
         ChatPanelState {
+            consent: Default::default(),
+            run_book: Default::default(),
             visible: false,
             input: String::new(),
             voice: voice::VoiceInput::default(),
@@ -195,9 +201,9 @@ impl ChatPanelState {
             ))),
             session_list_open: false,
             show_trace: false,
-            session_list_size: octa::ui::settings::DialogSize::default(),
+            session_list_size: dbmaster::ui::settings::DialogSize::default(),
             prompts_window_open: false,
-            prompts_window_size: octa::ui::settings::DialogSize::default(),
+            prompts_window_size: dbmaster::ui::settings::DialogSize::default(),
             last_saved_len: 0,
             ollama: OllamaUi::default(),
             mode: ChatTurnMode::default(),
@@ -213,7 +219,7 @@ impl ChatPanelState {
 /// The key a profile will actually use: its own when it opted into one, else
 /// the key shared by every profile of that provider.
 pub(crate) fn profile_api_key(
-    profile: &octa::ui::settings::chat_profiles::ChatModelProfile,
+    profile: &dbmaster::ui::settings::chat_profiles::ChatModelProfile,
     settings: &AppSettings,
 ) -> Option<String> {
     if profile.use_own_key {
@@ -280,7 +286,7 @@ impl OctaApp {
         } else {
             (parent_ui.available_height(), 320.0, 160.0)
         };
-        octa::ui::panel_fit::docked(
+        dbmaster::ui::panel_fit::docked(
             "octa_chat_panel",
             position,
             available,
@@ -354,7 +360,7 @@ impl OctaApp {
         // and a panel dragged below its contents' width grows back to it while
         // egui clips the overhang: the table lost the room and nothing was
         // drawn there (the user's "black field", 2026-11-10).
-        octa::ui::control_row::control_row(ui, |ui| {
+        dbmaster::ui::control_row::control_row(ui, |ui| {
             let wrapping = egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true);
             ui.with_layout(wrapping, |ui| {
                 if ui.button("x").on_hover_text(t("chat.close")).clicked() {
@@ -438,7 +444,7 @@ impl OctaApp {
         // model pair: everything about "who am I talking to" now lives in the
         // named profile, which is configured in Settings.
         let mut profile_changed = false;
-        octa::ui::control_row::control_row(ui, |ui| {
+        dbmaster::ui::control_row::control_row(ui, |ui| {
             ui.label(t("chat.profile"));
             let active_id = self.settings.chat_active_profile.clone();
             let active_name = self
@@ -542,7 +548,7 @@ impl OctaApp {
                 egui::Button::selectable(mode == ChatTurnMode::Writing, t("chat.mode_writing")),
             );
             if no_text {
-                resp.on_disabled_hover_text(octa::ui::menu_entry::disabled_tip(
+                resp.on_disabled_hover_text(dbmaster::ui::menu_entry::disabled_tip(
                     &t("chat.mode_writing_hint"),
                     &t("greyed.writing_needs_text"),
                 ));
@@ -613,6 +619,9 @@ impl OctaApp {
             self.collect_writing_offer();
         }
         let markdown = self.settings.chat_render_markdown;
+        // Read before the session lock, so the two locks never nest.
+        let waiting =
+            self.chat.consent.pending().is_some() || self.chat.run_book.pending().is_some();
         let session = self.chat.session.clone();
         let guard = session.lock().unwrap();
 
@@ -640,14 +649,18 @@ impl OctaApp {
                     }
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new().size(14.0));
-                        let label = match stream.phase {
-                            TurnPhase::Streaming => t("chat.working"),
-                            TurnPhase::ExecutingTools => {
-                                format!(
-                                    "{} ({})",
-                                    t("chat.running_tools"),
-                                    stream.pending_tool_count
-                                )
+                        let label = if waiting {
+                            t("consent.waiting")
+                        } else {
+                            match stream.phase {
+                                TurnPhase::Streaming => t("chat.working"),
+                                TurnPhase::ExecutingTools => {
+                                    format!(
+                                        "{} ({})",
+                                        t("chat.running_tools"),
+                                        stream.pending_tool_count
+                                    )
+                                }
                             }
                         };
                         // How long this phase has run. A local model may read
@@ -776,7 +789,7 @@ impl OctaApp {
         let mut explain_now = false;
         let mut filter_now = false;
         let input_resp;
-        octa::ui::control_row::control_row(ui, |ui| {
+        dbmaster::ui::control_row::control_row(ui, |ui| {
             if running {
                 if ui.button(t("chat.cancel")).clicked() {
                     self.cancel_chat();
@@ -918,12 +931,8 @@ impl OctaApp {
             return;
         }
         if filter_now {
-            self.ask_filter_for(
-                ui.ctx(),
-                self.chat.input.clone(),
-                chat_profiles::active_profile(&self.settings),
-                false,
-            );
+            let profile = chat_profiles::active_profile(&self.settings);
+            self.ask_filter_for_profile(ui.ctx(), self.chat.input.clone(), profile);
         }
         if send_now && !self.chat.input.trim().is_empty() {
             let ctx = ui.ctx().clone();

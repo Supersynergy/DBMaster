@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use octa::data::report::{ReportOptions, ReportSection, build_report};
+use dbmaster::data::report::{ReportOptions, ReportSection, build_report};
 
 pub fn run(
     out: PathBuf,

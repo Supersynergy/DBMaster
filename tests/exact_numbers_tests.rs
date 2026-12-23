@@ -7,10 +7,10 @@
 
 use std::path::{Path, PathBuf};
 
-use octa::data::calculated::{CalcKind, CalcSpec, compute};
-use octa::data::cohort::{CohortSpec, Period, Show, collect};
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::{FormatRegistry, read_table_auto};
+use dbmaster::data::calculated::{CalcKind, CalcSpec, compute};
+use dbmaster::data::cohort::{CohortSpec, Period, Show, collect};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::{FormatRegistry, read_table_auto};
 
 const BIG: &str = "12345678901234567890.12";
 
@@ -99,7 +99,7 @@ fn european_numbers_keep_their_digits() {
 fn sql_sums_a_text_files_decimals_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let t = read(&money_csv(dir.path()));
-    let out = octa::sql::run_query(
+    let out = dbmaster::sql::run_query(
         &t,
         "SELECT sum(amount) = 0.6 AS eq, sum(big) AS b FROM data",
     )
@@ -133,17 +133,17 @@ fn a_float_column_sums_by_the_digits_it_shows() {
             .collect(),
         ..DataTable::empty()
     };
-    let out = octa::sql::run_query(&t, "SELECT sum(x) = 0.6 FROM data")
+    let out = dbmaster::sql::run_query(&t, "SELECT sum(x) = 0.6 FROM data")
         .unwrap()
         .table;
     assert_eq!(out.get(0, 0), Some(&CellValue::Bool(true)));
 
-    let summary = octa::data::summary::build_summary_table(
+    let summary = dbmaster::data::summary::build_summary_table(
         &t,
         &[
-            octa::data::summary::SummaryStat::ColumnName,
-            octa::data::summary::SummaryStat::Type,
-            octa::data::summary::SummaryStat::Sum,
+            dbmaster::data::summary::SummaryStat::ColumnName,
+            dbmaster::data::summary::SummaryStat::Type,
+            dbmaster::data::summary::SummaryStat::Sum,
         ],
     )
     .unwrap();
@@ -156,7 +156,7 @@ fn a_float_column_sums_by_the_digits_it_shows() {
         "it is still a float"
     );
 
-    let stats = octa::ui::status_bar::compute_selection_stats(&t, (0..3).map(|r| (r, 1)));
+    let stats = dbmaster::ui::status_bar::compute_selection_stats(&t, (0..3).map(|r| (r, 1)));
     assert_eq!(stats.sum, 0.6);
     assert_eq!(stats.avg, 0.2);
 }
@@ -220,7 +220,7 @@ fn a_cohort_sum_adds_cents_to_cents() {
         show: Show::Sum,
         sum_col: Some(2),
     };
-    let wide = octa::data::cohort::wide(&collect(&t, &spec).unwrap());
+    let wide = dbmaster::data::cohort::wide(&collect(&t, &spec).unwrap());
     let first = wide
         .columns
         .iter()
@@ -233,7 +233,7 @@ fn a_cohort_sum_adds_cents_to_cents() {
 fn large_file_mode_reads_decimals_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let path = money_csv(dir.path());
-    let large = octa::formats::large::open(&path).unwrap();
+    let large = dbmaster::formats::large::open(&path).unwrap();
     let types: Vec<&str> = large
         .columns()
         .iter()
@@ -298,18 +298,18 @@ fn long_numbers_kept_as_digits_are_still_numbers() {
     assert_eq!(table.get(0, 0), Some(&CellValue::String(BIG.into())));
     assert_eq!(table.get(1, 0), Some(&CellValue::Float(1.5)));
 
-    use octa::data::value_frequency::{BinningMode, compute_value_frequency};
+    use dbmaster::data::value_frequency::{BinningMode, compute_value_frequency};
     let bins = compute_value_frequency(&table, 0, None, BinningMode::Custom(1)).unwrap();
     assert_eq!(bins.rows.len(), 1, "both in one bin, none left as raw text");
     assert_eq!(bins.rows[0].count, 2);
 
-    let block = octa::data::copy_formats::Block {
+    let block = dbmaster::data::copy_formats::Block {
         table: &table,
         cols: vec![0],
         rows: vec![0],
         only: None,
     };
-    let insert = octa::data::copy_formats::to_insert(&block, "t");
+    let insert = dbmaster::data::copy_formats::to_insert(&block, "t");
     assert!(insert.contains(&format!("VALUES ({BIG});")), "{insert}");
 }
 
@@ -329,15 +329,15 @@ fn duplicates_compare_numbers_by_value() {
     assert_eq!(table.columns[1].data_type, "Utf8");
 
     assert_eq!(
-        octa::data::duplicates::find_duplicate_rows(&table, &[0]),
+        dbmaster::data::duplicates::find_duplicate_rows(&table, &[0]),
         vec![0, 1, 2, 3]
     );
-    use octa::data::dedupe::{KeepWhich, dedupe_rows};
+    use dbmaster::data::dedupe::{KeepWhich, dedupe_rows};
     assert_eq!(dedupe_rows(&table, &[0], KeepWhich::First).row_count(), 3);
     assert!(
-        octa::data::duplicates::find_duplicate_rows(&table, &[1]).is_empty(),
+        dbmaster::data::duplicates::find_duplicate_rows(&table, &[1]).is_empty(),
         "text stays text"
     );
-    let unique = octa::data::unique_columns::find_unique_columns(&table, 1);
+    let unique = dbmaster::data::unique_columns::find_unique_columns(&table, 1);
     assert_eq!(unique.single[0].distinct_count, 3, "1, 1.5 and 2");
 }

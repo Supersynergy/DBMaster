@@ -144,7 +144,7 @@ fn a_table_of_countries_paints_them_in_colour() {
         }
     }
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/geo/countries.csv");
-    let registry = octa::formats::FormatRegistry::new();
+    let registry = dbmaster::formats::FormatRegistry::new();
     let mut tab = TabState::new(Default::default());
     tab.table = registry
         .reader_for_path(&path)

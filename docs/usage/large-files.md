@@ -46,7 +46,7 @@ query over the whole file takes about as long as reading the file once
 (a second or two for a 5 GB CSV already in the disk cache); it runs in
 the background, and **Cancel** stops it. A query that *returns* millions of rows is collected
 in full before its first page shows, so give it a `LIMIT` or an
-aggregate. On the command line, `octa --sql FILE --query '...' --stream`
+aggregate. On the command line, `dbmaster --sql FILE --query '...' --stream`
 does the same.
 
 ## Big files opened the ordinary way
@@ -61,7 +61,7 @@ and it is off by default. Ticking it opens a warning saying what follows.
 **Settings > Opening files > Detect dates on load.** Every text column is
 checked for dates before the file shows. A column is ruled out on its
 first thousand values, but every value of a column that looks like dates
-is read and converted: about three seconds per date column at five
+is read and converted: three to four seconds per date column at five
 million rows, added to the opening time. The window keeps responding.
 
 - Leave it off for large files, and run **Columns > Detect dates** on the
@@ -169,7 +169,7 @@ engine refuses matches nothing, exactly as it does in an ordinary tab.
 `--sql` can scan a file in place instead of loading it:
 
 ```bash
-octa --sql huge.parquet --query 'SELECT count(*) FROM data' --stream
+dbmaster --sql huge.parquet --query 'SELECT count(*) FROM data' --stream
 ```
 
 With `--stream` the file is registered as a view named `data`, so an
@@ -177,7 +177,7 @@ aggregate covers every row no matter what `--rows` says. Every other
 action needs the rows themselves and says so on stderr rather than
 quietly ignoring the flag.
 
-- Command line: [`octa --sql`](../cli/sql.md)
+- Command line: [`dbmaster --sql`](../cli/sql.md)
 
 ## MCP and the assistant
 
@@ -212,7 +212,7 @@ Three reasons stack up, and none of them has a partial answer:
 
 To change a large file, query it in the [SQL panel](sql.md) on the tab,
 where `data` is the whole file, and write the result out as a new file,
-or use `octa --sql ... --stream` from the command line.
+or use `dbmaster --sql ... --stream` from the command line.
 
 ## Limits
 

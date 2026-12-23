@@ -6,9 +6,9 @@ The same engine as **Columns > Number bands...**; see
 [Number bands](../usage/number-bands.md).
 
 ```sh
-octa --bands people.csv --bands-column age --bands-edges 18,35,65
-octa --bands people.csv --bands-column income --bands-by count --bands-count 4
-octa --bands survey.csv --bands-column age_group --bands-back middle
+dbmaster --bands people.csv --bands-column age --bands-edges 18,35,65
+dbmaster --bands people.csv --bands-column income --bands-by count --bands-count 4
+dbmaster --bands survey.csv --bands-column age_group --bands-back middle
 ```
 
 ## Flags

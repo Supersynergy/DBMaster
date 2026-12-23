@@ -1,4 +1,4 @@
-use octa::data::*;
+use dbmaster::data::*;
 use std::collections::HashMap;
 
 fn sample_table() -> DataTable {
@@ -870,23 +870,23 @@ fn test_actual_edit_marks_as_edited() {
 
 #[test]
 fn test_format_number_small() {
-    assert_eq!(octa::ui::status_bar::format_number(0), "0");
-    assert_eq!(octa::ui::status_bar::format_number(1), "1");
-    assert_eq!(octa::ui::status_bar::format_number(999), "999");
+    assert_eq!(dbmaster::ui::status_bar::format_number(0), "0");
+    assert_eq!(dbmaster::ui::status_bar::format_number(1), "1");
+    assert_eq!(dbmaster::ui::status_bar::format_number(999), "999");
 }
 
 #[test]
 fn test_format_number_thousands() {
-    assert_eq!(octa::ui::status_bar::format_number(1_000), "1,000");
-    assert_eq!(octa::ui::status_bar::format_number(12_345), "12,345");
-    assert_eq!(octa::ui::status_bar::format_number(999_999), "999,999");
+    assert_eq!(dbmaster::ui::status_bar::format_number(1_000), "1,000");
+    assert_eq!(dbmaster::ui::status_bar::format_number(12_345), "12,345");
+    assert_eq!(dbmaster::ui::status_bar::format_number(999_999), "999,999");
 }
 
 #[test]
 fn test_format_number_millions() {
-    assert_eq!(octa::ui::status_bar::format_number(1_000_000), "1,000,000");
+    assert_eq!(dbmaster::ui::status_bar::format_number(1_000_000), "1,000,000");
     assert_eq!(
-        octa::ui::status_bar::format_number(123_456_789),
+        dbmaster::ui::status_bar::format_number(123_456_789),
         "123,456,789"
     );
 }
@@ -945,7 +945,7 @@ fn test_replace_all_matching_cells() {
 
 #[test]
 fn test_settings_defaults() {
-    let settings = octa::ui::settings::AppSettings::default();
+    let settings = dbmaster::ui::settings::AppSettings::default();
     assert_eq!(settings.font_size, 13.0);
     assert!(settings.show_row_numbers);
     assert!(settings.alternating_row_colors);
@@ -957,7 +957,7 @@ fn test_settings_defaults() {
 
 #[test]
 fn test_settings_tab_size_default() {
-    let settings = octa::ui::settings::AppSettings::default();
+    let settings = dbmaster::ui::settings::AppSettings::default();
     assert_eq!(settings.tab_size, 4);
 }
 
@@ -969,7 +969,7 @@ font_size = 14.0
 default_theme = "Dark"
 icon_variant = "Rose"
 "#;
-    let settings: octa::ui::settings::AppSettings = toml::from_str(toml_str).unwrap();
+    let settings: dbmaster::ui::settings::AppSettings = toml::from_str(toml_str).unwrap();
     assert_eq!(settings.tab_size, 4);
 }
 
@@ -981,15 +981,15 @@ default_theme = "Dark"
 icon_variant = "Rose"
 tab_size = 2
 "#;
-    let settings: octa::ui::settings::AppSettings = toml::from_str(toml_str).unwrap();
+    let settings: dbmaster::ui::settings::AppSettings = toml::from_str(toml_str).unwrap();
     assert_eq!(settings.tab_size, 2);
 }
 
 #[test]
 fn test_settings_serialization_roundtrip() {
-    let settings = octa::ui::settings::AppSettings::default();
+    let settings = dbmaster::ui::settings::AppSettings::default();
     let toml_str = toml::to_string_pretty(&settings).unwrap();
-    let deserialized: octa::ui::settings::AppSettings = toml::from_str(&toml_str).unwrap();
+    let deserialized: dbmaster::ui::settings::AppSettings = toml::from_str(&toml_str).unwrap();
     assert_eq!(deserialized.tab_size, settings.tab_size);
     assert_eq!(deserialized.max_recent_files, settings.max_recent_files);
     assert_eq!(deserialized.font_size, settings.font_size);
@@ -999,7 +999,7 @@ fn test_settings_serialization_roundtrip() {
 
 #[test]
 fn test_is_numeric_data_type() {
-    use octa::data::is_numeric_data_type;
+    use dbmaster::data::is_numeric_data_type;
 
     for ty in [
         "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float16",

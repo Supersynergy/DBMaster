@@ -89,9 +89,9 @@ fn ask_draft_never_becomes_an_instant_filter() {
 }
 
 #[test]
-fn dbviewy_logo_is_embedded_and_renderable() {
+fn dbmaster_logo_is_embedded_and_renderable() {
     let svg = crate::ui::settings::IconVariant::Rose.svg_source();
-    assert!(svg.contains("DBviewy"));
+    assert!(svg.contains("DBMaster"));
     let tree = resvg::usvg::Tree::from_str(svg, &Default::default()).unwrap();
     let mut pixels = resvg::tiny_skia::Pixmap::new(256, 256).unwrap();
     resvg::render(&tree, Default::default(), &mut pixels.as_mut());

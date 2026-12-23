@@ -5,7 +5,7 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -38,7 +38,7 @@ pub(crate) fn render_sql_snippet_dialog(app: &mut OctaApp, ctx: &egui::Context) 
         if dialog_header(
             ui,
             "sql_snippet_header",
-            RichText::new(octa::i18n::t("dialog.snip_title")),
+            RichText::new(dbmaster::i18n::t("dialog.snip_title")),
             &mut size,
         ) {
             close = true;
@@ -53,14 +53,14 @@ pub(crate) fn render_sql_snippet_dialog(app: &mut OctaApp, ctx: &egui::Context) 
                 .num_columns(2)
                 .spacing([8.0, 8.0])
                 .show(ui, |ui| {
-                    ui.label(octa::i18n::t("dialog.snip_name"));
+                    ui.label(dbmaster::i18n::t("dialog.snip_name"));
                     ui.add(
                         egui::TextEdit::singleline(&mut draft.name)
                             .desired_width(280.0)
-                            .hint_text(octa::i18n::t("dialog.snip_name_hint")),
+                            .hint_text(dbmaster::i18n::t("dialog.snip_name_hint")),
                     );
                     ui.end_row();
-                    ui.label(octa::i18n::t("dialog.snip_desc"));
+                    ui.label(dbmaster::i18n::t("dialog.snip_desc"));
                     ui.add(
                         egui::TextEdit::multiline(&mut draft.description)
                             .desired_width(280.0)
@@ -71,7 +71,7 @@ pub(crate) fn render_sql_snippet_dialog(app: &mut OctaApp, ctx: &egui::Context) 
 
             ui.add_space(4.0);
             ui.label(
-                RichText::new(octa::i18n::t("dialog.snip_query"))
+                RichText::new(dbmaster::i18n::t("dialog.snip_query"))
                     .size(10.0)
                     .color(ui.visuals().weak_text_color()),
             );
@@ -86,23 +86,23 @@ pub(crate) fn render_sql_snippet_dialog(app: &mut OctaApp, ctx: &egui::Context) 
                 });
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 let can_save = !draft.name.trim().is_empty();
                 if ui
-                    .add_enabled(can_save, egui::Button::new(octa::i18n::t("common.save")))
+                    .add_enabled(can_save, egui::Button::new(dbmaster::i18n::t("common.save")))
                     .clicked()
                 {
                     save = true;
                 }
                 if !can_save {
                     ui.label(
-                        RichText::new(octa::i18n::t("dialog.snip_need_name"))
+                        RichText::new(dbmaster::i18n::t("dialog.snip_need_name"))
                             .size(10.0)
                             .color(ui.visuals().weak_text_color()),
                     );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -135,7 +135,7 @@ pub(crate) fn render_sql_snippet_dialog(app: &mut OctaApp, ctx: &egui::Context) 
         });
         super::super::sql_snippets::save(&app.sql_snippets);
         app.status_message = Some((
-            octa::i18n::t("sql.snippet_saved"),
+            dbmaster::i18n::t("sql.snippet_saved"),
             std::time::Instant::now(),
         ));
         return; // draft consumed

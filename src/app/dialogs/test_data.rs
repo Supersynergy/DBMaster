@@ -1,7 +1,7 @@
 //! Generate test data dialog (Data -> Generate test data...).
 //!
 //! Tick one or more open tabs; every column gets a generator picked by
-//! [`octa::data::test_data::profile_table`], which the user can change per
+//! [`dbmaster::data::test_data::profile_table`], which the user can change per
 //! column. Links between the ticked tabs are found by the Join key finder so
 //! the generated tables still join. **Generate** opens one new tab per table.
 //!
@@ -11,11 +11,11 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::test_data::{
+use dbmaster::data::test_data::{
     Generator, TablePlan, apply_links, clock_seed, generate, profile_table, suggest_links,
 };
-use octa::i18n::t;
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{OctaApp, TabState};
 
@@ -139,9 +139,9 @@ pub(crate) fn render_test_data_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
                 if let Some(e) = &st.error {
-                    octa::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
+                    dbmaster::ui::message::selectable_message(ui, ui.visuals().error_fg_color, e);
                 }
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if ui
                         .add_enabled(
                             !st.plans.is_empty(),
@@ -189,7 +189,7 @@ pub(crate) fn render_test_data_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 }
             });
 
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 ui.label(t("testdata.rows"))
                     .on_hover_text(t("testdata.rows_hint"));
                 ui.add(
@@ -217,7 +217,7 @@ pub(crate) fn render_test_data_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                             .striped(true)
                             .spacing([12.0, 4.0])
                             .show(ui, |ui| {
-                                octa::ui::control_row::pin_control_height(ui);
+                                dbmaster::ui::control_row::pin_control_height(ui);
                                 ui.label(RichText::new(t("testdata.col_column")).weak());
                                 ui.label(RichText::new(t("testdata.col_generator")).weak())
                                     .on_hover_text(t("testdata.generator_hint"));

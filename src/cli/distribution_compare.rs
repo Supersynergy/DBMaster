@@ -1,13 +1,13 @@
-//! `octa --compare-distributions FILE --dist-column COL [--dist-file-b FILE_B]
+//! `dbmaster --compare-distributions FILE --dist-column COL [--dist-file-b FILE_B]
 //! [--dist-column-b COL]` - do two columns come from the same population?
 //!
-//! Thin wrapper over `octa::data::distribution_compare`, printing the shared
+//! Thin wrapper over `dbmaster::data::distribution_compare`, printing the shared
 //! result table so the terminal, the GUI tab and the MCP response all say the
 //! same thing.
 
 use std::path::PathBuf;
 
-use octa::data::distribution_compare::{compare_columns, result_table};
+use dbmaster::data::distribution_compare::{compare_columns, result_table};
 
 use super::OutputFormat;
 use super::output::write_table;

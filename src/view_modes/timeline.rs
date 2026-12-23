@@ -1,7 +1,7 @@
 //! Timeline view: one bar per row from its start to its end, one band per
 //! lane, overlaps inside a lane outlined in the warning colour.
 //!
-//! The bars come from [`octa::data::timeline::build`] over the tab's
+//! The bars come from [`dbmaster::data::timeline::build`] over the tab's
 //! filtered rows, cached until the columns, the filter or the data change.
 //! Overlapping bars in a lane are stacked on their own tracks so neither
 //! hides the other. Clicking a bar selects its row, so the Table and Record
@@ -13,13 +13,13 @@ use eframe::egui;
 use egui::{RichText, Stroke};
 use egui_plot::{Bar, BarChart, GridMark, Plot, PlotBounds, PlotPoint, Text};
 
-use octa::data::DataTable;
-use octa::data::timeline::{
+use dbmaster::data::DataTable;
+use dbmaster::data::timeline::{
     Timeline, build, format_secs, format_tick, lanes_with_overlaps, overlaps, overlaps_columns,
     overlaps_table, time_columns, time_ticks,
 };
-use octa::i18n::t;
-use octa::ui::control_row::control_row;
+use dbmaster::i18n::t;
+use dbmaster::ui::control_row::control_row;
 
 use crate::app::state::TabState;
 
@@ -200,7 +200,7 @@ pub fn render_timeline_view(
 
     // Summary line.
     let mut open = false;
-    octa::ui::control_row::control_row(ui, |ui| {
+    dbmaster::ui::control_row::control_row(ui, |ui| {
         let warn = ui.visuals().warn_fg_color;
         if built.pairs.is_empty() {
             ui.label(t("timeline.no_overlaps"));

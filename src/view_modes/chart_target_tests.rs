@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::chart::{LegendPosition, XAxisKind};
+use dbmaster::data::chart::{LegendPosition, XAxisKind};
 
 fn chart(points: Vec<[f64; 2]>, categories: Option<Vec<String>>) -> ChartPrep {
     ChartPrep {
@@ -10,6 +10,7 @@ fn chart(points: Vec<[f64; 2]>, categories: Option<Vec<String>>) -> ChartPrep {
             series: vec![ChartSeries {
                 name: "Revenue".into(),
                 points,
+                gaps: Vec::new(),
             }],
         },
         x_label: "Month".into(),

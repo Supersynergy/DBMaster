@@ -1,11 +1,11 @@
-//! `octa --forecast FILE --forecast-x COL --forecast-y COL
+//! `dbmaster --forecast FILE --forecast-x COL --forecast-y COL
 //! [--forecast-periods N] [--forecast-season N]` - Holt-Winters forecast of
 //! one column over time, with 80% and 95% ranges. The same model as the
 //! chart's Forecast.
 
 use std::path::PathBuf;
 
-use octa::data::forecast::{forecast, forecast_table, series_for};
+use dbmaster::data::forecast::{forecast, forecast_table, series_for};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -28,7 +28,7 @@ pub fn run(args: Args, format: OutputFormat) -> anyhow::Result<()> {
     )
     .map_err(|e| anyhow::anyhow!(e))?;
     let f = forecast(&series.points, kind, args.periods, args.season)
-        .map_err(|e| anyhow::anyhow!(octa::i18n::t(e.i18n_key())))?;
+        .map_err(|e| anyhow::anyhow!(dbmaster::i18n::t(e.i18n_key())))?;
     write_table(&forecast_table(&f, kind), format)?;
     eprintln!(
         "season length: {}",

@@ -133,7 +133,7 @@ pub fn install_panic_hook() {
         let msg = panic_message(info.payload());
         let bt = std::backtrace::Backtrace::force_capture();
         let caught = panic_is_caught();
-        tracing::error!(target: "octa::panic", location = %loc, message = %msg, caught, "panic");
+        tracing::error!(target: "dbmaster::panic", location = %loc, message = %msg, caught, "panic");
         if !caught && let Some(p) = crash_path() {
             if let Some(parent) = p.parent() {
                 let _ = std::fs::create_dir_all(parent);

@@ -1,6 +1,6 @@
-use octa::data::{CellValue, DataTable};
-use octa::formats::FormatReader;
-use octa::formats::sqlite_reader::SqliteReader;
+use dbmaster::data::{CellValue, DataTable};
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::sqlite_reader::SqliteReader;
 use rusqlite::Connection;
 use tempfile::NamedTempFile;
 

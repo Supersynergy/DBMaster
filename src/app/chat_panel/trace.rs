@@ -4,8 +4,8 @@
 
 use eframe::egui;
 
-use octa::i18n::t;
-use octa::ui::status_bar::format_number;
+use dbmaster::i18n::t;
+use dbmaster::ui::status_bar::format_number;
 
 use super::helpers::copyable_text;
 use crate::app::chat::session::{TraceStep, TraceToolRun};

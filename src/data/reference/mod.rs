@@ -1,4 +1,4 @@
-//! The lookups behind Data > Reference data..., `octa --reference` and the MCP
+//! The lookups behind Data > Reference data..., `dbmaster --reference` and the MCP
 //! tool `reference_data`: a table and loaded reference data in, new columns
 //! out. Nothing here downloads; `crate::reference` does that.
 

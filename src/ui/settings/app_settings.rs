@@ -75,6 +75,12 @@ pub struct AppSettings {
     /// who always wants SVG (or the interactive HTML) sets it once.
     #[serde(default)]
     pub rel_map_export_format: crate::data::rel_map_export::RelMapExportFormat,
+    /// The paying account of the last SEPA transfer file written (File >
+    /// SEPA transfer file...), so the next one starts with it. Written only
+    /// after a file was saved; the dialog is its only control.
+    pub sepa_debtor: crate::data::sepa::Debtor,
+    /// The pain.001 version of the last SEPA transfer file written.
+    pub sepa_version: crate::data::sepa::Version,
     /// Default search behaviour: `Filter` hides non-matching rows (table only),
     /// `Highlight` keeps every row and highlights matches in place. The
     /// search-bar toggle overrides this per session. Text/tree views always
@@ -127,6 +133,11 @@ pub struct AppSettings {
     /// Thumbnail size for picture cells. Explicitly saved Off preferences remain Off.
     #[serde(default)]
     pub image_thumbnails: ImageThumbSize,
+    /// Whether a copy or cut of the table takes hidden columns along, as a
+    /// spreadsheet does. Off, it holds only the columns on screen. Rows a
+    /// filter or Hide rows took away never come along.
+    #[serde(default)]
+    pub copy_hidden_columns: bool,
     /// How to display binary data columns (Binary, Hex, or Text).
     #[serde(default)]
     pub binary_display_mode: BinaryDisplayMode,
@@ -192,6 +203,11 @@ pub struct AppSettings {
     /// Whether the SQL editor offers keyword + column-name autocomplete.
     #[serde(default = "default_true")]
     pub sql_autocomplete: bool,
+    /// Whether the SQL editor marks problems (two commas, a bracket never
+    /// closed) once the text rests: DuckDB's parser for a local run, the
+    /// dialect-free checks for a server. `dbmaster::sql::problems`.
+    #[serde(default = "default_true")]
+    pub sql_mark_problems: bool,
     /// Which font face the SQL editor (and its line-number gutter) uses.
     /// Independent of the UI font so users can keep the rest of Octa on a
     /// proportional face while reading SQL in monospace.
@@ -289,6 +305,9 @@ pub struct AppSettings {
     /// decorations.
     #[serde(default = "default_true")]
     pub use_custom_title_bar: bool,
+    /// Turn off widget animations and smooth scrolling, so focus and state
+    /// changes appear at once. Default `false`.
+    pub reduce_motion: bool,
     /// Hard cap (in bytes) for files where the raw editor still applies
     /// syntect syntax highlighting. Past this threshold the editor falls
     /// back to plain monospace because per-frame tokenisation gets laggy.
@@ -329,7 +348,7 @@ pub struct AppSettings {
     /// UI thread, so raising this trades responsiveness for accuracy on
     /// unrepresentatively-ordered columns. It never changes a reported count:
     /// every loaded row is classified under whichever layout wins. See
-    /// `octa::data::retype::LAYOUT_SAMPLE` for the full reasoning. Ignored
+    /// `dbmaster::data::retype::LAYOUT_SAMPLE` for the full reasoning. Ignored
     /// when [`retype_layout_sample_unlimited`](Self::retype_layout_sample_unlimited)
     /// is `true`.
     #[serde(default = "default_retype_layout_sample")]
@@ -350,6 +369,14 @@ pub struct AppSettings {
     /// When `true`, Compare folders lists every file. Default `false`.
     #[serde(default)]
     pub folder_compare_max_files_unlimited: bool,
+    /// Rows of each table and file the Personal data map reads (GUI,
+    /// `--pii-map`, `personal_data_map`). Default 1,000. Overridden by
+    /// [`pii_map_sample_rows_unlimited`](Self::pii_map_sample_rows_unlimited).
+    #[serde(default = "default_pii_map_sample_rows")]
+    pub pii_map_sample_rows: usize,
+    /// When `true`, the map reads every row. Default `false`.
+    #[serde(default)]
+    pub pii_map_sample_rows_unlimited: bool,
     /// Rows fetched per request when reading a table from a **live database**
     /// connection. Default 100,000.
     ///
@@ -434,6 +461,10 @@ pub struct AppSettings {
     pub confirm_db_write_back: bool,
     /// Ask before a saved SQL snippet is deleted.
     pub confirm_snippet_delete: bool,
+    /// Ask before a query uses two or more libraries that read from one
+    /// source (user, 2026-11-27). Default **true**.
+    #[serde(default = "default_true")]
+    pub confirm_same_source_libraries: bool,
     /// Run Summary, Value frequency, the quality report and Correlation as
     /// SQL on the database when a database tab holds only part of its table.
     /// Off: they run on the loaded rows, with a note saying so.
@@ -465,11 +496,11 @@ pub struct AppSettings {
     /// still runs.
     #[serde(default)]
     pub pinned_tabs: Vec<String>,
-    /// Default row cap applied by the MCP server (`octa --mcp`) when a tool
+    /// Default row cap applied by the MCP server (`dbmaster --mcp`) when a tool
     /// call omits its `limit` parameter. `None` means "return every row";
     /// `Some(n)` caps the response and sets `truncated: true` in the JSON.
     /// Defaults to `Some(1000)`. Read once at server startup - changing this
-    /// while a server is running needs an `octa --mcp` restart.
+    /// while a server is running needs an `dbmaster --mcp` restart.
     ///
     /// Persisted as a plain integer with **`0` meaning unlimited**, matching
     /// what a per-call `limit: 0` already means. A bare `Option` would write
@@ -547,6 +578,11 @@ pub struct AppSettings {
     /// (they may pick more than this number, or all of them). Default 5.
     #[serde(default = "default_excel_max_auto_sheets")]
     pub excel_max_auto_sheets: usize,
+    /// How many tables of a Word or Writer document open straight away, each
+    /// in its own tab. With more, a picker asks which. Default 5. Web pages
+    /// use the Excel limit.
+    #[serde(default = "default_doc_max_auto_tables")]
+    pub doc_max_auto_tables: usize,
     /// Whether to strip leading/trailing whitespace from string cells when a
     /// file is loaded. Interior whitespace is untouched. Default `false` -
     /// loads leave cell values exactly as stored unless the user opts in.
@@ -601,7 +637,7 @@ pub struct AppSettings {
     /// Whether to normalise column headers to lower snake_case identifiers when
     /// a file is loaded (trim, lowercase, non-alphanumeric runs -> `_`,
     /// de-collide repeats with `_2`). Default `false` - headers load verbatim
-    /// unless the user opts in. See `octa::data::trim::clean_headers`.
+    /// unless the user opts in. See `dbmaster::data::trim::clean_headers`.
     #[serde(default)]
     pub clean_headers_on_load: bool,
     /// Whether to show a dismissible banner listing the columns that had
@@ -616,7 +652,7 @@ pub struct AppSettings {
     /// handful of tables. Default 10.
     #[serde(default = "default_table_picker_visible_rows")]
     pub table_picker_visible_rows: usize,
-    /// UI language code (e.g. "en", "de", "fr"). Drives `octa::i18n`. Unknown
+    /// UI language code (e.g. "en", "de", "fr"). Drives `dbmaster::i18n`. Unknown
     /// or unsupported codes fall back to English at apply time. Default "en".
     #[serde(
         default = "default_language",
@@ -624,12 +660,12 @@ pub struct AppSettings {
     )]
     pub language: String,
     /// When a delimited text file (CSV / TSV) reads but looks malformed
-    /// (invalid encoding, control characters, a delimiter that
-    /// disagrees with the extension, or wildly ragged rows), offer an
+    /// (control characters, a delimiter that disagrees with the
+    /// extension, or wildly ragged rows), offer an
     /// interactive repair prompt instead of failing or loading garbage. Off by
     /// default so normal loads are never interrupted; opt in under
-    /// Settings -> Performance. The repair itself (lossy decode, delimiter
-    /// re-detection, BOM/control stripping) is only applied if the user
+    /// Settings -> Performance. The repair itself (delimiter re-detection,
+    /// BOM/control stripping, keeping ragged fields) is only applied if the user
     /// confirms it in the prompt.
     #[serde(default)]
     pub offer_repair_on_malformed: bool,
@@ -734,6 +770,37 @@ pub struct AppSettings {
     /// below the menu row. The chevron at the right of the menu row folds it.
     #[serde(default = "default_true")]
     pub show_ribbon: bool,
+    /// Keep the tables libraries fetched, in the cache folder, after Octa
+    /// closes, so a later session reuses what has not changed. Its own
+    /// switch under SQL > Libraries since 2026-11-29 (user), no longer tied
+    /// to Reopen last session; off because it leaves server data on disk.
+    #[serde(default, alias = "restore_session_libraries")]
+    pub keep_library_tables: bool,
+    /// Saved libraries: names for databases, schemas, tables, folders, files
+    /// and cloud objects that every SQL editor can query.
+    #[serde(default)]
+    pub libraries: Vec<crate::sql::library::Library>,
+    /// Minutes a fetched library table is reused when its source cannot tell
+    /// whether it changed. 0 fetches it again for every query.
+    #[serde(default)]
+    pub library_reuse_minutes: u32,
+    /// At most this many bytes of fetched library tables in the cache folder.
+    #[serde(default = "default_library_cache_max_bytes")]
+    pub library_cache_max_bytes: u64,
+    /// No size limit for the cache folder.
+    #[serde(default)]
+    pub library_cache_unlimited: bool,
+    /// How many objects a cloud folder whose library reads subfolders lists
+    /// before it stops with a message. NOAA's public bucket holds millions,
+    /// and an unbounded walk kept Test connection busy for many minutes.
+    #[serde(default = "default_library_list_max_objects")]
+    pub library_list_max_objects: usize,
+    /// No limit to [`library_list_max_objects`](Self::library_list_max_objects).
+    #[serde(default)]
+    pub library_list_unlimited: bool,
+    /// Where fetched library tables go; `None` is `<config dir>/cache/library`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_cache_dir: Option<PathBuf>,
     /// Mark spaces, tabs and invisible characters inside table cells.
     #[serde(default)]
     pub show_invisible_chars: bool,
@@ -764,6 +831,12 @@ pub struct AppSettings {
     /// `app::chat::tool_groups`.
     #[serde(default)]
     pub chat_disabled_tools: Vec<String>,
+    /// Connections the Assistant may use without asking first, as
+    /// [`ConsentKind::key`] gives them: the connection forms' "Ask before the
+    /// Assistant uses this connection" box, unticked. Empty asks about every
+    /// connection, which is what a settings file from before reads as.
+    #[serde(default)]
+    pub assistant_without_asking: Vec<String>,
     /// Render assistant replies as Markdown (headings, lists, tables, code
     /// blocks, links) rather than as the raw source. Default on: the model is
     /// told to answer in Markdown and the transcript export already is
@@ -771,7 +844,15 @@ pub struct AppSettings {
     /// literal text back.
     #[serde(default = "default_true")]
     pub chat_render_markdown: bool,
-    /// Record every assistant tool call to `<config_dir>/chat_audit/`. Off by
+    /// The Ask boxes send a few example values of each column along with its
+    /// name and type. Off by default: values are data.
+    #[serde(default)]
+    pub ask_sample_values: bool,
+    /// How many questions each Ask box remembers across sessions. 0 keeps
+    /// none and empties what was kept.
+    #[serde(default = "default_ask_history_limit")]
+    pub ask_history_limit: usize,
+    /// Record every assistant tool call to `<config_dir>/assistant/chat_audit/`. Off by
     /// default. See `src/app/chat/audit.rs`.
     #[serde(default)]
     pub chat_audit_log_enabled: bool,
@@ -835,6 +916,11 @@ pub struct AppSettings {
     /// keyring / `db_secrets` fallback, keyed by connection id).
     #[serde(default)]
     pub db_connections: Vec<crate::db::DbConnection>,
+    /// Saved connections and libraries hidden from the side trees (Databases,
+    /// Cloud, SQL workspace), as `db:<id>`, `cloud:<id>` and `lib:<id>`. Only
+    /// the trees read it: Settings, pickers, CLI and MCP still list them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub hidden_in_sidebar: std::collections::BTreeSet<String>,
     /// Plaintext per-connection database passwords/tokens, keyed by
     /// connection id. Only populated when the OS keyring is unavailable;
     /// the keyring is preferred and the UI warns about plaintext.
@@ -953,6 +1039,10 @@ fn default_search_history_limit() -> usize {
     5
 }
 
+fn default_ask_history_limit() -> usize {
+    50
+}
+
 fn default_sql_row_diff_secs() -> u32 {
     4
 }
@@ -988,6 +1078,16 @@ fn default_sql_row_limit() -> usize {
     100
 }
 
+/// 1 GB, the cache folder's default size limit.
+fn default_library_cache_max_bytes() -> u64 {
+    1024 * 1024 * 1024
+}
+
+/// The Cloud sidebar's inventory and `--cloud-ls --recursive` stop there too.
+fn default_library_list_max_objects() -> usize {
+    100_000
+}
+
 fn default_syntax_highlight_max_bytes() -> usize {
     1024 * 1024
 }
@@ -1020,6 +1120,10 @@ fn default_db_page_rows() -> usize {
 
 fn default_folder_compare_max_files() -> usize {
     100_000
+}
+
+fn default_pii_map_sample_rows() -> usize {
+    1_000
 }
 
 fn default_raw_view_max_bytes() -> usize {
@@ -1098,6 +1202,10 @@ fn default_excel_max_auto_sheets() -> usize {
     5
 }
 
+fn default_doc_max_auto_tables() -> usize {
+    5
+}
+
 fn default_map_tile_url() -> String {
     // Stock OSM tile server. Walkers ships a `sources::OpenStreetMap`
     // helper that points at the same URL; we duplicate the literal here
@@ -1120,6 +1228,7 @@ impl Default for AppSettings {
             default_search_mode: SearchMode::Plain,
             show_row_numbers: true,
             show_sequential_row_numbers: true,
+            copy_hidden_columns: false,
             mark_filter_cell_mode: crate::data::mark_filter::MarkFilterCellMode::default(),
             alternating_row_colors: true,
             negative_numbers_red: true,
@@ -1127,6 +1236,8 @@ impl Default for AppSettings {
             thousands_separators_in_cells: true,
             number_separator_style: crate::data::num_format::SeparatorStyle::default(),
             rel_map_export_format: crate::data::rel_map_export::RelMapExportFormat::default(),
+            sepa_debtor: crate::data::sepa::Debtor::default(),
+            sepa_version: crate::data::sepa::Version::default(),
             search_result_mode: crate::data::SearchResultMode::default(),
             search_history_limit: default_search_history_limit(),
             highlight_edits: false,
@@ -1156,6 +1267,7 @@ impl Default for AppSettings {
             sql_auto_register_open_tabs: true,
             sql_auto_register_max_rows: default_sql_auto_register_max_rows(),
             sql_autocomplete: true,
+            sql_mark_problems: true,
             sql_editor_font: SqlEditorFont::default(),
             sql_row_diff_highlight_enabled: true,
             sql_row_diff_highlight_secs: default_sql_row_diff_secs(),
@@ -1177,6 +1289,7 @@ impl Default for AppSettings {
             last_release_notes_version: String::new(),
             show_readonly_notice: true,
             use_custom_title_bar: true,
+            reduce_motion: false,
             syntax_highlight_max_bytes: default_syntax_highlight_max_bytes(),
             large_file_min_bytes: default_large_file_min_bytes(),
             show_large_file_notice: true,
@@ -1186,6 +1299,8 @@ impl Default for AppSettings {
             retype_layout_sample_unlimited: false,
             folder_compare_max_files: default_folder_compare_max_files(),
             folder_compare_max_files_unlimited: false,
+            pii_map_sample_rows: default_pii_map_sample_rows(),
+            pii_map_sample_rows_unlimited: false,
             db_page_rows: default_db_page_rows(),
             raw_view_max_bytes: default_raw_view_max_bytes(),
             raw_view_max_bytes_unlimited: false,
@@ -1198,6 +1313,7 @@ impl Default for AppSettings {
             confirm_url_redirects: true,
             confirm_db_write_back: true,
             confirm_snippet_delete: true,
+            confirm_same_source_libraries: true,
             db_pushdown: true,
             auto_refresh_min_secs: default_auto_refresh_min_secs(),
             auto_refresh_min_billed_secs: default_auto_refresh_min_billed_secs(),
@@ -1216,6 +1332,7 @@ impl Default for AppSettings {
             chart_max_categories: default_chart_max_categories(),
             table_picker_visible_rows: default_table_picker_visible_rows(),
             excel_max_auto_sheets: default_excel_max_auto_sheets(),
+            doc_max_auto_tables: default_doc_max_auto_tables(),
             trim_whitespace_on_load: false,
             write_options: crate::formats::write_options::WriteOptions::default(),
             save_as_ask_rows: true,
@@ -1249,6 +1366,7 @@ impl Default for AppSettings {
             chat_max_tokens: default_chat_max_tokens(),
             chat_max_tokens_unlimited: false,
             chat_disabled_tools: Vec::new(),
+            assistant_without_asking: Vec::new(),
             chat_result_row_limit: default_chat_result_row_limit(),
             sql_history_enabled: true,
             sql_history_limit: default_sql_history_limit(),
@@ -1258,12 +1376,22 @@ impl Default for AppSettings {
             restore_session_cloud: false,
             restore_session_connections: false,
             show_ribbon: true,
+            keep_library_tables: false,
+            libraries: Vec::new(),
+            library_reuse_minutes: 0,
+            library_cache_max_bytes: default_library_cache_max_bytes(),
+            library_cache_unlimited: false,
+            library_list_max_objects: default_library_list_max_objects(),
+            library_list_unlimited: false,
+            library_cache_dir: None,
             show_invisible_chars: false,
             shape_detail: Default::default(),
             natural_sort: false,
             chat_result_row_limit_unlimited: false,
             chat_export_dir: default_chat_export_dir(),
             chat_render_markdown: true,
+            ask_sample_values: false,
+            ask_history_limit: default_ask_history_limit(),
             chat_audit_log_enabled: false,
             chat_export_trace: false,
             chat_writing_apply_directly: false,
@@ -1279,6 +1407,7 @@ impl Default for AppSettings {
             cloud_connections: Vec::new(),
             cloud_secrets: std::collections::BTreeMap::new(),
             db_connections: Vec::new(),
+            hidden_in_sidebar: std::collections::BTreeSet::new(),
             db_secrets: std::collections::BTreeMap::new(),
             api_connections: Vec::new(),
             api_secrets: std::collections::BTreeMap::new(),
@@ -1357,6 +1486,11 @@ impl AppSettings {
         }
     }
 
+    /// Rows the Personal data map reads per table and file; `None` = every row.
+    pub fn pii_map_sample(&self) -> Option<usize> {
+        (!self.pii_map_sample_rows_unlimited).then(|| self.pii_map_sample_rows.max(1))
+    }
+
     /// Per-file byte ceiling for the Multi-search directory scan, where `0`
     /// means "no ceiling". Both the Unlimited checkbox and a legacy `0` in
     /// `settings.toml` (the old way to switch the cap off, before the
@@ -1380,7 +1514,38 @@ impl AppSettings {
 
     /// `<config dir>/recipes`, the recipe folder when none is chosen.
     pub fn default_recipe_dir() -> Option<PathBuf> {
-        Self::config_dir().map(|d| d.join("recipes"))
+        crate::config_paths::recipes_dir()
+    }
+
+    /// `<config dir>/cache/library`.
+    pub fn default_library_cache_dir() -> Option<PathBuf> {
+        crate::config_paths::LIBRARY_CACHE.path()
+    }
+
+    /// The folder fetched library tables go to: the user's, else the default.
+    pub fn library_cache_folder(&self) -> Option<PathBuf> {
+        self.library_cache_dir
+            .clone()
+            .or_else(Self::default_library_cache_dir)
+    }
+
+    /// How many objects a library's cloud folder lists at most.
+    pub fn library_list_cap(&self) -> usize {
+        if self.library_list_unlimited {
+            usize::MAX
+        } else {
+            self.library_list_max_objects
+        }
+    }
+
+    /// The library cache as Settings describe it; `None` when there is no
+    /// folder at all (no config directory and none chosen).
+    pub fn library_cache_config(&self) -> Option<crate::sql::library::cache::CacheConfig> {
+        Some(crate::sql::library::cache::CacheConfig {
+            folder: self.library_cache_folder()?,
+            keep: self.keep_library_tables,
+            limit: (!self.library_cache_unlimited).then_some(self.library_cache_max_bytes),
+        })
     }
 
     /// The earlier-versions limits as `file_versions` takes them.
@@ -1434,7 +1599,10 @@ impl AppSettings {
         // a distroless image typically has no `HOME`, `XDG_CONFIG_HOME` or
         // `APPDATA`, so without it every branch below returns `None` and the
         // CLI / MCP server silently has no settings at all.
-        if let Some(dir) = env_path("OCTA_CONFIG_DIR") {
+        if let Some(dir) = env_path("DBMASTER_CONFIG_DIR").or_else(|| env_path("OCTA_CONFIG_DIR")) {
+            return Some(dir);
+        }
+        if let Some(dir) = crate::config_paths::unit_test_dir() {
             return Some(dir);
         }
         #[cfg(target_os = "linux")]
@@ -1449,12 +1617,21 @@ impl AppSettings {
         }
         #[cfg(target_os = "macos")]
         {
-            dirs_path_home().map(|h| h.join("Library/Application Support/Octa"))
+            dirs_path_home().map(|h| {
+                let root = h.join("Library/Application Support");
+                let current = root.join("DBMaster");
+                let legacy = root.join("Octa");
+                if current.exists() || !legacy.exists() {
+                    current
+                } else {
+                    legacy
+                }
+            })
         }
     }
 
     fn config_path() -> Option<PathBuf> {
-        Self::config_dir().map(|d| d.join("settings.toml"))
+        crate::config_paths::settings_file()
     }
 
     /// The zoom step in percent, 1 to 25 whatever `settings.toml` says.
@@ -1482,8 +1659,8 @@ impl AppSettings {
     ///
     /// Robustness: missing/extra fields are tolerated via `#[serde(default)]`
     /// at the struct level. Hard parse failures (e.g. an enum variant the
-    /// current binary no longer knows) cause the broken file to be copied
-    /// alongside as `settings.toml.bak-<unix-timestamp>` before defaults are
+    /// current binary no longer knows) cause the broken file to be copied to
+    /// `backups/settings.toml.bak-<unix-timestamp>` before defaults are
     /// returned, so the user can recover their values manually.
     pub fn load() -> Self {
         let existed = Self::config_path().is_some_and(|p| p.exists());
@@ -1518,12 +1695,14 @@ impl AppSettings {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                let backup = path.with_file_name(format!("settings.toml.bak-{ts}"));
-                let _ = std::fs::copy(&path, &backup);
+                let root = path.parent().unwrap_or(Path::new(""));
+                let kept = match crate::config_paths::back_up_settings(root, ts) {
+                    Ok(backup) => format!("backed up to {}", backup.display()),
+                    Err(e) => format!("no backup could be made ({e})"),
+                };
                 eprintln!(
-                    "octa: failed to parse {} ({err}); backed up to {} and using defaults.",
+                    "octa: failed to parse {} ({err}); {kept} and using defaults.",
                     path.display(),
-                    backup.display(),
                 );
                 Self::default()
             }
@@ -1634,6 +1813,9 @@ fn dirs_path_home() -> Option<PathBuf> {
 /// (`Ok(())` or `Err(message)`), drained by the DB form per frame.
 pub(crate) type DbTestSlot = std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>;
 
+/// The cloud form's "Test connection" slot: reached, or why not.
+pub(crate) type CloudTestSlot = DbTestSlot;
+
 /// What probing an API endpoint found: enough to report success and to fill
 /// the records-array picker, so Test and "which array holds the rows" are one
 /// request rather than two.
@@ -1648,6 +1830,44 @@ pub struct ApiProbe {
 }
 
 pub(crate) type ApiTestSlot = std::sync::Arc<std::sync::Mutex<Option<Result<ApiProbe, String>>>>;
+
+/// What a connection is, for the Assistant's question before it uses one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConsentKind {
+    Database,
+    Cloud,
+    Api,
+}
+
+impl ConsentKind {
+    /// The entry [`AppSettings::assistant_without_asking`] holds for
+    /// connection `id`.
+    pub fn key(self, id: &str) -> String {
+        let kind = match self {
+            Self::Database => "db",
+            Self::Cloud => "cloud",
+            Self::Api => "api",
+        };
+        format!("{kind}:{id}")
+    }
+}
+
+impl AppSettings {
+    /// Whether the Assistant asks before it uses connection `id`.
+    pub fn assistant_asks(&self, kind: ConsentKind, id: &str) -> bool {
+        !self.assistant_without_asking.contains(&kind.key(id))
+    }
+
+    /// The connection form's box: off lets the Assistant use `id` without
+    /// asking; on (and a deleted connection) drops its entry.
+    pub fn set_assistant_asks(&mut self, kind: ConsentKind, id: &str, asks: bool) {
+        let key = kind.key(id);
+        self.assistant_without_asking.retain(|k| *k != key);
+        if !asks {
+            self.assistant_without_asking.push(key);
+        }
+    }
+}
 
 /// Shared slot a chat "Test connection" worker writes its outcome into: the
 /// model's reply on success, the provider's error message on failure.

@@ -50,20 +50,31 @@ pub(super) fn draw(
     if response.changed() && !asking {
         action.search_changed = true;
     }
-    if response.lost_focus() && !text.is_empty() {
+    if response.lost_focus() && !asking && !text.is_empty() {
         action.commit_search_history = true;
     }
     if focus_requested && has_data {
         response.request_focus();
     }
+    let clear_hint = crate::i18n::t(if asking {
+        "search.ask_clear_hint"
+    } else {
+        "instant_search.clear_hint"
+    });
     let clear = ui
         .add_enabled(has_data && !text.is_empty(), egui::Button::new("x"))
-        .on_hover_text(crate::i18n::t("instant_search.clear_hint"))
-        .on_disabled_hover_text(crate::i18n::t("instant_search.clear_hint"))
+        .on_hover_text(&clear_hint)
+        .on_disabled_hover_text(&clear_hint)
         .clicked();
     if (escape || clear) && !text.is_empty() {
         text.clear();
-        action.search_changed = true;
+        // Clearing a question drops what was said about it, not the filters
+        // its answer set.
+        if asking {
+            action.ask_cleared = true;
+        } else {
+            action.search_changed = true;
+        }
         response.request_focus();
     }
     response

@@ -2,7 +2,7 @@
 
 Convert currency at the row's date, express amounts in the prices of another
 month, or look up places and region keys. The same engine as the GUI's
-[Reference data](../../usage/reference-data.md) and `octa --reference`.
+[Reference data](../../usage/reference-data.md) and `dbmaster --reference`.
 Changes no file.
 
 Read-only, so it stays available under `--mcp-read-only`.

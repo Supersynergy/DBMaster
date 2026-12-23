@@ -130,8 +130,8 @@ impl ImageCache {
             tx,
             agent,
             queue: Arc::default(),
-            disk: crate::ui::settings::AppSettings::config_dir()
-                .map(|dir| Arc::new(source::DiskCache::new(dir.join("media-thumbnails-v1")))),
+            disk: crate::config_paths::media_thumbnails_dir()
+                .map(|dir| Arc::new(source::DiskCache::new(dir))),
         }
     }
 

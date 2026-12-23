@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::ColumnInfo;
+use dbmaster::data::ColumnInfo;
 
 /// Table with one awkward cell per format concern: a comma (CSV
 /// quoting), a double quote (CSV doubling), an embedded tab and

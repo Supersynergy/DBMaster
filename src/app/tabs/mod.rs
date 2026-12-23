@@ -10,9 +10,9 @@ pub(crate) mod tiling;
 
 use std::sync::Arc;
 
-use octa::data::{self, DataTable, ViewMode};
-use octa::ui;
-use octa::ui::table_view::TableViewState;
+use dbmaster::data::{self, DataTable, ViewMode};
+use dbmaster::ui;
+use dbmaster::ui::table_view::TableViewState;
 
 use super::state::{RawCsvEscape, RawCsvQuote, SearchNavState, TabState};
 
@@ -30,12 +30,12 @@ impl TabId {
 /// Whether the Map view has anything to show for `table`: geometry from the
 /// file, latitude and longitude columns, or a column naming countries. The one
 /// answer, for the tab's view list and the View menu alike.
-pub(crate) fn table_offers_map(table: &octa::data::DataTable) -> bool {
+pub(crate) fn table_offers_map(table: &dbmaster::data::DataTable) -> bool {
     matches!(
         table.format_name.as_deref(),
         Some("GeoJSON") | Some("Shapefile") | Some("KML")
-    ) || octa::data::geo_detect::detect_lat_lon(table).is_some()
-        || octa::data::country_match::detect_country_column(table).is_some()
+    ) || dbmaster::data::geo_detect::detect_lat_lon(table).is_some()
+        || dbmaster::data::country_match::detect_country_column(table).is_some()
 }
 
 impl TabState {
@@ -53,6 +53,23 @@ impl TabState {
         self.db_origin.is_some() || self.table.source_path.is_some()
     }
 
+    /// Show `docs` (a database's documents, MongoDB's) in the JSON view, as
+    /// a `.json` file opens, with the documents listed and each one folded.
+    /// There is no text behind them, so switching to the table and back
+    /// keeps this tree (`view_sync` rebuilds a tree only from text).
+    pub(crate) fn show_documents(&mut self, docs: serde_json::Value) {
+        let depth = dbmaster::data::json_util::max_json_depth(&docs);
+        self.json_value = Some(docs);
+        self.json_nested_docs.clear();
+        self.json_tree_expanded = std::iter::once(String::new()).collect();
+        self.json_tree_rows = None;
+        self.json_file_max_depth = depth;
+        self.json_expand_depth = 1.min(depth);
+        self.json_expand_depth_str = self.json_expand_depth.to_string();
+        self.view_mode = dbmaster::data::ViewMode::JsonTree;
+        self.synced_view = (self.view_mode, self.compare_mode);
+    }
+
     /// Does the source hold rows this tab does not?
     ///
     /// Files say so through `is_partial`. A live-database tab says so by
@@ -62,6 +79,16 @@ impl TabState {
     /// counts.
     pub(crate) fn source_has_more(&self) -> bool {
         self.table.is_partial() || (self.db_origin.is_some() && self.table.total_rows.is_some())
+    }
+
+    pub(crate) fn colour_filter_needs_full_table(&self) -> bool {
+        self.large.is_some() || self.bg_can_load_more || self.source_has_more()
+    }
+
+    /// Mark/rule edits change colour filters even when every cell value was unchanged.
+    pub(crate) fn configured_colours_changed(&mut self) {
+        self.column_colour_overview.invalidate();
+        self.filter_dirty |= !self.colour_filters.is_empty();
     }
 
     /// Whether a paste bigger than the table may add the rows and columns it
@@ -112,6 +139,18 @@ impl TabState {
         self.name()
     }
 
+    /// The Compare view's right side by name: the tab it came from, else
+    /// its file's name.
+    pub(crate) fn compare_right_name(&self) -> String {
+        self.compare_right_label.clone().unwrap_or_else(|| {
+            self.compare_right_path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| dbmaster::i18n::t("views.no_file"))
+        })
+    }
+
     /// The Find & Replace box, when it is open over a view it can search and
     /// holds something to find. Its matches are then the ones the view
     /// highlights and steps through, in place of the toolbar search's.
@@ -123,23 +162,23 @@ impl TabState {
 
     /// Views that show the cells or the text a replace changes.
     pub(crate) fn find_box_fits(&self) -> bool {
-        use octa::data::ViewMode;
+        use dbmaster::data::ViewMode;
         matches!(self.view_mode, ViewMode::Table | ViewMode::Notebook) || self.shows_text()
     }
 
     /// What the view highlights: the Find & Replace box's text while it is
     /// active, else the toolbar search's, if any.
-    pub(crate) fn highlight_matcher(&self) -> Option<octa::data::search::RowMatcher> {
+    pub(crate) fn highlight_matcher(&self) -> Option<dbmaster::data::search::RowMatcher> {
         match self.find_box_active() {
             Some(f) => Some(crate::view_modes::find_box::matcher(f)),
             None => (!self.search_text.is_empty()).then(|| self.search_matcher()),
         }
     }
 
-    /// Build the [`RowMatcher`](octa::data::search::RowMatcher) for this tab's
+    /// Build the [`RowMatcher`](dbmaster::data::search::RowMatcher) for this tab's
     /// current search text honouring the case-sensitive / whole-word toggles.
-    pub(crate) fn search_matcher(&self) -> octa::data::search::RowMatcher {
-        octa::data::search::RowMatcher::with_options(
+    pub(crate) fn search_matcher(&self) -> dbmaster::data::search::RowMatcher {
+        dbmaster::data::search::RowMatcher::with_options(
             &self.search_text,
             self.search_mode,
             self.search_case_sensitive,
@@ -184,7 +223,7 @@ impl TabState {
         // Likewise one whose source column went: the server would name a
         // column that is no longer there.
         let names = &self.column_key_names;
-        let alive = |h: &octa::db::pushdown::derived::ServerColumn| {
+        let alive = |h: &dbmaster::db::pushdown::derived::ServerColumn| {
             let has = |c: &str| names.iter().any(|n| n == c);
             has(h.name()) && h.references().into_iter().all(has)
         };
@@ -200,6 +239,24 @@ impl TabState {
             .into_iter()
             .filter_map(|(col, values)| remap.get(&col).map(|&new| (new, values)))
             .collect();
+        self.colour_filters = std::mem::take(&mut self.colour_filters)
+            .into_iter()
+            .filter_map(|(col, colour)| remap.get(&col).map(|&new| (new, colour)))
+            .collect();
+        self.named_view_colour_rows = std::mem::take(&mut self.named_view_colour_rows)
+            .into_iter()
+            .filter_map(|(col, saved)| remap.get(&col).map(|&new| (new, saved)))
+            .collect();
+        if let Some(sort) = &mut self.named_view_sort {
+            sort.keys.retain_mut(|(col, _)| {
+                if let Some(&new) = remap.get(col) {
+                    *col = new;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
         self.column_number_formats = std::mem::take(&mut self.column_number_formats)
             .into_iter()
             .filter_map(|(col, fmt)| remap.get(&col).map(|&new| (new, fmt)))
@@ -247,6 +304,7 @@ impl TabState {
             search_scope_col: None,
             find_box: None,
             filtered_rows: Vec::new(),
+            filter_generation: 0,
             filter_dirty: true,
             search_nav: SearchNavState::default(),
             search_cell_matches: Vec::new(),
@@ -262,13 +320,20 @@ impl TabState {
             raw_view_formatted: false,
             raw_view_wrap: false,
             sheet_name: None,
+            sheet_tables: Vec::new(),
+            excel_note: None,
             csv_delimiter: b',',
             csv_decimal_comma: false,
             csv_bom: false,
+            pivot_drill: None,
             csv_save_choice: None,
+            zone_answer: None,
+            save_fix: Default::default(),
+            fwf_save_choice: None,
             raw_csv_quote: RawCsvQuote::default(),
             raw_csv_escape: RawCsvEscape::default(),
             bg_row_buffer: None,
+            bg_csv_error: None,
             date_detect: None,
             saving: None,
             bg_loading_done: Arc::new(std::sync::atomic::AtomicBool::new(true)),
@@ -279,6 +344,7 @@ impl TabState {
             markdown_layout: data::MarkdownLayout::default(),
             markdown_render_cache: None,
             json_tree_expanded: std::collections::HashSet::new(),
+            json_tree_rows: None,
             json_nested_docs: std::collections::HashMap::new(),
             json_value: None,
             yaml_value: None,
@@ -298,6 +364,8 @@ impl TabState {
             new_col_formula: String::new(),
             new_col_preview: None,
             new_col_examples: None,
+            related_recipes: Vec::new(),
+            related_history_pins: std::sync::Mutex::default(),
             insert_col_at: None,
             insert_col_at_text: String::new(),
             show_delete_columns_dialog: false,
@@ -309,13 +377,19 @@ impl TabState {
             sql_active_pane: 0,
             sql_maximised: false,
             sql_ask_input: String::new(),
+            sql_ask_note: None,
+            sql_ask_last: None,
             sql_panel_open: false,
             is_reload_slot: false,
             sql_target: None,
+            sql_libraries: false,
             sql_workspace: None,
             sql_data_stamp: None,
             sql_job: None,
             file_stamp: None,
+            lead_file_binding: None,
+
+            replace_whole_file: false,
             sql_diff_marks: Vec::new(),
             sql_diff_highlight_until: None,
             sql_auto_registered: Vec::new(),
@@ -330,7 +404,6 @@ impl TabState {
             csv_resume: Default::default(),
             chunk_casts: Vec::new(),
             column_casts: Vec::new(),
-            sql_import: None,
             sql_other_tabs: None,
             chunk_trim: false,
             value_frequency_col: None,
@@ -340,10 +413,11 @@ impl TabState {
             value_frequency_bins: None,
             value_frequency_bins_buf: String::new(),
             value_frequency_words: Default::default(),
-            value_frequency_size: octa::ui::settings::DialogSize::default(),
+            value_frequency_size: dbmaster::ui::settings::DialogSize::default(),
             value_frequency_pick: false,
             column_number_formats: std::collections::HashMap::new(),
             conditional_format_rules: Vec::new(),
+            conditional_format_exchange: Default::default(),
             show_conditional_format: false,
             conditional_format_size: ui::settings::DialogSize::default(),
             validation_rules: Vec::new(),
@@ -363,11 +437,16 @@ impl TabState {
             show_find_duplicates: false,
             find_duplicates_key_cols: std::collections::HashSet::new(),
             find_duplicates_mode: super::state::FindDuplicatesMode::default(),
+            find_duplicates_merge: Default::default(),
             duplicate_filter: None,
             duplicate_filter_cache: None,
             hidden_columns: std::collections::HashSet::new(),
             mark_filter_active: false,
             mark_filter_hidden_snapshot: None,
+            colour_filters: std::collections::HashMap::new(),
+            named_view_sort: None,
+            named_view_colour_rows: std::collections::HashMap::new(),
+            named_view_row_positions: None,
             bookmarks: Vec::new(),
             pinned: false,
             follow: None,
@@ -380,9 +459,11 @@ impl TabState {
             partial_source_note: None,
             loaded_rows_note: None,
             pushdown_note: None,
+            drill: None,
             server_sort: Vec::new(),
             server_columns: Vec::new(),
             server_column_seen: Vec::new(),
+            variant_columns: Vec::new(),
             server_view: None,
             view_task: None,
             view_hold: None,
@@ -398,10 +479,13 @@ impl TabState {
             predicate_filters: Vec::new(),
             search_ask_mode: false,
             ask_filter_target: None,
+            search_ask_input: String::new(),
+            search_ask_note: None,
             search_ask_profile: String::new(),
             sql_ask_profile: String::new(),
             show_column_filter: false,
-            column_filter_size: octa::ui::settings::DialogSize::default(),
+            column_filter_size: dbmaster::ui::settings::DialogSize::default(),
+            column_colour_overview: Default::default(),
             column_filter_picker_col: None,
             column_filter_value_search: String::new(),
             column_filter_draft_allowed: std::collections::HashSet::new(),
@@ -411,6 +495,7 @@ impl TabState {
             empty_file_placeholder: false,
             parse_error_banner: None,
             compare_right_path: None,
+            compare_right_label: None,
             compare_right_raw: None,
             compare_right_table: None,
             compare_mode: data::CompareMode::default(),
@@ -442,14 +527,17 @@ impl TabState {
             chart_overlay_cache: None,
             chart_server: None,
             cloud_origin: None,
+            cloud_file: None,
             api_origin: None,
             db_origin: None,
+            db_connector_tag: None,
             compressed_origin: None,
             protected_origin: None,
             folder_compare: None,
             git_root: None,
             cell_history_cache: None,
             large: None,
+            native_source_version: None,
             large_page_key: None,
             large_filter_pending: None,
             large_fetch: None,
@@ -572,7 +660,7 @@ impl TabState {
             return self
                 .chart_tab_label
                 .clone()
-                .unwrap_or_else(|| octa::i18n::t("msg.tab_chart"));
+                .unwrap_or_else(|| dbmaster::i18n::t("msg.tab_chart"));
         }
         if let Some(label) = &self.custom_tab_label {
             return label.clone();
@@ -581,9 +669,9 @@ impl TabState {
             std::path::Path::new(path)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| octa::i18n::t("msg.tab_untitled"))
+                .unwrap_or_else(|| dbmaster::i18n::t("msg.tab_untitled"))
         } else {
-            octa::i18n::t("msg.tab_untitled")
+            dbmaster::i18n::t("msg.tab_untitled")
         };
         // One workbook opened as several tabs: say which sheet each one is.
         if let Some(sheet) = &self.sheet_name {
@@ -612,8 +700,8 @@ impl TabState {
                 && self.api_origin.is_none()
                 && self.cloud_origin.is_none();
             let loc = match source.as_deref().filter(|_| own_file) {
-                Some(p) => octa::git::history::locate_or_why(std::path::Path::new(p)),
-                None => Err(octa::i18n::t("context_menu.cell_history_disabled")),
+                Some(p) => dbmaster::git::history::locate_or_why(std::path::Path::new(p)),
+                None => Err(dbmaster::i18n::t("context_menu.cell_history_disabled")),
             };
             // The versions read belong to the old file too.
             self.cell_history_cache = None;

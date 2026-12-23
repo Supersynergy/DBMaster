@@ -49,8 +49,12 @@ pub(super) fn help_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAct
             // start-up check still runs there when switched on, because the
             // Store can be days late, and its message points to this entry
             // (see `app::update_loop`).
-            ui.separator();
-            if !crate::platform::is_store_packaged() {
+            // Signed local packages are updated through their managed folder,
+            // not the upstream release service.
+            if option_env!("DBMASTER_RELEASE_BUILD").is_none()
+                && !crate::platform::is_store_packaged()
+            {
+                ui.separator();
                 if ui
                     .add(crate::ui::icons::action_button("help_menu.check_updates"))
                     .on_hover_text(crate::i18n::t("help_menu.check_updates_hint"))
@@ -59,10 +63,11 @@ pub(super) fn help_menu(ui: &mut Ui, cx: ToolbarCtx<'_>, action: &mut ToolbarAct
                     action.check_for_updates = true;
                     ui.close();
                 }
-            } else if ui
-                .add(crate::ui::icons::action_button("help_menu.store_updates"))
-                .on_hover_text(crate::i18n::t("help_menu.store_updates_hint"))
-                .clicked()
+            } else if option_env!("DBMASTER_RELEASE_BUILD").is_none()
+                && ui
+                    .add(crate::ui::icons::action_button("help_menu.store_updates"))
+                    .on_hover_text(crate::i18n::t("help_menu.store_updates_hint"))
+                    .clicked()
             {
                 action.open_store_page = true;
                 ui.close();

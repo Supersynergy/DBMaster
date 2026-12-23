@@ -1,13 +1,12 @@
-//! Simple "About Octa" dialog showing version, author, and repo link.
+//! Product identity and upstream attribution.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::super::state::OctaApp;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 const AUTHORS: &str = env!("CARGO_PKG_AUTHORS");
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// The published documentation site (GitHub Pages). Read from the manifest's
@@ -37,15 +36,7 @@ fn author_names(raw: &str) -> String {
 /// some platforms ignores the `mailto:` scheme and falls back to opening
 /// the address as a web URL - so we shell out to the OS handler directly.
 fn open_mailto(email: &str) {
-    let url = format!("mailto:{}", email);
-    #[cfg(target_os = "linux")]
-    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(&url).spawn();
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", "", &url])
-        .spawn();
+    let _ = dbmaster::platform::open_with_system(&format!("mailto:{email}"));
 }
 
 /// Easter egg: clicking the "Octa" title eight times (one per tentacle)
@@ -79,7 +70,7 @@ pub(crate) fn render_about_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "about_header",
-            RichText::new(octa::i18n::t("dialog.about_title")),
+            RichText::new(dbmaster::i18n::t("dialog.about_title")),
             &mut size,
         ) {
             close = true;
@@ -92,7 +83,7 @@ pub(crate) fn render_about_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Frame::new().inner_margin(16.0).show(ui, |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 5.0;
-                ui.horizontal(|ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if let Some(logo) = &app.welcome_logo_texture {
                         ui.image((logo.id(), egui::vec2(42.0, 42.0)));
                     }
@@ -101,7 +92,7 @@ pub(crate) fn render_about_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         let mut clicks: u8 = ui.data(|d| d.get_temp::<u8>(title_id).unwrap_or(0));
                         let title = ui
                             .add(
-                                egui::Label::new(RichText::new("DBviewy").strong().size(20.0))
+                                egui::Label::new(RichText::new("DBMaster").strong().size(20.0))
                                     .sense(egui::Sense::click()),
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -112,8 +103,8 @@ pub(crate) fn render_about_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                         ui.add_space(4.0);
                         ui.label(format!(
                             "{} {}",
-                            octa::i18n::t("dialog.about_version"),
-                            VERSION
+                            dbmaster::i18n::t("dialog.about_version"),
+                            crate::product::version_label()
                         ));
                     });
                 });
@@ -121,7 +112,7 @@ pub(crate) fn render_about_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 ui.separator();
                 ui.label(format!(
                     "{} {}",
-                    octa::i18n::t("dialog.about_author"),
+                    dbmaster::i18n::t("dialog.about_author"),
                     author_names(AUTHORS)
                 ));
                 ui.add_space(4.0);
@@ -132,10 +123,10 @@ pub(crate) fn render_about_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     open_mailto(EMAIL);
                 }
                 ui.add_space(4.0);
-                ui.hyperlink_to(octa::i18n::t("dialog.about_repo"), REPOSITORY)
+                ui.hyperlink_to(dbmaster::i18n::t("dialog.about_repo"), REPOSITORY)
                     .on_hover_text(REPOSITORY);
                 ui.add_space(4.0);
-                ui.hyperlink_to(octa::i18n::t("dialog.about_docs"), DOCUMENTATION)
+                ui.hyperlink_to(dbmaster::i18n::t("dialog.about_docs"), DOCUMENTATION)
                     .on_hover_text(DOCUMENTATION);
                 if ui
                     .data(|d| d.get_temp::<u8>(egui::Id::new(TENTACLE_CLICK_ID)))
@@ -153,7 +144,7 @@ pub(crate) fn render_about_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     );
                 }
                 ui.add_space(12.0);
-                if ui.button(octa::i18n::t("common.close")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                     app.show_about_dialog = false;
                     ui.data_mut(|d| d.remove::<u8>(egui::Id::new(TENTACLE_CLICK_ID)));
                 }

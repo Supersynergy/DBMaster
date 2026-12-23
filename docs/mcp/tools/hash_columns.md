@@ -2,7 +2,7 @@
 
 **Append one column holding a hash of chosen columns** of a tabular file and
 write the result. Same engine as **Columns > Hash columns...** in the app and
-`octa --hash-columns`.
+`dbmaster --hash-columns`.
 
 This is a **write** tool, so it is removed under `--mcp-read-only`.
 

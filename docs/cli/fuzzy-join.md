@@ -1,4 +1,4 @@
-# `octa --fuzzy-join`
+# `dbmaster --fuzzy-join`
 
 Join tables on how **similar** their values are rather than on exact
 equality. The CRM says `Mueller GmbH`, the sales sheet says
@@ -7,7 +7,7 @@ equality. The CRM says `Mueller GmbH`, the sales sheet says
 ## Synopsis
 
 ```bash
-octa --fuzzy-join FILE --fuzzy-join-file FILE --fuzzy-on LEFT=RIGHT
+dbmaster --fuzzy-join FILE --fuzzy-join-file FILE --fuzzy-on LEFT=RIGHT
      [--fuzzy-method NAME] [--fuzzy-threshold N] [--fuzzy-block LEFT=RIGHT]
      [--fuzzy-join-type TYPE] [--fuzzy-max-rows N] [-f FORMAT]
 ```
@@ -70,14 +70,14 @@ compared**, never which of them match.
 ### Match customers to accounts by name
 
 ```bash
-octa --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
+dbmaster --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
      --fuzzy-on customer=account
 ```
 
 ### Stricter, on two columns, blocked by country
 
 ```bash
-octa --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
+dbmaster --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
      --fuzzy-on name=account --fuzzy-on city=town \
      --fuzzy-threshold 0.92 --fuzzy-block country=cc
 ```
@@ -85,7 +85,7 @@ octa --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
 ### Keep only the rows that matched
 
 ```bash
-octa --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
+dbmaster --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
      --fuzzy-on customer=account --fuzzy-join-type inner
 ```
 
@@ -103,10 +103,10 @@ octa --fuzzy-join crm.csv --fuzzy-join-file sales.csv \
 
 ## See also
 
-- [`octa --join`](join.md), the exact-equality join.
+- [`dbmaster --join`](join.md), the exact-equality join.
 - [Find near-duplicates](../usage/find-near-duplicates.md), the same
   measures applied within one table.
-- [`octa --unique-columns`](unique-columns.md) and the
+- [`dbmaster --unique-columns`](unique-columns.md) and the
   [join key finder](../usage/join-key-finder.md), for working out which
   columns to compare.
 - [MCP `fuzzy_join`](../mcp/tools/fuzzy_join.md), the same feature for an

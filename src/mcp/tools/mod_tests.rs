@@ -23,7 +23,10 @@ fn sandbox_ctx(restrict: bool, allowed: &[&str], export: Option<&str>) -> ToolCo
         cloud_settings: None,
         db_connections: Vec::new(),
         read_only: false,
+        consent: None,
+        run_gate: None,
         api_connections: Vec::new(),
+        libraries: Vec::new(),
     }
 }
 
@@ -203,12 +206,12 @@ fn write_path_unrestricted_passthrough() {
 
 /// Settings holding one saved S3 connection for `bucket`, with the given
 /// per-connection write permission.
-fn settings_with_bucket(allow_writes: bool) -> octa::ui::settings::AppSettings {
-    let mut conn = octa::cloud::CloudConnection::ephemeral_s3("bucket");
+fn settings_with_bucket(allow_writes: bool) -> dbmaster::ui::settings::AppSettings {
+    let mut conn = dbmaster::cloud::CloudConnection::ephemeral_s3("bucket");
     conn.id = "test-conn".into();
     conn.name = "Test".into();
     conn.allow_writes = allow_writes;
-    octa::ui::settings::AppSettings {
+    dbmaster::ui::settings::AppSettings {
         cloud_connections: vec![conn],
         ..Default::default()
     }
@@ -235,6 +238,52 @@ fn cloud_write_chat_needs_the_connection_to_allow_writes() {
             .is_ok(),
         "an allow_writes connection is sufficient on its own"
     );
+}
+
+#[test]
+fn cloud_address_resolves_to_the_most_specific_connection_whatever_the_order() {
+    // An account-level connection that allows writes is listed first; the
+    // bucket's own connection (read-only) is second and must still win.
+    let mut account = dbmaster::cloud::CloudConnection::ephemeral_s3("");
+    account.id = "account".into();
+    account.name = "Account".into();
+    account.account_level = true;
+    account.allow_writes = true;
+    let mut bucket = dbmaster::cloud::CloudConnection::ephemeral_s3("sales");
+    bucket.id = "bucket".into();
+    bucket.name = "Sales".into();
+    let mut c = sandbox_ctx(true, &[], None);
+    c.cloud_settings = Some(dbmaster::ui::settings::AppSettings {
+        cloud_connections: vec![account, bucket],
+        ..Default::default()
+    });
+    let err = match c.resolve_write_dest(Path::new("s3://sales/out.parquet")) {
+        Ok(_) => panic!("the bucket connection disallows writes and must win"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("Sales"), "names the bucket connection: {err}");
+}
+
+#[test]
+fn two_equally_specific_cloud_connections_are_refused() {
+    // Two connections for the bucket `sales`, neither with a folder: the list
+    // order must not pick one, so the address is refused naming both.
+    let mut a = dbmaster::cloud::CloudConnection::ephemeral_s3("sales");
+    a.id = "a".into();
+    a.name = "Sales".into();
+    let mut b = dbmaster::cloud::CloudConnection::ephemeral_s3("sales");
+    b.id = "b".into();
+    b.name = "Sales admin".into();
+    let mut c = sandbox_ctx(true, &[], None);
+    c.cloud_settings = Some(dbmaster::ui::settings::AppSettings {
+        cloud_connections: vec![a, b],
+        ..Default::default()
+    });
+    let err = match c.resolve_write_dest(Path::new("s3://sales/out.parquet")) {
+        Ok(_) => panic!("a tie must be refused"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("Sales, Sales admin"), "names both: {err}");
 }
 
 #[test]
@@ -333,23 +382,26 @@ fn build_data_table_validates_arity() {
 fn read_only_query_db_refuses_a_second_mysql_statement_before_connecting() {
     let mut ctx = sandbox_ctx(false, &[], None);
     ctx.read_only = true;
-    ctx.db_connections = vec![octa::db::DbConnection {
+    ctx.db_connections = vec![dbmaster::db::DbConnection {
         id: "db-1".into(),
         name: "shop".into(),
-        engine: octa::db::DbEngine::MySql,
+        engine: dbmaster::db::DbEngine::MySql,
         host: "localhost".into(),
         port: 3306,
         database: "shop".into(),
         username: "octa".into(),
-        auth: octa::db::DbAuth::Password,
+        auth: dbmaster::db::DbAuth::Password,
         allow_writes: true,
         oauth_client_id: None,
         oauth_tenant: None,
         athena_workgroup: None,
         athena_output_location: None,
         datetimeoffset_as_timestamp: false,
+        billing_project: None,
+        srv: false,
+        auth_database: None,
         ssh: None,
-        query_timeout_secs: octa::db::DEFAULT_QUERY_TIMEOUT_SECS,
+        query_timeout_secs: dbmaster::db::DEFAULT_QUERY_TIMEOUT_SECS,
         tls: Default::default(),
         tunnel_port: None,
     }];

@@ -4,7 +4,7 @@ Add a calculated column and print the table to stdout. The input file is
 never modified.
 
 ```
-octa --calculate KIND FILE [--calc-column COL] [--order-by COL]
+dbmaster --calculate KIND FILE [--calc-column COL] [--order-by COL]
      [--partition-by-cols COLS] [--calc-descending | --calc-ascending]
      [--calc-name NAME] [--calc-offset ROWS] [--calc-gap MINUTES]
      [--abc-a PERCENT] [--abc-b PERCENT] [-f tsv|json|csv]
@@ -48,11 +48,11 @@ not be sorted. `abc` refuses negative values and limits that do not rise.
 ## Examples
 
 ```
-octa --calculate rank --calc-column sales --partition-by-cols region sales.csv
-octa --calculate running_total --calc-column amount --order-by order_date orders.parquet -f csv
-octa --calculate previous --calc-column amount --order-by month --calc-offset 12 monthly.csv
-octa --calculate session --calc-column at --partition-by-cols user --calc-gap 20 clicks.csv
-octa --calculate abc --calc-column revenue --abc-a 70 --abc-b 90 products.csv
+dbmaster --calculate rank --calc-column sales --partition-by-cols region sales.csv
+dbmaster --calculate running_total --calc-column amount --order-by order_date orders.parquet -f csv
+dbmaster --calculate previous --calc-column amount --order-by month --calc-offset 12 monthly.csv
+dbmaster --calculate session --calc-column at --partition-by-cols user --calc-gap 20 clicks.csv
+dbmaster --calculate abc --calc-column revenue --abc-a 70 --abc-b 90 products.csv
 ```
 
 ## See also

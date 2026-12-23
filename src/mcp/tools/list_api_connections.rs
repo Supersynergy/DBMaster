@@ -27,8 +27,8 @@ pub fn run(ctx: &ToolContext, _p: &Params) -> anyhow::Result<Value> {
                 "name": c.name,
                 "base_url": c.base_url,
                 "path": c.path,
-                "auth": format!("{:?}", octa::api::ApiAuthKind::of(&c.auth)),
-                "paging": format!("{:?}", octa::api::ApiPagingKind::of(&c.paging)),
+                "auth": format!("{:?}", dbmaster::api::ApiAuthKind::of(&c.auth)),
+                "paging": format!("{:?}", dbmaster::api::ApiPagingKind::of(&c.paging)),
                 "records_path": c.records_pointer,
             })
         })

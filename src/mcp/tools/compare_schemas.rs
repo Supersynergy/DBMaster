@@ -1,7 +1,7 @@
 //! MCP tool: `compare_schemas` - diff the column schemas of two files.
 //!
 //! Reads both sources through the shared format registry (or open tabs),
-//! then delegates the actual comparison to `octa::data::compare_schemas`.
+//! then delegates the actual comparison to `dbmaster::data::compare_schemas`.
 //! No rows are serialised; the response is column metadata only.
 
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::compare_schemas::{SchemaDiff, compare_schemas};
+use dbmaster::data::compare_schemas::{SchemaDiff, compare_tables};
 
 use crate::mcp::OctaMcpServer;
 
@@ -52,8 +52,8 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let dt_a = ctx.resolve(&source_from(&p.open_tab_a, &p.path_a, &p.table_a))?;
     let dt_b = ctx.resolve(&source_from(&p.open_tab_b, &p.path_b, &p.table_b))?;
     // The columns are the same however many rows were read.
-    octa::formats::partial_reads::take();
-    Ok(diff_to_json(&compare_schemas(&dt_a.columns, &dt_b.columns)))
+    dbmaster::formats::partial_reads::take();
+    Ok(diff_to_json(&compare_tables(&dt_a, &dt_b)))
 }
 
 pub async fn handle(server: &OctaMcpServer, p: Params) -> Result<CallToolResult, McpError> {

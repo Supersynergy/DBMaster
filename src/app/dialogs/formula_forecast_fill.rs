@@ -1,6 +1,6 @@
 //! Reuse one fixed paired training sample for a forecast preview or fill.
 
-use octa::data::{
+use dbmaster::data::{
     CellValue, DataTable, FormulaBadCell, FormulaOutcome, evaluate_formula_with_diagnostics,
 };
 
@@ -94,14 +94,23 @@ impl<'formula, 'table> Forecast<'formula, 'table> {
     }
 }
 
+#[cfg(test)]
 pub(super) fn fill(
     formula: &str,
     table: &DataTable,
 ) -> Option<(FormulaResults, Option<FormulaBadCell>)> {
+    fill_rows(formula, table, 0..table.row_count())
+}
+
+pub(super) fn fill_rows(
+    formula: &str,
+    table: &DataTable,
+    rows: impl Iterator<Item = usize>,
+) -> Option<(FormulaResults, Option<FormulaBadCell>)> {
     let mut forecast = Forecast::prepare(formula, table)?;
     let mut results = Vec::new();
     let mut first_bad = None;
-    for row in 0..table.row_count() {
+    for row in rows {
         let outcome = forecast.at(row);
         first_bad = first_bad.or(outcome.bad_cell);
         if let Some(value) = outcome.value {
@@ -114,7 +123,7 @@ pub(super) fn fill(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octa::data::ColumnInfo;
+    use dbmaster::data::ColumnInfo;
 
     fn table() -> DataTable {
         use CellValue::{Int, Null, String as Text};

@@ -1,6 +1,6 @@
 //! MCP tool: `cell_history` - the Git history of one cell. Read-only; the
 //! same history as the GUI's cell menu **Cell history...** and
-//! `octa --cell-history`.
+//! `dbmaster --cell-history`.
 
 use std::path::PathBuf;
 
@@ -9,8 +9,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::cell_history::{cell_history, history_table, resolve_row};
-use octa::formats::compression::max_decompressed;
+use dbmaster::data::cell_history::{cell_history, history_table, resolve_row};
+use dbmaster::formats::compression::max_decompressed;
 
 use crate::mcp::OctaMcpServer;
 
@@ -44,7 +44,7 @@ pub struct Params {
 }
 
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
-    let loaded = octa::git::history::versions_with_working_copy(
+    let loaded = dbmaster::git::history::versions_with_working_copy(
         &p.path,
         p.depth.unwrap_or(50),
         max_decompressed(),

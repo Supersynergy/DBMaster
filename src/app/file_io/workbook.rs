@@ -1,8 +1,8 @@
 //! Patch scalar cells without serialising the workbook from its table view.
 use anyhow::{Context, Result, bail, ensure};
 use calamine::{Reader as _, open_workbook_auto};
-use octa::data::{CellValue, DataTable};
-use octa::formats::{FormatReader, excel_reader::ExcelReader};
+use dbmaster::data::{CellValue, DataTable};
+use dbmaster::formats::{FormatReader, excel_reader::ExcelReader};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::HashMap;
@@ -18,6 +18,9 @@ mod sparse;
 
 #[path = "workbook_times.rs"]
 mod times;
+
+#[path = "../../formats/xlsx_integer.rs"]
+mod integers;
 
 #[derive(Default)]
 struct PatchTypes {
@@ -37,7 +40,8 @@ pub(super) fn whole_xlsx(
     !matches!(
         mode,
         crate::app::state::SaveMode::Copy { filtered: true, .. }
-    ) && xlsx(target)
+    ) && (!table.structural_changes || original(table, target))
+        && xlsx(target)
         && table
             .source_path
             .as_deref()
@@ -93,7 +97,7 @@ fn lookup(xml: &str, element: &str, key: &str, value: &str, result: &str) -> Res
 }
 
 fn part(zip: &mut zip::ZipArchive<BufReader<&File>>, name: &str) -> Result<String> {
-    let limit = octa::formats::compression::max_decompressed();
+    let limit = dbmaster::formats::compression::max_decompressed();
     let mut value = String::new();
     zip.by_name(name)?
         .take(limit.saturating_add(1))
@@ -127,7 +131,11 @@ fn cell_value(value: &CellValue) -> Result<(&'static str, String)> {
             )
         }
         CellValue::Bool(b) => ("b", format!("<v>{}</v>", u8::from(*b))),
-        CellValue::Int(n) if n.unsigned_abs() <= 999_999_999_999_999 => {
+        CellValue::Int(n) => {
+            ensure!(
+                integers::exact_number(*n).is_some(),
+                "This integer cannot be stored exactly as an Excel number. Use Export workbook to keep its digits as text"
+            );
             ("n", format!("<v>{n}</v>"))
         }
         CellValue::Float(n) if n.is_finite() => ("n", format!("<v>{n}</v>")),
@@ -394,7 +402,7 @@ fn copy_file_metadata(source: &File, destination: &File) -> Result<()> {
 fn same_value(a: &CellValue, b: &CellValue) -> bool {
     match (a, b) {
         (CellValue::Int(i), CellValue::Float(f)) | (CellValue::Float(f), CellValue::Int(i)) => {
-            i.unsigned_abs() <= 999_999_999_999_999 && *i as f64 == *f
+            integers::exact_number(*i) == Some(*f)
         }
         _ => {
             a == b
@@ -470,7 +478,7 @@ pub(super) fn save(path: &Path, sheet: Option<&str>, table: &DataTable) -> Resul
         expanded = expanded.saturating_add(entry.size());
     }
     ensure!(
-        expanded <= octa::formats::compression::max_decompressed(),
+        expanded <= dbmaster::formats::compression::max_decompressed(),
         "Workbook exceeds the configured decompression limit"
     );
     let mut book = open_workbook_auto(source)?;
@@ -607,7 +615,7 @@ pub(super) fn save(path: &Path, sheet: Option<&str>, table: &DataTable) -> Resul
         if original(table, path) {
             return Ok(());
         }
-        return octa::formats::write_atomically(&destination_path, |tmp| {
+        return dbmaster::formats::write_atomically(&destination_path, |tmp| {
             let mut copy = File::create_new(tmp)?;
             std::io::copy(&mut File::open(source)?, &mut copy)?;
             commit(copy)
@@ -634,7 +642,7 @@ pub(super) fn save(path: &Path, sheet: Option<&str>, table: &DataTable) -> Resul
         dates::calendar_value(value) || matches!(value, CellValue::Duration(ns) if *ns < 0)
     }) && dates::uses_1904_epoch(&workbook)?;
     let xml = patch(&part(&mut archive, &member)?, changes, &types)?;
-    octa::formats::write_atomically(&destination_path, |tmp| {
+    dbmaster::formats::write_atomically(&destination_path, |tmp| {
         let mut output = zip::ZipWriter::new(File::create_new(tmp)?);
         output.set_raw_comment(archive.comment().into())?;
         for i in 0..archive.len() {

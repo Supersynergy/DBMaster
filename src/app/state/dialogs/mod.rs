@@ -9,9 +9,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use octa::data::{self, DataTable, ViewMode};
-use octa::ui;
-use octa::ui::settings::DialogSize;
+use dbmaster::data::{self, DataTable, ViewMode};
+use dbmaster::ui;
+use dbmaster::ui::settings::DialogSize;
 
 mod analysis;
 mod load;

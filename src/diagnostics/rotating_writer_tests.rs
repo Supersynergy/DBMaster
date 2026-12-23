@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn rotates_when_cap_exceeded() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("octa.log");
+    let path = dir.path().join("dbmaster.log");
     let mut w = RotatingWriter::with_cap(&path, 100).unwrap();
 
     w.write_all(&[b'x'; 60]).unwrap();
@@ -24,7 +24,7 @@ fn rotates_when_cap_exceeded() {
 #[test]
 fn total_size_stays_bounded() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("octa.log");
+    let path = dir.path().join("dbmaster.log");
     let mut w = RotatingWriter::with_cap(&path, 100).unwrap();
     for _ in 0..50 {
         w.write_all(&[b'z'; 40]).unwrap();

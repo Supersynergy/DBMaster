@@ -5,7 +5,7 @@ there are any** - so it works as a CI gate, like
 [`--validate-schema`](validate-schema.md) and [`--check`](check.md).
 
 ```sh
-octa --check-references customers.csv --parent-column id \
+dbmaster --check-references customers.csv --parent-column id \
      --child-file orders.csv --child-column customer_id
 ```
 

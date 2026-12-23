@@ -1,6 +1,6 @@
 //! Schema Export dialog. Opens from **View -> Export schema as...** and
 //! renders the active tab's column list in one of the targets defined
-//! in `octa::data::schema_export`. The user can switch target inside
+//! in `dbmaster::data::schema_export`. The user can switch target inside
 //! the dialog without reopening, then **Copy** the result to the
 //! clipboard or **Save as...** to disk.
 //!
@@ -12,8 +12,8 @@ use std::io::Write;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::schema_export::SchemaTarget;
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::schema_export::SchemaTarget;
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::super::state::{OctaApp, SchemaExportState};
 
@@ -24,8 +24,8 @@ pub(crate) fn render_schema_export_dialog(app: &mut OctaApp, ctx: &egui::Context
     let target = state.target;
     let mut size = state.size;
     // Coloured like the raw view; plain text when the target has no syntax.
-    let syntax = octa::ui::syntax::syntax_for_extension(target.extension());
-    let syntax_theme = octa::ui::syntax::theme_for_mode(app.theme_mode);
+    let syntax = dbmaster::ui::syntax::syntax_for_extension(target.extension());
+    let syntax_theme = dbmaster::ui::syntax::theme_for_mode(app.theme_mode);
 
     // Capture the active tab's columns + a sensible default identifier
     // before opening the UI closure so we don't have to keep borrowing
@@ -70,7 +70,7 @@ pub(crate) fn render_schema_export_dialog(app: &mut OctaApp, ctx: &egui::Context
             "schema_export_header",
             RichText::new(format!(
                 "{} - {}",
-                octa::i18n::t("dialog.se_title"),
+                dbmaster::i18n::t("dialog.se_title"),
                 target.label()
             )),
             &mut size,
@@ -85,24 +85,24 @@ pub(crate) fn render_schema_export_dialog(app: &mut OctaApp, ctx: &egui::Context
         egui::Panel::bottom("schema_export_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("common.close")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                         close_requested = true;
                     }
                     if ui
-                        .button(octa::i18n::t("dialog.se_copy_clipboard"))
+                        .button(dbmaster::i18n::t("dialog.se_copy_clipboard"))
                         .clicked()
                     {
                         copy_payload = Some(rendered.clone());
                     }
-                    if ui.button(octa::i18n::t("common.save_as")).clicked() {
+                    if ui.button(dbmaster::i18n::t("common.save_as")).clicked() {
                         save_payload = Some((rendered.clone(), target.extension()));
                     }
                     ui.label(
                         RichText::new(format!(
                             "{} {} {}",
                             columns.len(),
-                            octa::i18n::t("dialog.se_columns_from"),
+                            dbmaster::i18n::t("dialog.se_columns_from"),
                             table_name
                         ))
                         .size(10.0)
@@ -114,8 +114,8 @@ pub(crate) fn render_schema_export_dialog(app: &mut OctaApp, ctx: &egui::Context
         egui::CentralPanel::default()
             .frame(egui::Frame::default())
             .show(ui, |ui| {
-                octa::ui::control_row::control_row(ui, |ui| {
-                    ui.label(octa::i18n::t("dialog.se_target"));
+                dbmaster::ui::control_row::control_row(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("dialog.se_target"));
                     for &t in SchemaTarget::ALL {
                         if ui.selectable_label(t == target, t.label()).clicked() {
                             new_target = t;
@@ -130,7 +130,7 @@ pub(crate) fn render_schema_export_dialog(app: &mut OctaApp, ctx: &egui::Context
                         let mut layouter =
                             |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap: f32| {
                                 let job = match syntax {
-                                    Some(syntax) => octa::ui::syntax::highlight_layout_job(
+                                    Some(syntax) => dbmaster::ui::syntax::highlight_layout_job(
                                         text.as_str(),
                                         syntax,
                                         syntax_theme,
@@ -159,7 +159,7 @@ pub(crate) fn render_schema_export_dialog(app: &mut OctaApp, ctx: &egui::Context
 
     if let Some(payload) = copy_payload {
         ctx.copy_text(payload);
-        app.status_message = Some((octa::i18n::t("dialog.se_copied"), std::time::Instant::now()));
+        app.status_message = Some((dbmaster::i18n::t("dialog.se_copied"), std::time::Instant::now()));
     }
 
     if let Some((payload, ext)) = save_payload {
@@ -202,7 +202,7 @@ fn save_to_disk(
         Ok(f) => f,
         Err(e) => {
             app.status_message = Some((
-                octa::i18n::t("gui.create_failed")
+                dbmaster::i18n::t("gui.create_failed")
                     .replace("{path}", &path.display().to_string())
                     .replace("{error}", &e.to_string()),
                 std::time::Instant::now(),
@@ -213,7 +213,7 @@ fn save_to_disk(
     let mut writer = std::io::BufWriter::new(file);
     if let Err(e) = writer.write_all(payload.as_bytes()) {
         app.status_message = Some((
-            octa::i18n::t("gui.write_failed")
+            dbmaster::i18n::t("gui.write_failed")
                 .replace("{path}", &path.display().to_string())
                 .replace("{error}", &e.to_string()),
             std::time::Instant::now(),
@@ -221,7 +221,7 @@ fn save_to_disk(
         return;
     }
     app.status_message = Some((
-        format!("{} {}", octa::i18n::t("dialog.se_saved_to"), path.display()),
+        format!("{} {}", dbmaster::i18n::t("dialog.se_saved_to"), path.display()),
         std::time::Instant::now(),
     ));
 }
@@ -235,7 +235,7 @@ fn save_to_disk(
 pub(crate) fn open(app: &mut OctaApp) {
     if app.tabs[app.active_tab].table.col_count() == 0 {
         app.status_message = Some((
-            octa::i18n::t("dialog.se_no_columns"),
+            dbmaster::i18n::t("dialog.se_no_columns"),
             std::time::Instant::now(),
         ));
         return;

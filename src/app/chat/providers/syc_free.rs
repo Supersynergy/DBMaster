@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::openai::{build_body, run_openai};
+use super::openai::{build_body, run_openai_body};
 use super::{ChatProvider, ProviderConfig};
 use crate::app::chat::types::{ChatEvent, Message, ToolDef};
 
@@ -34,7 +34,7 @@ fn free_body(
     if cfg.model != "openrouter/free" && !free_variant {
         return Err("SYC Free requires openrouter/free or a provider/model:free ID".into());
     }
-    let mut body = build_body(cfg, system, messages, tools, "max_tokens");
+    let mut body = build_body(cfg, system, messages, tools, &super::openrouter::VENDOR);
     // A free reasoning model can use the entire output budget on hidden
     // reasoning. Ask for an immediate answer unless the profile requests it.
     if cfg.reasoning.is_none() {
@@ -61,7 +61,7 @@ impl ChatProvider for SycFree {
     ) -> Result<(), String> {
         let body = free_body(cfg, system, messages, tools)?;
         let headers = [("authorization", format!("Bearer {}", cfg.api_key))];
-        run_openai(ENDPOINT, &headers, &body, cancel, sink)
+        run_openai_body(ENDPOINT, &headers, &body, &super::openrouter::VENDOR, cancel, sink)
     }
 }
 

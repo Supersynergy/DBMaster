@@ -4,17 +4,17 @@
 use eframe::egui;
 use egui::Color32;
 
-use octa::data::{MarkColor, ViewMode};
-use octa::i18n::t;
-use octa::ui;
-use octa::ui::menu_entry::{disabled_tip, tile_layout_entries, tile_submenu};
-use octa::ui::theme::ThemeColors;
+use dbmaster::data::{MarkColor, ViewMode};
+use dbmaster::i18n::t;
+use dbmaster::ui;
+use dbmaster::ui::menu_entry::{menu_entry, disabled_tip, tile_layout_entries, tile_submenu};
+use dbmaster::ui::theme::ThemeColors;
 
 use crate::app::sql_panel::DataStamp;
 use crate::app::state::{OctaApp, TabState};
 use crate::app::tabs::groups::{GroupId, TabGroup, default_group_colour, snap_past_group};
 use crate::app::tabs::tiling::{TileSetId, tile_members};
-use octa::ui::tiles::TileLayout;
+use dbmaster::ui::tiles::TileLayout;
 
 /// Thickness of the tab bar's horizontal scrollbar.
 const SCROLL_BAR_WIDTH: f32 = 6.0;
@@ -54,6 +54,9 @@ struct TabBarAction {
     refresh: Option<usize>,
     load_all: Option<usize>,
     copy_source: Option<(usize, bool)>,
+
+    /// "Add as library..." from a tab's menu: the form's name and source.
+    add_library: Option<(String, dbmaster::sql::library::LibrarySource)>,
     /// Each tab's rect this frame, in tab order. A member of a folded group
     /// is not drawn and gets its chip's rect, so index `i` is always tab `i`.
     rects: Vec<egui::Rect>,
@@ -149,6 +152,8 @@ struct TabMenuContext {
     tiled: Option<(TileSetId, TileLayout)>,
     /// How many tabs that set holds.
     set_size: usize,
+    /// What **Add as library...** would make a library of, or why not.
+    library: Result<(String, dbmaster::sql::library::LibrarySource), &'static str>,
 }
 
 impl OctaApp {
@@ -294,6 +299,7 @@ impl OctaApp {
                 .iter()
                 .filter(|t| t.tile.is_some() && t.tile == tab.tile)
                 .count(),
+            library: crate::app::libraries::library_source_of(tab, &std::env::temp_dir()),
         };
         let on_screen = self.active_tile_members().map(|(id, _)| id);
         let tile_tint = tab.tile.is_some() && tab.tile != on_screen;
@@ -370,6 +376,17 @@ impl OctaApp {
                             ui.label(m);
                         }
                         ui.label(&hover_path);
+                        // A sheet Excel itself hides opens all the same.
+                        use dbmaster::formats::excel_layout::SheetState;
+                        match tab.excel_note.as_ref().map(|n| n.sheet_state) {
+                            Some(SheetState::Hidden) => {
+                                ui.label(t("banner.excel_sheet_hidden"));
+                            }
+                            Some(SheetState::VeryHidden) => {
+                                ui.label(t("banner.excel_sheet_very_hidden"));
+                            }
+                            _ => {}
+                        }
                         // The same figure View -> Tab memory shows, under
                         // the path, so "which tab is holding the memory"
                         // needs no dialog. The estimate samples at most
@@ -381,14 +398,17 @@ impl OctaApp {
                         let bytes = match cached {
                             Some((s, bytes)) if s == stamp => bytes,
                             _ => {
-                                let bytes = octa::data::tab_memory::estimate_bytes(&tab.table);
+                                let bytes = dbmaster::data::tab_memory::estimate_bytes(&tab.table);
                                 ctx.data_mut(|d| d.insert_temp(id, (stamp, bytes)));
                                 bytes
                             }
                         };
                         ui.weak(
-                            octa::i18n::t("tabmem.hover")
-                                .replace("{size}", &octa::data::tab_memory::format_estimate(bytes))
+                            dbmaster::i18n::t("tabmem.hover")
+                                .replace(
+                                    "{size}",
+                                    &dbmaster::data::tab_memory::format_estimate(bytes),
+                                )
                                 .replace("{rows}", &tab.table.row_count().to_string()),
                         );
                     });
@@ -629,7 +649,11 @@ impl OctaApp {
         if let Some((idx, name_only)) = action.copy_source
             && let Some(path) = self.tabs[idx].table.source_path.as_ref()
         {
-            ctx.copy_text(octa::ui::toolbar::clipboard_source(path, name_only));
+            ctx.copy_text(dbmaster::ui::toolbar::clipboard_source(path, name_only));
+        }
+
+        if let Some((name, source)) = action.add_library {
+            self.open_library_form_for(&name, source);
         }
         if let Some((what, to)) = action.drop {
             match what {
@@ -770,7 +794,7 @@ fn chip_context_menu(
     tiled: bool,
     action: &mut TabBarAction,
 ) {
-    if octa::ui::menu_entry::keyed_menu_entry(
+    if dbmaster::ui::menu_entry::keyed_menu_entry(
         ui,
         "tabgroup.rename",
         &t("tabgroup.rename_hint"),
@@ -789,7 +813,7 @@ fn chip_context_menu(
         action.tile_group = Some((g, l));
     }
     let not_tiled = (!tiled).then(|| t("greyed.group_not_tiled"));
-    if octa::ui::menu_entry::keyed_menu_entry(
+    if dbmaster::ui::menu_entry::keyed_menu_entry(
         ui,
         "tiles.untile",
         &t("tiles.untile_hint"),
@@ -798,7 +822,7 @@ fn chip_context_menu(
         action.untile_group = Some(g);
         ui.close();
     }
-    if octa::ui::menu_entry::keyed_menu_entry(
+    if dbmaster::ui::menu_entry::keyed_menu_entry(
         ui,
         "tabgroup.ungroup",
         &t("tabgroup.ungroup_hint"),
@@ -807,8 +831,12 @@ fn chip_context_menu(
         action.ungroup = Some(g);
         ui.close();
     }
-    if octa::ui::menu_entry::keyed_menu_entry(ui, "tabgroup.close", &t("tabgroup.close_hint"), None)
-    {
+    if dbmaster::ui::menu_entry::keyed_menu_entry(
+        ui,
+        "tabgroup.close",
+        &t("tabgroup.close_hint"),
+        None,
+    ) {
         action.close_group = Some(g);
         ui.close();
     }
@@ -818,7 +846,7 @@ fn chip_context_menu(
 fn tab_group_entries(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBarAction) {
     let idx = menu.idx;
     let new_hint = t("tabgroup.new_group_hint");
-    if octa::ui::menu_entry::keyed_menu_entry(ui, "tabgroup.new_group", &new_hint, None) {
+    if dbmaster::ui::menu_entry::keyed_menu_entry(ui, "tabgroup.new_group", &new_hint, None) {
         action.new_group = Some(idx);
         ui.close();
     }
@@ -841,7 +869,7 @@ fn tab_group_entries(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabB
         if !menu.groups.is_empty() {
             ui.separator();
         }
-        if octa::ui::menu_entry::keyed_menu_entry(ui, "tabgroup.new_group", &new_hint, None) {
+        if dbmaster::ui::menu_entry::keyed_menu_entry(ui, "tabgroup.new_group", &new_hint, None) {
             action.new_group = Some(idx);
             ui.close();
         }
@@ -849,7 +877,7 @@ fn tab_group_entries(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabB
     .response
     .on_hover_text(&add_hint);
     let not_in = menu.group.is_none().then(|| t("greyed.not_in_group"));
-    if octa::ui::menu_entry::keyed_menu_entry(
+    if dbmaster::ui::menu_entry::keyed_menu_entry(
         ui,
         "tabgroup.remove",
         &t("tabgroup.remove_hint"),
@@ -882,7 +910,7 @@ fn tab_colour_entries(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut Tab
         }
         ui.separator();
         let none = menu.colour.is_none().then(|| t("greyed.tab_no_colour"));
-        if octa::ui::menu_entry::keyed_menu_entry(
+        if dbmaster::ui::menu_entry::keyed_menu_entry(
             ui,
             "tabcolour.none",
             &t("tabcolour.none_hint"),
@@ -926,7 +954,7 @@ fn tab_tile_entries(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBa
         None => layout.on_hover_text(t("tiles.layout_hint")),
         Some(w) => layout.on_disabled_hover_text(disabled_tip(&t("tiles.layout_hint"), w)),
     };
-    if octa::ui::menu_entry::keyed_menu_entry(
+    if dbmaster::ui::menu_entry::keyed_menu_entry(
         ui,
         "tiles.untile",
         &t("tiles.untile_hint"),
@@ -947,7 +975,7 @@ fn tab_context_menu(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBa
         ("file_menu.copy_path", false),
     ] {
         if ui
-            .add_enabled(menu.has_source, octa::ui::icons::action_button(key))
+            .add_enabled(menu.has_source, dbmaster::ui::icons::action_button(key))
             .clicked()
         {
             action.copy_source = Some((idx, name_only));
@@ -955,12 +983,12 @@ fn tab_context_menu(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBa
         }
     }
     ui.separator();
-    if octa::ui::menu_entry::keyed_menu_entry(
+    if dbmaster::ui::menu_entry::keyed_menu_entry(
         ui,
         "context_menu.compare_active",
         "",
         menu.is_active
-            .then(|| octa::i18n::t("greyed.is_active_tab"))
+            .then(|| dbmaster::i18n::t("greyed.is_active_tab"))
             .as_deref(),
     ) {
         action.compare_with = Some(idx);
@@ -969,10 +997,10 @@ fn tab_context_menu(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBa
     if ui
         .add_enabled(
             menu.can_refresh,
-            octa::ui::icons::action_button("refresh.menu"),
+            dbmaster::ui::icons::action_button("refresh.menu"),
         )
-        .on_hover_text(octa::i18n::t("refresh.menu_hint"))
-        .on_disabled_hover_text(octa::i18n::t("refresh.menu_disabled_hint"))
+        .on_hover_text(dbmaster::i18n::t("refresh.menu_hint"))
+        .on_disabled_hover_text(dbmaster::i18n::t("refresh.menu_disabled_hint"))
         .clicked()
     {
         action.refresh = Some(idx);
@@ -981,16 +1009,16 @@ fn tab_context_menu(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBa
     if ui
         .add_enabled(
             menu.has_more,
-            octa::ui::icons::action_button("loadall.menu"),
+            dbmaster::ui::icons::action_button("loadall.menu"),
         )
-        .on_hover_text(octa::i18n::t("loadall.menu_hint"))
-        .on_disabled_hover_text(octa::i18n::t("loadall.menu_disabled_hint"))
+        .on_hover_text(dbmaster::i18n::t("loadall.menu_hint"))
+        .on_disabled_hover_text(dbmaster::i18n::t("loadall.menu_disabled_hint"))
         .clicked()
     {
         action.load_all = Some(idx);
         ui.close();
     }
-    let pin_label = octa::i18n::t(if menu.pinned {
+    let pin_label = dbmaster::i18n::t(if menu.pinned {
         "msg.unpin_tab"
     } else {
         "msg.pin_tab"
@@ -1004,7 +1032,7 @@ fn tab_context_menu(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBa
         egui::Button::new(pin_label).min_size(egui::vec2(140.0, 0.0)),
     );
     let pin_btn = if !menu.has_source {
-        pin_btn.on_disabled_hover_text(octa::i18n::t("msg.pin_needs_file"))
+        pin_btn.on_disabled_hover_text(dbmaster::i18n::t("msg.pin_needs_file"))
     } else {
         pin_btn
     };
@@ -1013,7 +1041,9 @@ fn tab_context_menu(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBa
         ui.close();
     }
     if ui
-        .add(octa::ui::icons::action_button("context_menu.rename_tab"))
+        .add(dbmaster::ui::icons::action_button(
+            "context_menu.rename_tab",
+        ))
         .clicked()
     {
         action.rename = Some(idx);
@@ -1027,13 +1057,27 @@ fn tab_context_menu(ui: &mut egui::Ui, menu: &TabMenuContext, action: &mut TabBa
     if ui
         .add_enabled(
             menu.has_data,
-            octa::ui::icons::action_button("context_menu.export_pdf"),
+            dbmaster::ui::icons::action_button("context_menu.export_pdf"),
         )
-        .on_hover_text(octa::i18n::t("file_menu.export_pdf_hint"))
-        .on_disabled_hover_text(octa::i18n::t("file_menu.export_pdf_hint"))
+        .on_hover_text(dbmaster::i18n::t("file_menu.export_pdf_hint"))
+        .on_disabled_hover_text(dbmaster::i18n::t("file_menu.export_pdf_hint"))
         .clicked()
     {
         action.export_pdf = Some(idx);
+        ui.close();
+    }
+    let why_not = menu
+        .library
+        .as_ref()
+        .err()
+        .map(|key| dbmaster::i18n::t(key));
+    if menu_entry(
+        ui,
+        &dbmaster::i18n::t("library.add_as"),
+        &dbmaster::i18n::t("library.add_as_hint"),
+        why_not.as_deref(),
+    ) {
+        action.add_library = menu.library.clone().ok();
         ui.close();
     }
 }

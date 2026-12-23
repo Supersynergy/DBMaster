@@ -5,7 +5,7 @@ row count, column schema, and a small sample of rows. Replaces the
 common three-call dance of `list_tables` → `schema` → `read_table`
 when first meeting an unfamiliar file.
 
-CLI mirror: [`octa --describe`](../../cli/describe.md).
+CLI mirror: [`dbmaster --describe`](../../cli/describe.md).
 
 ## When to use
 
@@ -19,11 +19,14 @@ CLI mirror: [`octa --describe`](../../cli/describe.md).
 
 | Parameter     | Type    | Required? | Default      | Description                                                                                                                                             |
 |---------------|---------|-----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `path`        | string  | yes       | (no default) | Path to the file.                                                                                                                                       |
+| `path`        | string  | no\*      | (no default) | Path to the file.                                                                                                                                       |
+| `open_tab`    | string  | no        | (no default) | Use an open GUI tab instead (name, or `@active`). Only in the Assistant: under `--mcp` there are no open tabs.                                          |
 | `table`       | string  | no        | (no default) | Specific table for multi-table sources.                                                                                                                 |
 | `sample_rows` | integer | no        | `5`          | Sample-row count. Clamped to `[0, 100]`.                                                                                                                |
 | `unlimited`   | boolean | no        | `false`      | Lift the 2,000,000-row file-loader cap so the row count is exact.                                                                                       |
 | `deep`        | boolean | no        | `false`      | Also report the file's physical layout: row groups, compression, encodings, column statistics, plus layout hints. Parquet only; ignored for `open_tab`. |
+
+\* `path` or `open_tab` is required.
 
 For multi-table sources called without `table`, the reader's default
 behaviour applies, so call `list_tables` first if you're unsure.
@@ -133,5 +136,5 @@ structure, which is an answer rather than an error.
   collapses.
 - [`profile`](profile.md): the heavier-weight cousin, returns
   per-column statistics via DuckDB SUMMARIZE.
-- [`octa --describe`](../../cli/describe.md), the CLI mirror.
+- [`dbmaster --describe`](../../cli/describe.md), the CLI mirror.
 - In the app: [File Internals](../../usage/file-internals.md)

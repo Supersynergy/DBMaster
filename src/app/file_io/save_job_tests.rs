@@ -1,9 +1,9 @@
 use super::*;
 use crate::app::state::SaveMode;
-use octa::data::CellValue;
-use octa::data::num_format::RoundingMode;
-use octa::formats::FormatReader;
-use octa::formats::write_options::{CsvOptions, ParquetOptions};
+use dbmaster::data::CellValue;
+use dbmaster::data::num_format::{NumberFormat, RoundingMode};
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::write_options::{CsvOptions, ParquetOptions};
 
 fn table(rows: usize) -> DataTable {
     DataTable {
@@ -38,6 +38,10 @@ fn written(path: &std::path::Path) -> WrittenSave {
         delimited: None,
         filtered_copy: false,
         written_rows: 0,
+        choice: None,
+        fwf: None,
+        decisions: [None; 3],
+        fix: Default::default(),
     }
 }
 
@@ -61,6 +65,8 @@ fn assert_done(outcome: Outcome) {
         Outcome::Done { .. } => panic!("finished, but not cleanly"),
         Outcome::Failed(e) => panic!("failed: {e}"),
         Outcome::Changed => panic!("stopped as changed"),
+        Outcome::Refused(r) => panic!("refused: {r:?}"),
+        Outcome::WorkbookRefused(r) => panic!("workbook refused: {r:?}"),
     }
 }
 
@@ -73,10 +79,18 @@ fn a_streamed_save_writes_what_a_whole_save_writes() {
     t.set(3, 1, CellValue::Float(99.5));
 
     let whole = dir.path().join("whole.csv");
-    octa::formats::csv_reader::write_delimited_with(&whole, &t, &CsvOptions::default(), b',')
+    dbmaster::formats::csv_reader::write_delimited_with(&whole, &t, &CsvOptions::default(), b',')
         .unwrap();
     let sliced = dir.path().join("sliced.csv");
-    let mut job = SaveJob::start(&t, None, csv(), None, Steps::default(), written(&sliced), 7);
+    let mut job = SaveJob::start(
+        &t,
+        None,
+        csv(),
+        Reshape::default(),
+        Steps::default(),
+        written(&sliced),
+        7,
+    );
     assert_done(run(&mut job, &t));
     assert_eq!(
         std::fs::read(&whole).unwrap(),
@@ -89,13 +103,13 @@ fn a_streamed_save_writes_what_a_whole_save_writes() {
         &t,
         None,
         format,
-        None,
+        Reshape::default(),
         Steps::default(),
         written(&parquet),
         7,
     );
     assert_done(run(&mut job, &t));
-    let back = octa::formats::parquet_reader::ParquetReader
+    let back = dbmaster::formats::parquet_reader::ParquetReader
         .read_file(&parquet)
         .unwrap();
     assert_eq!(back.row_count(), 1000);
@@ -122,7 +136,10 @@ fn chosen_rows_are_written_in_order_and_rounded() {
         &t,
         rows,
         csv(),
-        Some(round),
+        Reshape {
+            round: Some(round),
+            zones: None,
+        },
         Steps::default(),
         written(&path),
         2,
@@ -142,7 +159,15 @@ fn a_table_that_changes_mid_save_leaves_the_file_alone() {
     let path = dir.path().join("data.csv");
     std::fs::write(&path, "old\n").unwrap();
     let mut t = table(1000);
-    let mut job = SaveJob::start(&t, None, csv(), None, Steps::default(), written(&path), 7);
+    let mut job = SaveJob::start(
+        &t,
+        None,
+        csv(),
+        Reshape::default(),
+        Steps::default(),
+        written(&path),
+        7,
+    );
     assert!(job.step(&t).is_none());
 
     t.rows.truncate(10);
@@ -172,9 +197,17 @@ fn a_whole_table_format_is_put_back_together_on_the_worker() {
         opts: Box::default(),
         carry: Carry::of(&t),
     };
-    let mut job = SaveJob::start(&t, None, writer, None, Steps::default(), written(&path), 7);
+    let mut job = SaveJob::start(
+        &t,
+        None,
+        writer,
+        Reshape::default(),
+        Steps::default(),
+        written(&path),
+        7,
+    );
     assert_done(run(&mut job, &t));
-    let back = octa::formats::json_reader::JsonReader
+    let back = dbmaster::formats::json_reader::JsonReader
         .read_file(&path)
         .unwrap();
     assert_eq!(back.row_count(), 1000);
@@ -204,7 +237,15 @@ fn copies_before_the_write_run_on_the_worker_and_a_failed_one_stops_it() {
         before: vec![PreStep::Backup(path.clone())],
         back: None,
     };
-    let mut job = SaveJob::start(&t, None, csv(), None, steps, written(&path), 7);
+    let mut job = SaveJob::start(
+        &t,
+        None,
+        csv(),
+        Reshape::default(),
+        steps,
+        written(&path),
+        7,
+    );
     assert_done(run(&mut job, &t));
     let backups: Vec<_> = std::fs::read_dir(dir.path())
         .unwrap()
@@ -225,16 +266,62 @@ fn copies_before_the_write_run_on_the_worker_and_a_failed_one_stops_it() {
     std::fs::write(&root, "").unwrap();
     let steps = Steps {
         before: vec![PreStep::KeepVersion {
-            store: octa::file_versions::Store::Shared(root),
+            store: dbmaster::file_versions::Store::Shared(root),
             target: path.clone(),
             limits: Default::default(),
         }],
         back: None,
     };
-    let mut job = SaveJob::start(&t, None, csv(), None, steps, written(&path), 7);
+    let mut job = SaveJob::start(
+        &t,
+        None,
+        csv(),
+        Reshape::default(),
+        steps,
+        written(&path),
+        7,
+    );
     match run(&mut job, &t) {
         Outcome::Failed(e) => assert!(e.contains("Keeping the earlier version failed"), "{e}"),
         _ => panic!("the save went ahead without its version"),
     }
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "old\n");
+}
+
+/// A background save whose text does not fit its character set ends as a
+/// refusal, naming the character, and creates no file.
+#[test]
+fn a_background_save_that_does_not_fit_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("out.csv");
+    let mut t = table(20);
+    t.columns[1] = ColumnInfo {
+        name: "name".into(),
+        data_type: "Utf8".into(),
+    };
+    t.rows[12][1] = CellValue::String("\u{150}r".into());
+    let format = SliceFormat::Delimited {
+        opts: CsvOptions {
+            encoding: "windows-1252".into(),
+            ..CsvOptions::default()
+        },
+        delimiter: b',',
+    };
+    let mut job = SaveJob::start(
+        &t,
+        None,
+        format,
+        Reshape::default(),
+        Steps::default(),
+        written(&path),
+        7,
+    );
+    match run(&mut job, &t) {
+        Outcome::Refused(dbmaster::formats::charset::Refusal::Unstorable(u)) => {
+            assert_eq!(u.total, 1);
+            assert_eq!(u.shown[0].ch, '\u{150}');
+        }
+        _ => panic!("the save was not refused"),
+    }
+    assert!(!path.exists());
 }

@@ -84,7 +84,7 @@ fn unsafe_saves_keep_original_bytes_and_edits() {
 #[test]
 fn fill_originally_absent_cell_through_save_and_reopen() {
     use crate::app::state::OctaApp;
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
     let (_dir, path, baseline) = fixture();
     let mut before = members(&path);
     let part = "xl/worksheets/sheet2.xml";
@@ -101,6 +101,7 @@ fn fill_originally_absent_cell_through_save_and_reopen() {
     assert_eq!(app.tabs[tab].table.get(1, 1), Some(&CellValue::Null));
     app.tabs[tab].table.set(1, 1, CellValue::Bool(true));
     app.save_tab(tab);
+    super::super::wait_for_sheet_save(&mut app, tab);
     assert!(
         !app.tabs[tab].table.is_modified(),
         "{:?}",
@@ -261,7 +262,7 @@ fn ods_original_requires_a_separate_export() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("original.ODS");
     let (_, _, source) = fixture();
-    let reader = octa::formats::ods_reader::OdsReader;
+    let reader = dbmaster::formats::ods_reader::OdsReader;
     reader.write_file(&path, &source).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let table = reader.read_file(&path).unwrap();
@@ -367,7 +368,7 @@ fn edited_input_reenables_recalculation_without_touching_cached_formulas() {
 #[test]
 fn gui_save_as_copies_all_sheets_and_continues_editing_the_named_sheet() {
     use crate::app::state::OctaApp;
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
     let (dir, source, _) = fixture();
     let original = std::fs::read(&source).unwrap();
     let mut app = OctaApp::new(vec![], AppSettings::default(), IconVariant::Rose);
@@ -406,6 +407,7 @@ fn gui_save_as_copies_all_sheets_and_continues_editing_the_named_sheet() {
     assert_eq!(src_parts, dst_parts);
     app.tabs[idx].table.set(0, 0, CellValue::Int(80));
     app.save_tab(idx);
+    super::super::wait_for_sheet_save(&mut app, idx);
     let saved = ExcelReader.read_table(&copy, "Costs & sales").unwrap();
     assert!(same_value(&saved.rows[0][0], &CellValue::Int(80)));
     assert_eq!(std::fs::read(source).unwrap(), original);
@@ -414,7 +416,7 @@ fn gui_save_as_copies_all_sheets_and_continues_editing_the_named_sheet() {
 #[test]
 fn gui_save_as_rejected_edit_leaves_existing_target_and_new_name_untouched() {
     use crate::app::state::OctaApp;
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
     let (dir, source, _) = fixture();
     let original = std::fs::read(&source).unwrap();
     let mut app = OctaApp::new(vec![], AppSettings::default(), IconVariant::Rose);
@@ -444,13 +446,8 @@ fn gui_save_as_rejected_edit_leaves_existing_target_and_new_name_untouched() {
     app.last_auto_save = std::time::Instant::now() - std::time::Duration::from_secs(61);
     app.drive_auto_save(&eframe::egui::Context::default());
     assert!(app.tabs[idx].table.is_modified());
-    assert!(
-        app.status_message
-            .as_ref()
-            .unwrap()
-            .0
-            .contains("Formula cells")
-    );
+    let said = &app.status_message.as_ref().unwrap().0;
+    assert!(said.contains("Cell E4 holds a formula."), "{said}");
     assert_eq!(std::fs::read(&source).unwrap(), original);
 }
 
@@ -495,7 +492,7 @@ fn saving_relative_symlink_updates_its_target_and_rejects_conflicting_links() {
 #[test]
 fn filtered_edit_saves_the_underlying_row_and_filtered_export_stays_a_table() {
     use crate::app::state::OctaApp;
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
 
     let (dir, source, _) = fixture();
     let mut app = OctaApp::new(vec![], AppSettings::default(), IconVariant::Rose);
@@ -512,6 +509,7 @@ fn filtered_edit_saves_the_underlying_row_and_filtered_export_stays_a_table() {
     let row = app.tabs[idx].filtered_rows[0];
     app.tabs[idx].table.set(row, 0, CellValue::Int(1700));
     app.save_tab(idx);
+    super::super::wait_for_sheet_save(&mut app, idx);
 
     let result = ExcelReader.read_table(&source, "Costs & sales").unwrap();
     assert!(same_value(&result.rows[0][0], &CellValue::Int(12)));
@@ -521,6 +519,16 @@ fn filtered_edit_saves_the_underlying_row_and_filtered_export_stays_a_table() {
 
     let export = dir.path().join("filtered.xlsx");
     app.finish_save_as(idx, export.clone(), true, false, None);
+    // The source now imports the coloured cell as a mark. Answer the style prompt.
+    if let Some(prompt) = app.pending_xlsx_style_save.take() {
+        app.do_save_tab_with_style(
+            prompt.tab_idx,
+            prompt.path,
+            prompt.mode,
+            prompt.round_decision,
+            Some(true),
+        );
+    }
     assert_eq!(open_workbook_auto(&export).unwrap().sheet_names().len(), 1);
     let exported = ExcelReader.read_file(&export).unwrap();
     assert_eq!(exported.row_count(), 1);
@@ -561,7 +569,7 @@ fn clear_existing_literal_keeps_style_and_all_other_workbook_parts() {
 #[test]
 fn clear_last_row_through_cut_then_refill_in_the_same_tab() {
     use crate::app::state::OctaApp;
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
     let (_dir, path, _) = fixture();
     let mut app = OctaApp::new(vec![], AppSettings::default(), IconVariant::Rose);
     app.load_file(path.clone());
@@ -578,6 +586,7 @@ fn clear_last_row_through_cut_then_refill_in_the_same_tab() {
     app.do_cut(&ctx);
     assert_eq!(app.tabs[tab].table.get(1, 0), Some(&CellValue::Null));
     app.save_tab(tab);
+    super::super::wait_for_sheet_save(&mut app, tab);
     assert!(
         !app.tabs[tab].table.is_modified(),
         "{:?}",
@@ -599,6 +608,7 @@ fn clear_last_row_through_cut_then_refill_in_the_same_tab() {
 
     app.tabs[tab].table.set(1, 0, CellValue::Int(19));
     app.save_tab(tab);
+    super::super::wait_for_sheet_save(&mut app, tab);
     assert!(
         !app.tabs[tab].table.is_modified(),
         "{:?}",
@@ -715,8 +725,8 @@ fn calendar_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
 #[test]
 fn existing_datetime_keeps_the_workbook_when_saving_again_from_the_same_tab() {
     use crate::app::state::OctaApp;
-    use octa::data::BinaryDisplayMode;
-    use octa::ui::{
+    use dbmaster::data::BinaryDisplayMode;
+    use dbmaster::ui::{
         settings::{AppSettings, IconVariant},
         table_view::commit_cell_text,
     };
@@ -737,6 +747,7 @@ fn existing_datetime_keeps_the_workbook_when_saving_again_from_the_same_tab() {
         BinaryDisplayMode::default()
     ));
     app.save_tab(idx);
+    super::super::wait_for_sheet_save(&mut app, idx);
     assert!(
         !app.tabs[idx].table.is_modified(),
         "{:?}",
@@ -756,6 +767,7 @@ fn existing_datetime_keeps_the_workbook_when_saving_again_from_the_same_tab() {
         BinaryDisplayMode::default()
     ));
     app.save_tab(idx);
+    super::super::wait_for_sheet_save(&mut app, idx);
     assert!(
         !app.tabs[idx].table.is_modified(),
         "{:?}",
@@ -970,11 +982,11 @@ fn timed_workbook(date_1904: bool) -> (tempfile::TempDir, std::path::PathBuf) {
 #[test]
 fn save_clock_and_elapsed_corrections_keep_styles_and_other_sheet_parts() {
     use crate::app::state::OctaApp;
-    use octa::data::{
+    use dbmaster::data::{
         BinaryDisplayMode,
         times::{NANOS_PER_DAY, NANOS_PER_SEC},
     };
-    use octa::ui::{
+    use dbmaster::ui::{
         settings::{AppSettings, IconVariant},
         table_view::commit_cell_text,
     };
@@ -1003,6 +1015,7 @@ fn save_clock_and_elapsed_corrections_keep_styles_and_other_sheet_parts() {
         ));
     }
     app.save_tab(idx);
+    super::super::wait_for_sheet_save(&mut app, idx);
     assert!(
         !app.tabs[idx].table.is_modified(),
         "{:?}",
@@ -1016,6 +1029,7 @@ fn save_clock_and_elapsed_corrections_keep_styles_and_other_sheet_parts() {
         BinaryDisplayMode::default()
     ));
     app.save_tab(idx);
+    super::super::wait_for_sheet_save(&mut app, idx);
     assert!(
         !app.tabs[idx].table.is_modified(),
         "{:?}",
@@ -1055,7 +1069,7 @@ fn save_clock_and_elapsed_corrections_keep_styles_and_other_sheet_parts() {
 
 #[test]
 fn save_negative_elapsed_value_in_existing_1904_workbook_without_epoch_shift() {
-    use octa::data::times::{NANOS_PER_DAY, NANOS_PER_SEC};
+    use dbmaster::data::times::{NANOS_PER_DAY, NANOS_PER_SEC};
     let (_dir, path) = timed_workbook(true);
     let mut table = ExcelReader.read_table(&path, "Shifts").unwrap();
     table.set(0, 1, CellValue::Duration(-90 * 60 * NANOS_PER_SEC));
@@ -1078,7 +1092,7 @@ fn save_negative_elapsed_value_in_existing_1904_workbook_without_epoch_shift() {
 
 #[test]
 fn incompatible_time_edits_leave_the_original_workbook_and_valid_peer_edit_in_place() {
-    use octa::data::times::{NANOS_PER_DAY, NANOS_PER_SEC};
+    use dbmaster::data::times::{NANOS_PER_DAY, NANOS_PER_SEC};
     let (_dir, path) = timed_workbook(false);
     let original = std::fs::read(&path).unwrap();
     let base = ExcelReader.read_table(&path, "Shifts").unwrap();
@@ -1110,4 +1124,97 @@ fn incompatible_time_edits_leave_the_original_workbook_and_valid_peer_edit_in_pl
         assert_eq!(table.edits.len(), 2);
         assert_eq!(std::fs::read(&path).unwrap(), original);
     }
+}
+
+#[test]
+fn original_xlsx_accepts_large_exact_integer_but_aborts_a_lossy_edit() {
+    let (_dir, path, mut table) = fixture();
+    let part = "xl/worksheets/sheet2.xml";
+    let mut old = members(&path);
+    let prior_xml = String::from_utf8(old.remove(part).unwrap()).unwrap();
+    let precise = 4_000_000_000_000_000_000i64;
+    table.set(0, 0, CellValue::Int(precise));
+    save(&path, Some("Costs & sales"), &table).unwrap();
+    let mut new = members(&path);
+    let after_xml = String::from_utf8(new.remove(part).unwrap()).unwrap();
+    let expected_xml = prior_xml.replace(
+        r#"<c r="D4" s="1"><v>12</v></c>"#,
+        r#"<c r="D4" s="1" t="n"><v>4000000000000000000</v></c>"#,
+    );
+    assert_ne!(expected_xml, prior_xml);
+    assert_eq!(after_xml, expected_xml);
+    assert_eq!(new, old, "other workbook parts changed");
+
+    let mut reopened = ExcelReader.read_table(&path, "Costs & sales").unwrap();
+    match reopened.get(0, 0) {
+        Some(CellValue::Int(value)) => assert_eq!(*value, precise),
+        Some(CellValue::Float(value)) => assert_eq!(*value as i128, i128::from(precise)),
+        other => panic!("the exact value became {other:?}"),
+    }
+    assert_eq!(reopened.formulas, table.formulas);
+    assert!(same_value(
+        &CellValue::Int(precise),
+        &CellValue::Float(precise as f64)
+    ));
+    assert!(!same_value(
+        &CellValue::Int(i64::MAX),
+        &CellValue::Float(i64::MAX as f64)
+    ));
+
+    let bytes = std::fs::read(&path).unwrap();
+    reopened.set(0, 0, CellValue::Int(i64::MAX));
+    reopened.set(1, 0, CellValue::Int(77));
+    let err = save(&path, Some("Costs & sales"), &reopened)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("cannot be stored exactly") && err.contains("Export workbook"),
+        "{err}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(reopened.get(0, 0), Some(&CellValue::Int(i64::MAX)));
+    assert_eq!(reopened.get(1, 0), Some(&CellValue::Int(77)));
+    assert_eq!(reopened.edits.len(), 2);
+}
+
+#[test]
+fn editing_a_template_cell_keeps_its_validation_list_and_defined_names() {
+    use rust_xlsxwriter::DataValidation;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("template.xlsx");
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet().set_name("Orders").unwrap();
+    sheet.write_string(0, 0, "Status").unwrap();
+    sheet.write_string(0, 1, "Amount").unwrap();
+    sheet.write_string(1, 0, "Open").unwrap();
+    sheet.write_number(1, 1, 10.0).unwrap();
+    let list = DataValidation::new()
+        .allow_list_strings(&["Open", "Closed"])
+        .unwrap();
+    sheet.add_data_validation(1, 0, 50, 0, &list).unwrap();
+    book.define_name("Amounts", "=Orders!$B$2:$B$51").unwrap();
+    book.save(&path).unwrap();
+
+    let mut table = ExcelReader.read_table(&path, "Orders").unwrap();
+    let mut before = members(&path);
+    table.edits.insert((0, 1), CellValue::Float(12.5));
+    save(&path, Some("Orders"), &table).unwrap();
+    let mut after = members(&path);
+
+    let sheet_part = "xl/worksheets/sheet1.xml";
+    let old = String::from_utf8(before.remove(sheet_part).unwrap()).unwrap();
+    let new = String::from_utf8(after.remove(sheet_part).unwrap()).unwrap();
+    let block = |xml: &str| {
+        let start = xml.find("<dataValidations").expect("validation kept");
+        let end = xml.find("</dataValidations>").unwrap();
+        xml[start..end].to_string()
+    };
+    assert_eq!(block(&new), block(&old), "the dropdown list is unchanged");
+    assert!(new.contains("<v>12.5</v>"), "{new}");
+    // workbook.xml carries the defined names; it and every other part are
+    // byte for byte the same.
+    assert!(String::from_utf8_lossy(&before["xl/workbook.xml"]).contains("Amounts"));
+    assert_eq!(after, before);
+    let back = ExcelReader.read_table(&path, "Orders").unwrap();
+    assert_eq!(back.get(0, 1), Some(&CellValue::Float(12.5)));
 }

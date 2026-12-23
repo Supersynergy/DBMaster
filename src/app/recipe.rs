@@ -2,7 +2,7 @@
 //! Recipe panel that lists it, saving it as a `.ocp` file, and the Apply
 //! recipe dialog that replays one on the current tab.
 //!
-//! The engine is `octa::data::recipe`; this file only records and shows.
+//! The engine is `dbmaster::data::recipe`; this file only records and shows.
 //! Recording happens at each dialog's apply point through
 //! [`OctaApp::record_step`], by column name, so the steps mean something on
 //! another file. A step remembers the undo-stack length it left behind:
@@ -14,9 +14,9 @@ use std::path::PathBuf;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::recipe::{EXTENSION, Recipe, RecipeStep, StepOutcome, apply_recipe};
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::recipe::{EXTENSION, Recipe, RecipeStep, StepOutcome, apply_recipe};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, draw_title_bar, remember_dialog_rect,
     size_dialog_window,
 };
@@ -66,6 +66,7 @@ impl TabState {
     /// into a history that is gone, so they start over at its new bottom, or
     /// the next hand edits go unrecorded.
     pub(crate) fn recipe_after_history_cleared(&mut self) {
+        self.fence_related_history(None);
         for step in &mut self.recipe {
             step.undo_mark = 0;
         }
@@ -76,6 +77,7 @@ impl TabState {
     /// Undo just ran: steps it took back move aside.
     pub(crate) fn recipe_after_undo(&mut self) {
         let len = self.table.undo_stack.len();
+        self.fence_related_history(Some(len));
         self.recipe_seen = len;
         while self.recipe.last().is_some_and(|s| s.undo_mark > len) {
             let s = self.recipe.pop().expect("checked");
@@ -101,7 +103,7 @@ impl TabState {
     /// The per-tab half of [`OctaApp::sync_hand_edits`]. Returns whether a
     /// step was recorded.
     pub(crate) fn record_hand_edits(&mut self) -> bool {
-        use octa::data::UndoAction;
+        use dbmaster::data::UndoAction;
         let tab = self;
         let len = tab.table.undo_stack.len();
         if len <= tab.recipe_seen {
@@ -120,7 +122,7 @@ impl TabState {
         }) {
             return false;
         }
-        let edits: Vec<(usize, usize, octa::data::CellValue, octa::data::CellValue)> = range
+        let edits: Vec<(usize, usize, dbmaster::data::CellValue, dbmaster::data::CellValue)> = range
             .iter()
             .filter_map(|a| match a {
                 UndoAction::CellEdit {
@@ -136,10 +138,10 @@ impl TabState {
             return false;
         }
         if tab.recipe_key.is_none() {
-            tab.recipe_key = octa::data::recipe::guess_row_key(&tab.table).map(|k| vec![k]);
+            tab.recipe_key = dbmaster::data::recipe::guess_row_key(&tab.table).map(|k| vec![k]);
         }
-        let text = |v: &octa::data::CellValue| match v {
-            octa::data::CellValue::Null => None,
+        let text = |v: &dbmaster::data::CellValue| match v {
+            dbmaster::data::CellValue::Null => None,
             v => Some(v.to_string()),
         };
         let key_cols: Option<Vec<usize>> = tab.recipe_key.as_ref().and_then(|k| {
@@ -166,7 +168,7 @@ impl TabState {
                 }
             };
             match &key_cols {
-                Some(kc) => cells.push(octa::data::recipe::CellEdit {
+                Some(kc) => cells.push(dbmaster::data::recipe::CellEdit {
                     row: kc.iter().map(|&c| before(c)).collect(),
                     column,
                     value: text(&new),
@@ -187,7 +189,7 @@ impl TabState {
         if let Some(p) = &pending {
             cells = p
                 .iter()
-                .map(|e| octa::data::recipe::CellEdit {
+                .map(|e| dbmaster::data::recipe::CellEdit {
                     row: Vec::new(),
                     column: e.column.clone(),
                     value: e.value.clone(),
@@ -195,7 +197,7 @@ impl TabState {
                 .collect();
         }
         tab.recipe.push(RecordedStep {
-            step: RecipeStep::SetCells(octa::data::recipe::SetCells { key, cells }),
+            step: RecipeStep::SetCells(dbmaster::data::recipe::SetCells { key, cells }),
             undo_mark: len,
             enabled: true,
             pending,
@@ -212,7 +214,7 @@ impl TabState {
             };
             let cells = pending
                 .into_iter()
-                .map(|e| octa::data::recipe::CellEdit {
+                .map(|e| dbmaster::data::recipe::CellEdit {
                     row: key
                         .iter()
                         .map(|k| {
@@ -227,7 +229,7 @@ impl TabState {
                     value: e.value,
                 })
                 .collect();
-            s.step = RecipeStep::SetCells(octa::data::recipe::SetCells {
+            s.step = RecipeStep::SetCells(dbmaster::data::recipe::SetCells {
                 key: key.clone(),
                 cells,
             });
@@ -279,13 +281,23 @@ impl OctaApp {
     /// Record a sort on the active tab's columns, `(index, ascending)`,
     /// first key first.
     pub(crate) fn record_sort_keys(&mut self, keys: &[(usize, bool)]) {
+        let keys: Vec<dbmaster::data::SortSpec> = keys
+            .iter()
+            .map(|&(c, a)| dbmaster::data::SortSpec::new(c, a))
+            .collect();
+        self.record_sort_by(&keys);
+    }
+
+    /// [`Self::record_sort_keys`] with each key's own order, if it has one.
+    pub(crate) fn record_sort_by(&mut self, keys: &[dbmaster::data::SortSpec]) {
         let cols = &self.tabs[self.active_tab].table.columns;
         let by = keys
             .iter()
-            .filter_map(|&(c, asc)| {
-                cols.get(c).map(|ci| octa::data::recipe::SortKey {
+            .filter_map(|k| {
+                cols.get(k.col).map(|ci| dbmaster::data::recipe::SortKey {
                     column: ci.name.clone(),
-                    descending: !asc,
+                    descending: !k.ascending,
+                    order: k.order.clone(),
                 })
             })
             .collect();
@@ -293,7 +305,7 @@ impl OctaApp {
         // whatever the setting says, so the replay must too.
         let natural =
             self.settings.natural_sort && self.tabs[self.active_tab].server_sort.is_empty();
-        self.record_step(RecipeStep::Sort(octa::data::recipe::Sort { by, natural }));
+        self.record_step(RecipeStep::Sort(dbmaster::data::recipe::Sort { by, natural }));
     }
 
     pub(crate) fn record_sort(&mut self, col: usize, ascending: bool) {
@@ -324,7 +336,7 @@ impl OctaApp {
         let saved = std::fs::create_dir_all(&dir)
             .map_err(|e| {
                 anyhow::anyhow!(
-                    octa::i18n::t("gui.create_failed")
+                    dbmaster::i18n::t("gui.create_failed")
                         .replace("{path}", &dir.display().to_string())
                         .replace("{error}", &e.to_string())
                 )
@@ -394,13 +406,31 @@ impl OctaApp {
 
     /// Save the active tab's ticked steps through a file picker. Hand edits
     /// still waiting for an ID column ask for it first.
-    fn save_recipe_as(&mut self) {
+    /// Save the ticked steps. `shared` leaves typed cell values out, for a
+    /// recipe that goes to someone else (see `Recipe::without_data`).
+    fn save_recipe_as(&mut self, shared: bool) {
         let tab = &self.tabs[self.active_tab];
-        if tab.recipe.iter().any(|s| s.enabled && s.pending.is_some()) {
+        if !shared && tab.recipe.iter().any(|s| s.enabled && s.pending.is_some()) {
             self.open_recipe_key_dialog(true);
             return;
         }
-        let recipe = tab.recipe_to_save();
+        let full = tab.recipe_to_save();
+        let (recipe, dropped) = if shared {
+            // Cell edits still waiting for an ID column are typed values too.
+            let waiting: usize = tab
+                .recipe
+                .iter()
+                .filter(|s| s.enabled && s.pending.is_some())
+                .map(|s| match &s.step {
+                    RecipeStep::SetCells(edits) => edits.cells.len(),
+                    _ => 0,
+                })
+                .sum();
+            let (recipe, dropped) = full.without_data();
+            (recipe, dropped + waiting)
+        } else {
+            (full, 0)
+        };
         let mut picker = rfd::FileDialog::new()
             .add_filter(t("recipe.file_filter"), &[EXTENSION])
             .set_file_name(tab.recipe_file_name());
@@ -411,6 +441,9 @@ impl OctaApp {
             return;
         };
         let msg = match recipe.save(&path) {
+            Ok(()) if shared => t("recipe.saved_shared")
+                .replace("{path}", &path.display().to_string())
+                .replace("{n}", &dropped.to_string()),
             Ok(()) => t("recipe.saved").replace("{path}", &path.display().to_string()),
             Err(e) => format!("{e:#}"),
         };
@@ -476,9 +509,10 @@ impl OctaApp {
             return;
         }
         let (default_size, min_size) =
-            octa::ui::panel_fit::clamp(ui.available_width(), 300.0, 200.0);
+            dbmaster::ui::panel_fit::clamp(ui.available_width(), 300.0, 200.0);
         let mut close = false;
         let mut save = false;
+        let mut save_shared = false;
         let mut apply = false;
         let mut clear = false;
         let mut remove: Option<usize> = None;
@@ -491,7 +525,7 @@ impl OctaApp {
                 ui.set_min_width(ui.available_width());
                 ui.set_min_height(ui.available_height());
                 let tab = &mut self.tabs[self.active_tab];
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.label(
                         RichText::new(
                             t("recipe.panel_title")
@@ -508,13 +542,32 @@ impl OctaApp {
                     });
                 });
                 ui.separator();
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     let any = tab.recipe.iter().any(|s| s.enabled);
                     let b = ui.add_enabled(any, egui::Button::new(t("recipe.save")));
                     save = if any {
                         b.on_hover_text(t("recipe.save_hint")).clicked()
                     } else {
                         b.on_disabled_hover_text(t("recipe.save_disabled"));
+                        false
+                    };
+                    // Passing a recipe on needs at least one step that is not
+                    // a typed value: those stay with the data.
+                    let shareable = tab.recipe.iter().any(|s| {
+                        s.enabled
+                            && s.pending.is_none()
+                            && !matches!(s.step, RecipeStep::SetCells(_))
+                    });
+                    let b = ui.add_enabled(shareable, egui::Button::new(t("recipe.save_shared")));
+                    save_shared = if shareable {
+                        b.on_hover_text(t("recipe.save_shared_hint")).clicked()
+                    } else {
+                        let why = if any {
+                            "recipe.save_shared_disabled"
+                        } else {
+                            "recipe.save_disabled"
+                        };
+                        b.on_disabled_hover_text(t(why));
                         false
                     };
                     apply = ui
@@ -586,7 +639,10 @@ impl OctaApp {
             self.open_recipe_key_dialog(false);
         }
         if save {
-            self.save_recipe_as();
+            self.save_recipe_as(false);
+        }
+        if save_shared {
+            self.save_recipe_as(true);
         }
         if apply {
             self.pick_and_apply_recipe();
@@ -597,6 +653,17 @@ impl OctaApp {
 /// The Apply recipe dialog: the steps with a warning beside any whose columns
 /// this tab does not have, then Apply; afterwards, what ran and what was
 /// skipped and why.
+/// One step's effect, as the Apply recipe dialog shows it under the step.
+fn change_text(c: &dbmaster::data::recipe::StepChange) -> String {
+    t("recipe.step_change")
+        .replace("{rows_before}", &c.rows_before.to_string())
+        .replace("{rows_after}", &c.rows_after.to_string())
+        .replace("{cols_before}", &c.cols_before.to_string())
+        .replace("{cols_after}", &c.cols_after.to_string())
+        .replace("{changed}", &c.values_changed.to_string())
+        .replace("{sample}", &c.sampled_rows.to_string())
+}
+
 pub(crate) fn render_apply_recipe_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     let Some(mut st) = app.apply_recipe_dialog.take() else {
         return;
@@ -635,7 +702,7 @@ pub(crate) fn render_apply_recipe_dialog(app: &mut OctaApp, ctx: &egui::Context)
         egui::Panel::bottom("apply_recipe_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if st.outcome.is_none() {
                         let ok = !readonly && has_table && !st.recipe.steps.is_empty();
                         let b = ui.add_enabled(ok, egui::Button::new(t("recipe.apply_run")));
@@ -705,6 +772,11 @@ pub(crate) fn render_apply_recipe_dialog(app: &mut OctaApp, ctx: &egui::Context)
                             match &o.error {
                                 None => {
                                     ui.label(format!("{}. {}", i + 1, o.description));
+                                    ui.label(
+                                        RichText::new(change_text(&o.change))
+                                            .small()
+                                            .color(ui.visuals().weak_text_color()),
+                                    );
                                 }
                                 Some(e) => {
                                     ui.label(
@@ -751,7 +823,7 @@ pub(crate) fn render_recipe_key_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     let labels: Vec<String> = (0..table.col_count())
         .map(|c| {
             let name = &table.columns[c].name;
-            if octa::data::recipe::duplicate_key_rows(table, &[c]) == 0 {
+            if dbmaster::data::recipe::duplicate_key_rows(table, &[c]) == 0 {
                 format!("{name}  ({})", t("recipe.key_unique"))
             } else {
                 name.clone()
@@ -761,7 +833,7 @@ pub(crate) fn render_recipe_key_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     let dupes = if st.cols.is_empty() {
         0
     } else {
-        octa::data::recipe::duplicate_key_rows(table, &st.cols)
+        dbmaster::data::recipe::duplicate_key_rows(table, &st.cols)
     };
     let (mut close, mut done) = (false, false);
     let dialog_id = egui::Id::new("octa_recipe_key_dialog");
@@ -792,7 +864,7 @@ pub(crate) fn render_recipe_key_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             );
         }
         ui.add_space(8.0);
-        octa::ui::control_row::control_line(ui, |ui| {
+        dbmaster::ui::control_row::control_line(ui, |ui| {
             let ok = !st.cols.is_empty();
             let b = ui.add_enabled(ok, egui::Button::new(t("recipe.key_use")));
             if ok {
@@ -822,7 +894,7 @@ pub(crate) fn render_recipe_key_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             .collect();
         app.set_recipe_key(st.tab, key);
         if st.then_save && st.tab == app.active_tab {
-            app.save_recipe_as();
+            app.save_recipe_as(false);
         }
         return;
     }

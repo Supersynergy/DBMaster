@@ -4,7 +4,7 @@
 //! Renders when `tab.show_column_filter` is true. The user picks any column,
 //! the dialog computes its unique cell values, and a scrollable checkbox
 //! list controls which values pass the filter. A Values / Shapes switch lists
-//! the column's shapes instead (`A-99999`, see `octa::data::shapes`), exactly
+//! the column's shapes instead (`A-99999`, see `dbmaster::data::shapes`), exactly
 //! like the header funnel; ticked shapes are turned into the same value set
 //! on Apply, so there is still only one filter. Filters AND with each other
 //! and with the toolbar text-search via `recompute_filter`.
@@ -14,9 +14,12 @@ use std::collections::{BTreeSet, HashSet};
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use super::super::state::OctaApp;
+
+#[path = "column_colour_overview.rs"]
+pub(crate) mod column_colour_overview;
 
 /// Cap on rendered checkbox rows per frame. Columns with more unique values
 /// truncate the visible list; the user has to narrow with the search box.
@@ -24,6 +27,11 @@ const MAX_VISIBLE_VALUES: usize = 5000;
 
 pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context) {
     if !app.tabs[app.active_tab].show_column_filter {
+        return;
+    }
+
+    if let Some(column) = app.tabs[app.active_tab].column_colour_overview.column {
+        column_colour_overview::render(app, ctx, column);
         return;
     }
 
@@ -89,7 +97,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                     total += 1;
                 }
                 v.sort();
-                let hidden = octa::ui::table_view::facet_hidden_count(vf);
+                let hidden = dbmaster::ui::table_view::facet_hidden_count(vf);
                 let more = (hidden > 0).then_some((hidden, vf.rows.len()));
                 (v, total, false, None, more)
             }
@@ -120,7 +128,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
     let shapes_mode = app.tabs[app.active_tab].column_filter_shapes_mode;
     let detail = app.settings.shape_detail;
     let shape_rows: Vec<(String, usize, String)> = if shapes_mode {
-        octa::data::shapes::shape_frequency(&app.tabs[app.active_tab].table, col_idx, detail)
+        dbmaster::data::shapes::shape_frequency(&app.tabs[app.active_tab].table, col_idx, detail)
             .shapes
             .into_iter()
             .map(|s| (s.shape, s.count, s.example))
@@ -163,18 +171,23 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
             .unwrap_or_else(|| {
                 draft
                     .iter()
-                    .map(|v| octa::data::shapes::shape_of(v, detail))
+                    .map(|v| dbmaster::data::shapes::shape_of(v, detail))
                     .collect()
             })
     } else {
         HashSet::new()
     };
     let mut switch_mode: Option<bool> = None;
-    let mut switch_detail: Option<octa::data::shapes::ShapeDetail> = None;
+    let mut switch_detail: Option<dbmaster::data::shapes::ShapeDetail> = None;
     let mut close_requested = false;
     let mut apply_requested = false;
     let mut clear_requested = false;
     let mut switch_col: Option<usize> = None;
+    let mut open_colours = false;
+    let mut restore_colour_focus = app.tabs[app.active_tab]
+        .column_colour_overview
+        .restore_open_focus;
+    let colour_ready = !app.tabs[app.active_tab].colour_filter_needs_full_table();
 
     let dialog_id = egui::Id::new("octa_column_filter_dialog");
     let build_size = size;
@@ -194,7 +207,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
         if dialog_header(
             ui,
             "column_filter_header",
-            RichText::new(octa::i18n::t("columns_menu.filter_title")),
+            RichText::new(dbmaster::i18n::t("columns_menu.filter_title")),
             &mut size,
         ) {
             close_requested = true;
@@ -207,10 +220,10 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
         egui::Panel::bottom("column_filter_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if ui
-                        .button(octa::i18n::t("dialog.cf_clear"))
-                        .on_hover_text(octa::i18n::t("columns_menu.filter_clear_hint"))
+                        .button(dbmaster::i18n::t("dialog.cf_clear"))
+                        .on_hover_text(dbmaster::i18n::t("columns_menu.filter_clear_hint"))
                         .clicked()
                     {
                         clear_requested = true;
@@ -219,9 +232,9 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                         if ui
                             .add_enabled(
                                 list_ready,
-                                egui::Button::new(octa::i18n::t("common.apply")),
+                                egui::Button::new(dbmaster::i18n::t("common.apply")),
                             )
-                            .on_disabled_hover_text(octa::i18n::t(if server_loading {
+                            .on_disabled_hover_text(dbmaster::i18n::t(if server_loading {
                                 keys.counting
                             } else {
                                 keys.failed
@@ -230,7 +243,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                         {
                             apply_requested = true;
                         }
-                        if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                             close_requested = true;
                         }
                     });
@@ -241,8 +254,8 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
             .frame(egui::Frame::default())
             .show(ui, |ui| {
                 // Column picker.
-                octa::ui::control_row::control_line(ui, |ui| {
-                    ui.label(octa::i18n::t("dialog.cf_column"));
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("dialog.cf_column"));
                     egui::ComboBox::from_id_salt("column_filter_combo")
                         .selected_text(&col_name)
                         .show_ui(ui, |ui| {
@@ -255,29 +268,41 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                         });
                 });
 
-                // Values / Shapes, the same switch as the header funnel.
-                octa::ui::control_row::control_line(ui, |ui| {
+                // Keep the colour overview next to the existing filter modes.
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     if ui
-                        .selectable_label(!shapes_mode, octa::i18n::t("facet.mode_values"))
-                        .on_hover_text(octa::i18n::t("facet.mode_values_hint"))
+                        .selectable_label(!shapes_mode, dbmaster::i18n::t("facet.mode_values"))
+                        .on_hover_text(dbmaster::i18n::t("facet.mode_values_hint"))
                         .clicked()
                         && shapes_mode
                     {
                         switch_mode = Some(false);
                     }
                     if ui
-                        .selectable_label(shapes_mode, octa::i18n::t("facet.mode_shapes"))
-                        .on_hover_text(octa::i18n::t("facet.mode_shapes_hint"))
+                        .selectable_label(shapes_mode, dbmaster::i18n::t("facet.mode_shapes"))
+                        .on_hover_text(dbmaster::i18n::t("facet.mode_shapes_hint"))
                         .clicked()
                         && !shapes_mode
                     {
                         switch_mode = Some(true);
                     }
+                    let colours = ui
+                        .add_enabled(
+                            colour_ready,
+                            egui::Button::new(dbmaster::i18n::t("facet.colour_overview")),
+                        )
+                        .on_hover_text(dbmaster::i18n::t("facet.colour_overview_hint"))
+                        .on_disabled_hover_text(dbmaster::i18n::t("facet.colour_full_table"));
+                    if restore_colour_focus && colours.enabled() {
+                        colours.request_focus();
+                        restore_colour_focus = false;
+                    }
+                    open_colours = colours.clicked();
                 });
                 // Words / Exact, the same switch as the header funnel's.
                 if shapes_mode {
-                    use octa::data::shapes::ShapeDetail;
-                    octa::ui::control_row::control_line(ui, |ui| {
+                    use dbmaster::data::shapes::ShapeDetail;
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
                         for (d, label, hint) in [
                             (
                                 ShapeDetail::Words,
@@ -291,8 +316,8 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                             ),
                         ] {
                             if ui
-                                .selectable_label(detail == d, octa::i18n::t(label))
-                                .on_hover_text(octa::i18n::t(hint))
+                                .selectable_label(detail == d, dbmaster::i18n::t(label))
+                                .on_hover_text(dbmaster::i18n::t(hint))
                                 .clicked()
                                 && detail != d
                             {
@@ -305,19 +330,19 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                 ui.separator();
 
                 // Value-list type-filter.
-                octa::ui::control_row::control_line(ui, |ui| {
-                    ui.label(octa::i18n::t("dialog.cf_find"));
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("dialog.cf_find"));
                     ui.add(
                         egui::TextEdit::singleline(&mut value_search)
-                            .hint_text(octa::i18n::t("dialog.cf_find_hint")),
+                            .hint_text(dbmaster::i18n::t("dialog.cf_find_hint")),
                     );
                 });
                 let needle = value_search.to_lowercase();
                 if shapes_mode {
                     if on_server {
-                        ui.weak(octa::i18n::t("dbview.facet_shapes_loaded").replace(
+                        ui.weak(dbmaster::i18n::t("dbview.facet_shapes_loaded").replace(
                             "{loaded}",
-                            &octa::ui::status_bar::format_number(app_rows_loaded),
+                            &dbmaster::ui::status_bar::format_number(app_rows_loaded),
                         ));
                     }
                     let visible: Vec<&(String, usize, String)> = shape_rows
@@ -330,7 +355,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                         .collect();
                     ui.horizontal(|ui| {
                         if ui
-                            .small_button(octa::i18n::t("dialog.select_all"))
+                            .small_button(dbmaster::i18n::t("dialog.select_all"))
                             .clicked()
                         {
                             for (shape, _, _) in &visible {
@@ -338,7 +363,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                             }
                         }
                         if ui
-                            .small_button(octa::i18n::t("dialog.select_none"))
+                            .small_button(dbmaster::i18n::t("dialog.select_none"))
                             .clicked()
                         {
                             for (shape, _, _) in &visible {
@@ -354,7 +379,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                                 "{}/{} {}",
                                 checked,
                                 shape_rows.len(),
-                                octa::i18n::t("dialog.cf_checked")
+                                dbmaster::i18n::t("dialog.cf_checked")
                             ))
                             .size(10.0)
                             .color(ui.visuals().weak_text_color()),
@@ -368,11 +393,11 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                                 let mut checked = shape_draft.contains(shape);
                                 let label = format!(
                                     "{shape}  ({count})  {} {example}",
-                                    octa::i18n::t("facet.shape_example")
+                                    dbmaster::i18n::t("facet.shape_example")
                                 );
                                 if ui
                                     .checkbox(&mut checked, label)
-                                    .on_hover_text(octa::i18n::t("facet.shape_row_hint"))
+                                    .on_hover_text(dbmaster::i18n::t("facet.shape_row_hint"))
                                     .changed()
                                 {
                                     if checked {
@@ -386,25 +411,25 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                     return;
                 }
                 if server_loading {
-                    octa::ui::control_row::control_row(ui, |ui| {
+                    dbmaster::ui::control_row::control_row(ui, |ui| {
                         ui.spinner();
-                        ui.weak(octa::i18n::t(keys.counting));
+                        ui.weak(dbmaster::i18n::t(keys.counting));
                     });
                     return;
                 }
                 if let Some(e) = &server_error {
-                    octa::ui::message::selectable_message(
+                    dbmaster::ui::message::selectable_message(
                         ui,
                         ui.visuals().error_fg_color,
-                        &format!("{} {e}", octa::i18n::t(keys.failed)),
+                        &format!("{} {e}", dbmaster::i18n::t(keys.failed)),
                     );
                     return;
                 }
                 if let Some((more, shown)) = server_more {
                     ui.weak(
-                        octa::i18n::t(keys.more)
-                            .replace("{count}", &octa::ui::status_bar::format_number(more))
-                            .replace("{shown}", &octa::ui::status_bar::format_number(shown)),
+                        dbmaster::i18n::t(keys.more)
+                            .replace("{count}", &dbmaster::ui::status_bar::format_number(more))
+                            .replace("{shown}", &dbmaster::ui::status_bar::format_number(shown)),
                     );
                 }
                 let matches_search = |v: &String| -> bool {
@@ -420,7 +445,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
 
                 ui.horizontal(|ui| {
                     if ui
-                        .small_button(octa::i18n::t("dialog.select_all"))
+                        .small_button(dbmaster::i18n::t("dialog.select_all"))
                         .clicked()
                     {
                         for v in &visible {
@@ -428,7 +453,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                         }
                     }
                     if ui
-                        .small_button(octa::i18n::t("dialog.select_none"))
+                        .small_button(dbmaster::i18n::t("dialog.select_none"))
                         .clicked()
                     {
                         for v in &visible {
@@ -441,7 +466,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                             "{}/{} {}",
                             checked,
                             total_unique,
-                            octa::i18n::t("dialog.cf_checked")
+                            dbmaster::i18n::t("dialog.cf_checked")
                         ))
                         .size(10.0)
                         .color(ui.visuals().weak_text_color()),
@@ -457,7 +482,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                         for v in &visible {
                             let mut checked = draft.contains(*v);
                             let display = if v.is_empty() {
-                                octa::i18n::t("dialog.cf_empty")
+                                dbmaster::i18n::t("dialog.cf_empty")
                             } else {
                                 (*v).clone()
                             };
@@ -474,7 +499,7 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
                                 RichText::new(format!(
                                     "({} {})",
                                     hidden,
-                                    octa::i18n::t("dialog.cf_more_hidden")
+                                    dbmaster::i18n::t("dialog.cf_more_hidden")
                                 ))
                                 .size(10.0)
                                 .color(ui.visuals().weak_text_color()),
@@ -498,10 +523,10 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
     // header funnel writes. "None checked" stays a filter that allows no
     // values, which is what Select none asked for.
     let shapes_all_ticked = shape_rows.iter().all(|(s, _, _)| shape_draft.contains(s));
-    let effective = |draft: &HashSet<String>, table: &octa::data::DataTable| {
+    let effective = |draft: &HashSet<String>, table: &dbmaster::data::DataTable| {
         if shapes_mode {
             (!shapes_all_ticked).then(|| {
-                octa::data::shapes::values_with_shapes(table, col_idx, &shape_draft, detail)
+                dbmaster::data::shapes::values_with_shapes(table, col_idx, &shape_draft, detail)
             })
         } else {
             (draft.len() != total_unique).then(|| draft.clone())
@@ -509,6 +534,12 @@ pub(crate) fn render_column_filter_dialog(app: &mut OctaApp, ctx: &egui::Context
     };
     let tab = &mut app.tabs[app.active_tab];
     tab.column_filter_size = size;
+    tab.column_colour_overview.restore_open_focus = restore_colour_focus;
+
+    if open_colours && !close_requested {
+        tab.column_colour_overview.open(col_idx);
+        ctx.request_repaint();
+    }
 
     if apply_requested {
         match effective(&draft, &tab.table) {

@@ -77,17 +77,17 @@ not exist rather than existing and misleading you.
 
 ```bash
 # Monthly totals
-octa --resample day --interval month --value-cols amount sales.csv
+dbmaster --resample day --interval month --value-cols amount sales.csv
 
 # Weekly means, one series per region
-octa --resample ts --interval week --agg mean --value-cols amount,qty \
+dbmaster --resample ts --interval week --agg mean --value-cols amount,qty \
      --group-by region sales.parquet
 
 # 7-row moving average
-octa --rolling amount --order-by day --window 7 --agg mean sales.csv
+dbmaster --rolling amount --order-by day --window 7 --agg mean sales.csv
 
 # ...restarting per region
-octa --rolling amount --order-by day --window 7 \
+dbmaster --rolling amount --order-by day --window 7 \
      --partition-by-cols region sales.csv
 ```
 

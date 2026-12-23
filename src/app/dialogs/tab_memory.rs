@@ -13,9 +13,9 @@
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::tab_memory::{estimate_bytes, format_estimate};
-use octa::i18n::t;
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::tab_memory::{estimate_bytes, format_estimate};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{OctaApp, TabState};
 
@@ -120,7 +120,7 @@ pub(crate) fn render_tab_memory_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("tabmem_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.label(
                         RichText::new(t("tabmem.total").replace("{size}", &format_estimate(total)))
                             .strong(),

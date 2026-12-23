@@ -175,7 +175,7 @@ impl MapLayout {
             h = h.max(n.y + self.node_height(n));
         }
         for e in &self.edges {
-            w = w.max(e.mx + CHIP_W / 2.0);
+            w = w.max(e.mx + chip_width(&e.label) / 2.0);
             h = h.max(e.my + CHIP_H / 2.0);
         }
         (w + MARGIN, h + MARGIN)
@@ -184,6 +184,17 @@ impl MapLayout {
 
 const CHIP_W: f32 = 46.0;
 const CHIP_H: f32 = 18.0;
+
+// Mirrors the desktop relationship-map chip rule. The HTML drag handler
+// reads the actual rendered width rather than assuming a score-sized chip.
+fn chip_width(label: &str) -> f32 {
+    if label.is_ascii() && label.len() <= 6 {
+        CHIP_W
+    } else {
+        132.0
+    }
+}
+
 const MARGIN: f32 = 24.0;
 
 fn rgba(c: [u8; 4]) -> String {
@@ -272,6 +283,7 @@ fn svg_document(layout: &MapLayout, mode: SvgMode) -> String {
     }
     emit_edges(&mut out, layout);
     emit_nodes(&mut out, layout);
+    emit_chips(&mut out, layout);
     if mode == SvgMode::Embedded {
         out.push_str("</g>");
     }
@@ -279,8 +291,7 @@ fn svg_document(layout: &MapLayout, mode: SvgMode) -> String {
     out
 }
 
-/// Lines and chips first, so the boxes sit on top of them exactly as they do
-/// on screen.
+/// Lines below the boxes, chips above them, just like the desktop map.
 fn emit_edges(out: &mut String, layout: &MapLayout) {
     let line = rgba(layout.colors.line);
     let _ = write!(out, r#"<g id="octa-edges">"#);
@@ -290,11 +301,20 @@ fn emit_edges(out: &mut String, layout: &MapLayout) {
             r#"<path id="octa-edge-{i}" d="{}" fill="none" stroke="{line}" stroke-width="1.5"/>"#,
             path_d(e)
         );
+    }
+    out.push_str("</g>");
+}
+
+fn emit_chips(out: &mut String, layout: &MapLayout) {
+    let line = rgba(layout.colors.line);
+    out.push_str(r#"<g id="octa-chips">"#);
+    for (i, e) in layout.edges.iter().enumerate() {
+        let width = chip_width(&e.label);
         let _ = write!(
             out,
-            r#"<g id="octa-chip-{i}"><title>{}</title><rect x="{:.1}" y="{:.1}" width="{CHIP_W}" height="{CHIP_H}" rx="4" fill="{}" stroke="{line}" stroke-width="1"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="11" fill="{}">{}</text></g>"#,
+            r#"<g id="octa-chip-{i}"><title>{}</title><rect x="{:.1}" y="{:.1}" width="{width}" height="{CHIP_H}" rx="4" fill="{}" stroke="{line}" stroke-width="1"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="11" fill="{}">{}</text></g>"#,
             escape_xml(&e.tooltip),
-            e.mx - CHIP_W / 2.0,
+            e.mx - width / 2.0,
             e.my - CHIP_H / 2.0,
             rgba(layout.colors.chip_fill),
             e.mx,
@@ -365,7 +385,7 @@ pub fn to_html(layout: &MapLayout) -> String {
     let svg = svg_document(layout, SvgMode::Embedded);
     let geom = geometry_json(layout);
     let title = escape_xml(&layout.title);
-    let (chip_w, chip_h) = (CHIP_W, CHIP_H);
+    let chip_h = CHIP_H;
     let bg = rgba(layout.colors.background);
     let fg = rgba(layout.colors.text);
     format!(
@@ -438,7 +458,7 @@ function reroute(ei) {{
   const l = G.nodes[e.lt], r = G.nodes[e.rt];
   const leftFirst = l.x <= r.x;
   const a = anchor(l, e.lc, leftFirst);
-  const b = anchor(r, e.rc, !leftFirst);
+  const b = anchor(r, e.rc, e.lt === e.rt || !leftFirst);
   // The chip keeps the offset it was exported with, so a bent line stays bent.
   const mx = (a.x + b.x) / 2 + e.dx, my = (a.y + b.y) / 2 + e.dy;
   const path = document.getElementById('octa-edge-' + ei);
@@ -450,7 +470,7 @@ function reroute(ei) {{
   }}
   const chip = document.getElementById('octa-chip-' + ei);
   const rect = chip.querySelector('rect'), text = chip.querySelector('text');
-  rect.setAttribute('x', mx - {chip_w} / 2);
+  rect.setAttribute('x', mx - Number(rect.getAttribute('width')) / 2);
   rect.setAttribute('y', my - {chip_h} / 2);
   text.setAttribute('x', mx);
   text.setAttribute('y', my + 4);

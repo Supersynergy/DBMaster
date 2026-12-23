@@ -2,7 +2,7 @@
 
 Numbers into labelled bands (`18-34`, `65+`, `<18`), or labelled bands back
 into numbers. The same engine as the GUI's
-[Number bands](../../usage/number-bands.md) and `octa --bands`. Changes no
+[Number bands](../../usage/number-bands.md) and `dbmaster --bands`. Changes no
 file.
 
 Read-only, so it stays available under `--mcp-read-only`.

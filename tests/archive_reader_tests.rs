@@ -1,11 +1,11 @@
-//! Tests for `octa::formats::archive_reader`. Fixtures are built
+//! Tests for `dbmaster::formats::archive_reader`. Fixtures are built
 //! programmatically so no binaries land under `tests/fixtures/`.
 
 use std::io::Write;
 
-use octa::data::CellValue;
-use octa::formats::FormatReader;
-use octa::formats::archive_reader::{ArchiveReader, extract_entry_bytes};
+use dbmaster::data::CellValue;
+use dbmaster::formats::FormatReader;
+use dbmaster::formats::archive_reader::{ArchiveReader, extract_entry_bytes};
 
 fn write_zip(path: &std::path::Path, entries: &[(&str, &[u8])]) {
     let file = std::fs::File::create(path).unwrap();

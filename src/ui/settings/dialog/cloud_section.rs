@@ -9,12 +9,13 @@
 
 use eframe::egui;
 
+use super::ask_box;
 use crate::cloud::{CloudConnection, CloudKind, CloudSecret};
 use crate::i18n::t;
 use crate::ssh::SshAuth;
 use crate::ui::settings::cloud_secrets;
 use crate::ui::settings::secrets::KeyStorage;
-use crate::ui::settings::{SecretPurge, SettingsDialog};
+use crate::ui::settings::{ConsentKind, SecretPurge, SettingsDialog};
 
 impl SettingsDialog {
     /// Body of the "Cloud storage" Settings section.
@@ -36,7 +37,7 @@ impl SettingsDialog {
         } else {
             "cloud.add_connection"
         });
-        egui::CollapsingHeader::new(egui::RichText::new(heading).strong())
+        let form = egui::CollapsingHeader::new(egui::RichText::new(heading).strong())
             .id_salt("settings_cloud_sub_form")
             .open(force_open.then_some(true))
             .show(ui, |ui| {
@@ -49,7 +50,7 @@ impl SettingsDialog {
                 let has_oauth = !self.cloud_form_oauth_client_id.trim().is_empty();
                 let show_secret = match self.cloud_form_kind {
                     CloudKind::Sftp => !matches!(self.cloud_form_ssh_auth, SshAuth::Agent),
-                    CloudKind::WebDav => true,
+                    CloudKind::WebDav | CloudKind::HuggingFace => true,
                     _ => {
                         !self.cloud_form_anonymous
                             && (matches!(
@@ -61,6 +62,10 @@ impl SettingsDialog {
                 if show_secret {
                     ui.separator();
                     self.cloud_secret_controls(ui);
+                }
+                if self.cloud_form_kind == CloudKind::Gcs {
+                    ui.separator();
+                    self.gcs_hmac_controls(ui);
                 }
 
                 // Browser sign-in for Azure Blob / GCS once a client id is set.
@@ -74,9 +79,34 @@ impl SettingsDialog {
                 // Last, under the secret: Save connection stores the secret
                 // typed above along with the fields.
                 ui.separator();
+                self.drain_cloud_test();
                 crate::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(t("cloud.save_connection")).clicked() {
+                    let taken = crate::ui::settings::named::name_taken(
+                        &self.draft.cloud_connections,
+                        &self.cloud_form_name,
+                        &self.cloud_form_id,
+                    );
+                    if ui
+                        .add_enabled(!taken, egui::Button::new(t("cloud.save_connection")))
+                        .on_disabled_hover_text(t("cloud.name_taken"))
+                        .clicked()
+                    {
                         self.save_cloud_form();
+                    }
+                    // Test saves nothing, so a taken name greys only Save.
+                    let testing = self.cloud_test_result.is_some();
+                    let test = ui.add_enabled(!testing, egui::Button::new(t("db.test_connection")));
+                    let test = if testing {
+                        test.on_disabled_hover_text(t("api.test_running_hint"))
+                    } else {
+                        test.on_hover_text(t("db.test_connection_hint"))
+                    };
+                    if test.clicked() {
+                        self.start_cloud_test(ui.ctx().clone());
+                    }
+                    if testing {
+                        ui.spinner();
+                        ui.label(t("db.test_running"));
                     }
                     if ui
                         .add_enabled(
@@ -89,10 +119,16 @@ impl SettingsDialog {
                         self.clear_cloud_form();
                     }
                 });
+                if let Some((ok, msg)) = &self.cloud_test_msg {
+                    // Own row + wrapped + selectable: a provider's error is
+                    // long, and the useful half is at the end.
+                    crate::ui::settings::draw_result_message(ui, *ok, msg);
+                }
                 if let Some(msg) = &self.cloud_secret_status_msg {
                     ui.colored_label(egui::Color32::from_rgb(0x30, 0x80, 0x30), msg);
                 }
             });
+        self.bring_form_into_view(&form.header_response);
     }
 
     /// The saved-connection list with per-row Edit / Remove.
@@ -103,13 +139,21 @@ impl SettingsDialog {
         }
         let mut remove_idx: Option<usize> = None;
         let mut edit_idx: Option<usize> = None;
+        let mut moved: Option<(usize, usize)> = None;
+        let len = self.draft.cloud_connections.len();
+        let lead = crate::ui::reorder::controls_width(ui);
         // A grid keeps the Edit / Remove buttons in aligned columns, and a
         // long name wraps instead of pushing them out of view.
         let (edit, remove) = (t("cloud.edit"), t("cloud.remove"));
-        crate::ui::control_row::button_list_grid(ui, "cloud_conn_list", &[&edit, &remove]).show(
-            ui,
-            |ui| {
+        crate::ui::control_row::button_list_grid(ui, "cloud_conn_list", lead, &[&edit, &remove])
+            .show(ui, |ui| {
                 for (i, conn) in self.draft.cloud_connections.iter().enumerate() {
+                    let controls = crate::ui::reorder::RowControls::show(
+                        ui,
+                        crate::ui::reorder::ReorderList::Cloud,
+                        i,
+                        len,
+                    );
                     let mut label = if conn.account_level {
                         format!("{}  ({}: account)", conn.name, kind_label(conn.kind))
                     } else {
@@ -130,25 +174,32 @@ impl SettingsDialog {
                     if ui.small_button(&edit).clicked() {
                         edit_idx = Some(i);
                     }
-                    if ui.small_button(&remove).clicked() {
+                    let last = ui.small_button(&remove);
+                    if last.clicked() {
                         remove_idx = Some(i);
                     }
+                    moved = moved.or(controls.end(ui, &last));
                     ui.end_row();
                 }
-            },
-        );
+            });
+        if let Some((from, to)) = moved {
+            crate::ui::reorder::move_item(&mut self.draft.cloud_connections, from, to);
+        }
         if let Some(i) = remove_idx
             && i < self.draft.cloud_connections.len()
         {
             let conn = self.draft.cloud_connections.remove(i);
             cloud_secrets::delete_cloud_secret(&conn.id, &mut self.draft);
             self.purge_secret(SecretPurge::Cloud(conn.id.clone()));
+            self.draft
+                .set_assistant_asks(ConsentKind::Cloud, &conn.id, true);
             if self.cloud_form_id == conn.id {
                 self.clear_cloud_form();
             }
         }
         if let Some(i) = edit_idx {
             self.load_cloud_form(i);
+            self.scroll_to_form = true;
         }
     }
 
@@ -194,6 +245,11 @@ impl SettingsDialog {
                             &mut self.cloud_form_kind,
                             CloudKind::WebDav,
                             kind_label(CloudKind::WebDav),
+                        );
+                        ui.selectable_value(
+                            &mut self.cloud_form_kind,
+                            CloudKind::HuggingFace,
+                            kind_label(CloudKind::HuggingFace),
                         );
                     })
                     .response
@@ -337,6 +393,7 @@ impl SettingsDialog {
                     }
                     CloudKind::Sftp => self.sftp_form_rows(ui),
                     CloudKind::WebDav => self.webdav_form_rows(ui),
+                    CloudKind::HuggingFace => self.huggingface_form_rows(ui),
                 }
 
                 // Public / anonymous access applies to every object store.
@@ -359,13 +416,30 @@ impl SettingsDialog {
                 .on_hover_text(t("cloud.parallel_hint"));
                 ui.end_row();
 
-                // The only switch governing writes for this connection.
+                // The only switch governing writes for this connection. A
+                // Hugging Face dataset cannot be written, whatever it says.
                 ui.label("");
-                ui.checkbox(
-                    &mut self.cloud_form_allow_writes,
-                    t("cloud.conn_allow_writes"),
+                let writable = self.cloud_form_kind.writable();
+                ui.add_enabled(
+                    writable,
+                    egui::Checkbox::new(
+                        &mut self.cloud_form_allow_writes,
+                        t("cloud.conn_allow_writes"),
+                    ),
                 )
-                .on_hover_text(t("cloud.conn_allow_writes_hint"));
+                .on_hover_text(t("cloud.conn_allow_writes_hint"))
+                .on_disabled_hover_text(crate::ui::menu_entry::disabled_tip(
+                    &t("cloud.conn_allow_writes_hint"),
+                    &t("greyed.hf_read_only"),
+                ));
+                ui.end_row();
+                ui.label("");
+                ask_box(
+                    ui,
+                    &mut self.cloud_form_skip_ask,
+                    t("cloud.assistant_asks"),
+                    t("cloud.assistant_asks_hint"),
+                );
                 ui.end_row();
             });
     }
@@ -410,11 +484,7 @@ impl SettingsDialog {
     /// Run the cloud browser OAuth sign-in on a worker thread, caching the token
     /// so every cloud connect path uses it.
     fn start_cloud_browser_signin(&mut self, ctx: egui::Context) {
-        let id = if self.cloud_form_id.is_empty() {
-            format!("cloud-{}", self.cloud_form_name.trim())
-        } else {
-            self.cloud_form_id.clone()
-        };
+        let id = self.cloud_form_working_id();
         let conn = self.form_cloud_connection(
             id.clone(),
             self.cloud_form_bucket.trim().to_string(),
@@ -450,6 +520,66 @@ impl SettingsDialog {
         });
     }
 
+    /// The id the form's connection goes by before it is saved: the browser
+    /// sign-in caches its token under it, so Test connection finds it there.
+    fn cloud_form_working_id(&self) -> String {
+        if self.cloud_form_id.is_empty() {
+            format!("cloud-{}", self.cloud_form_name.trim())
+        } else {
+            self.cloud_form_id.clone()
+        }
+    }
+
+    /// Reach the connection the form describes, saved or not, on a worker:
+    /// token auth and account-level listings shell out to a CLI. The secret
+    /// typed in the form wins over the stored one, as on the database form.
+    fn start_cloud_test(&mut self, ctx: egui::Context) {
+        self.cloud_test_msg = None;
+        let (bucket, prefix) = match self.cloud_form_location() {
+            Ok(parts) => parts,
+            Err(msg) => {
+                self.cloud_test_msg = Some((false, msg));
+                return;
+            }
+        };
+        let conn = self.form_cloud_connection(self.cloud_form_working_id(), bucket, prefix);
+        if conn.bucket.is_empty() && !conn.account_level {
+            self.cloud_test_msg = Some((false, t("cloud.test_need_bucket")));
+            return;
+        }
+        // A browser token wins over a typed GCS client secret, which is no
+        // credential by itself; `resolve_creds` asks for the token first.
+        let creds = match self.build_cloud_secret() {
+            Some(secret) if !crate::cloud::has_cloud_browser_token(&conn.id) => {
+                secret.to_provider_creds()
+            }
+            _ => cloud_secrets::resolve_creds(&conn, &self.draft),
+        };
+        let slot: crate::ui::settings::CloudTestSlot =
+            std::sync::Arc::new(std::sync::Mutex::new(None));
+        self.cloud_test_result = Some(slot.clone());
+        std::thread::spawn(move || {
+            let res = crate::cloud::test_connection(&conn, &creds).map_err(|e| format!("{e:#}"));
+            if let Ok(mut g) = slot.lock() {
+                *g = Some(res);
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Move a finished test's outcome into the message under the buttons.
+    fn drain_cloud_test(&mut self) {
+        if let Some(slot) = &self.cloud_test_result
+            && let Some(res) = slot.lock().ok().and_then(|mut g| g.take())
+        {
+            self.cloud_test_msg = Some(match res {
+                Ok(()) => (true, t("db.test_ok")),
+                Err(e) => (false, format!("{} {e}", t("db.test_failed"))),
+            });
+            self.cloud_test_result = None;
+        }
+    }
+
     /// Secret inputs + Save / armed Clear + storage-location label.
     fn cloud_secret_controls(&mut self, ui: &mut egui::Ui) {
         // Label beside field, like the connection form above: the secret used
@@ -459,6 +589,7 @@ impl SettingsDialog {
             (CloudKind::Sftp, SshAuth::PrivateKey { .. }) => t("db.ssh_passphrase"),
             (CloudKind::Sftp, _) => t("db.ssh_password"),
             (CloudKind::WebDav, _) => t("cloud.webdav_password"),
+            (CloudKind::HuggingFace, _) => t("cloud.hf_token"),
             _ => t("cloud.secret"),
         };
         crate::ui::control_row::control_grid(ui, "cloud_secret_grid", |ui| {
@@ -542,6 +673,27 @@ impl SettingsDialog {
         }
     }
 
+    /// A GCS connection's HMAC key pair, which only Delta and Iceberg tables
+    /// in a library use. Stored with Save connection.
+    fn gcs_hmac_controls(&mut self, ui: &mut egui::Ui) {
+        crate::ui::control_row::control_grid(ui, "cloud_gcs_hmac_grid", |ui| {
+            ui.label(t("cloud.gcs_hmac_id"))
+                .on_hover_text(t("cloud.gcs_hmac_id_hint"));
+            ui.add(egui::TextEdit::singleline(&mut self.cloud_form_hmac_id).desired_width(220.0))
+                .on_hover_text(t("cloud.gcs_hmac_id_hint"));
+            ui.end_row();
+            ui.label(t("cloud.gcs_hmac_secret"))
+                .on_hover_text(t("cloud.gcs_hmac_secret_hint"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.cloud_form_hmac_secret)
+                    .password(true)
+                    .desired_width(220.0),
+            )
+            .on_hover_text(t("cloud.gcs_hmac_secret_hint"));
+            ui.end_row();
+        });
+    }
+
     /// Build a `CloudSecret` from the secret buffers, or `None` if empty.
     fn build_cloud_secret(&self) -> Option<CloudSecret> {
         let secret = self.cloud_form_secret.trim();
@@ -568,7 +720,10 @@ impl SettingsDialog {
             // The GCS secret slot holds the Google OAuth client secret for the
             // browser sign-in fallback.
             CloudKind::Gcs => Some(CloudSecret::GcsOAuthClientSecret(secret.to_string())),
-            CloudKind::Sftp | CloudKind::WebDav => Some(CloudSecret::Password(secret.to_string())),
+            // A Hugging Face access token is kept like a password.
+            CloudKind::Sftp | CloudKind::WebDav | CloudKind::HuggingFace => {
+                Some(CloudSecret::Password(secret.to_string()))
+            }
         }
     }
 
@@ -588,12 +743,19 @@ impl SettingsDialog {
         let Some(conn) = self.draft.cloud_connections.get(index) else {
             return;
         };
-        self.cloud_editing = Some(index);
         self.cloud_form_id = conn.id.clone();
         self.cloud_form_name = conn.name.clone();
         self.cloud_form_kind = conn.kind;
         self.cloud_form_bucket = conn.bucket.clone();
         self.cloud_form_region = conn.region.clone().unwrap_or_default();
+        self.cloud_form_revision.clear();
+        if conn.kind == CloudKind::HuggingFace {
+            let (repo, rev) = crate::cloud::huggingface::split_dataset(&conn.bucket);
+            self.cloud_form_bucket = repo;
+            if rev != "main" {
+                self.cloud_form_revision = rev;
+            }
+        }
         self.cloud_form_endpoint = conn.endpoint.clone().unwrap_or_default();
         self.cloud_form_account = conn.account.clone().unwrap_or_default();
         self.cloud_form_profile = conn.profile.clone().unwrap_or_default();
@@ -601,6 +763,7 @@ impl SettingsDialog {
         self.cloud_form_allow_http = conn.allow_http;
         self.cloud_form_anonymous = conn.anonymous;
         self.cloud_form_allow_writes = conn.allow_writes;
+        self.cloud_form_skip_ask = !self.draft.assistant_asks(ConsentKind::Cloud, &conn.id);
         self.cloud_form_account_level = conn.account_level;
         self.cloud_form_prefix = conn.prefix.clone().unwrap_or_default();
         self.cloud_form_project = conn.project.clone().unwrap_or_default();
@@ -636,6 +799,10 @@ impl SettingsDialog {
         self.cloud_form_azure_is_sas = false;
         self.cloud_secret_status_msg = None;
         self.cloud_secret_clear_confirm = None;
+        self.cloud_form_hmac_id.clear();
+        self.cloud_form_hmac_secret.clear();
+        self.cloud_test_result = None;
+        self.cloud_test_msg = None;
     }
 
     /// Reset the form to "add a new connection".
@@ -673,12 +840,12 @@ impl SettingsDialog {
     }
 
     pub(super) fn clear_cloud_form(&mut self) {
-        self.cloud_editing = None;
         self.cloud_form_id.clear();
         self.cloud_form_name.clear();
         self.cloud_form_kind = CloudKind::default();
         self.cloud_form_bucket.clear();
         self.cloud_form_region.clear();
+        self.cloud_form_revision.clear();
         self.cloud_form_endpoint.clear();
         self.cloud_form_account.clear();
         self.cloud_form_profile.clear();
@@ -686,6 +853,7 @@ impl SettingsDialog {
         self.cloud_form_allow_http = false;
         self.cloud_form_anonymous = false;
         self.cloud_form_allow_writes = false;
+        self.cloud_form_skip_ask = false;
         self.cloud_form_account_level = false;
         self.cloud_form_prefix.clear();
         self.cloud_form_project.clear();
@@ -700,6 +868,10 @@ impl SettingsDialog {
         self.cloud_form_ssh_key_path.clear();
         self.cloud_form_accept_new_host_key = false;
         self.cloud_form_parallel.clear();
+        self.cloud_form_hmac_id.clear();
+        self.cloud_form_hmac_secret.clear();
+        self.cloud_test_result = None;
+        self.cloud_test_msg = None;
     }
 
     /// Build a `CloudConnection` from the current form buffers. `bucket` and
@@ -733,7 +905,7 @@ impl SettingsDialog {
             account: opt(&self.cloud_form_account),
             profile: opt(&self.cloud_form_profile),
             anonymous: !file_server && self.cloud_form_anonymous,
-            allow_writes: self.cloud_form_allow_writes,
+            allow_writes: self.cloud_form_kind.writable() && self.cloud_form_allow_writes,
             prefix,
             account_level: !file_server && self.cloud_form_account_level,
             project: opt(&self.cloud_form_project),
@@ -756,20 +928,15 @@ impl SettingsDialog {
     /// entered secret. Stable id: kept on edit, slugged from the name on add.
     fn save_cloud_form(&mut self) {
         let name = self.cloud_form_name.trim().to_string();
-        let located = match self.cloud_form_kind {
-            CloudKind::Sftp => self.sftp_form_location(),
-            CloudKind::WebDav => crate::cloud::split_server_url(
-                &self.cloud_form_endpoint,
-                self.cloud_form_allow_http,
-            )
-            .map(|(_, authority, path)| (authority, (!path.is_empty()).then_some(path)))
-            .map_err(|e| format!("{e:#}")),
-            _ => Ok((
-                self.cloud_form_bucket.trim().to_string(),
-                form_prefix(&self.cloud_form_prefix),
-            )),
-        };
-        let (bucket, prefix) = match located {
+        if crate::ui::settings::named::name_taken(
+            &self.draft.cloud_connections,
+            &name,
+            &self.cloud_form_id,
+        ) {
+            self.cloud_secret_status_msg = Some(t("cloud.name_taken"));
+            return;
+        }
+        let (bucket, prefix) = match self.cloud_form_location() {
             Ok(parts) => parts,
             Err(msg) => {
                 self.cloud_secret_status_msg = Some(msg);
@@ -794,12 +961,60 @@ impl SettingsDialog {
             Some(i) => self.draft.cloud_connections[i] = conn,
             None => self.draft.cloud_connections.push(conn),
         }
+        let asks = !self.cloud_form_skip_ask;
+        self.draft.set_assistant_asks(ConsentKind::Cloud, &id, asks);
         if let Some(secret) = self.build_cloud_secret() {
             self.store_cloud_secret(&id, &secret);
         } else {
             self.cloud_secret_status_msg = Some(t("cloud.connection_saved"));
         }
+        let (hmac_id, hmac_secret) = (
+            self.cloud_form_hmac_id.trim().to_string(),
+            self.cloud_form_hmac_secret.trim().to_string(),
+        );
+        if self.cloud_form_kind == CloudKind::Gcs
+            && !hmac_id.is_empty()
+            && !hmac_secret.is_empty()
+            && let Err(e) =
+                cloud_secrets::set_gcs_hmac(&id, &hmac_id, &hmac_secret, &mut self.draft)
+        {
+            self.cloud_secret_status_msg = Some(e);
+        }
         self.clear_cloud_form();
+    }
+
+    /// Bucket (or server) and start folder from the form, each kind keeping
+    /// them in its own fields. Shared by Save connection and Test connection.
+    fn cloud_form_location(&self) -> Result<(String, Option<String>), String> {
+        match self.cloud_form_kind {
+            CloudKind::Sftp => self.sftp_form_location(),
+            CloudKind::WebDav => crate::cloud::split_server_url(
+                &self.cloud_form_endpoint,
+                self.cloud_form_allow_http,
+            )
+            .map(|(_, authority, path)| (authority, (!path.is_empty()).then_some(path)))
+            .map_err(|e| format!("{e:#}")),
+            CloudKind::HuggingFace => {
+                let dataset = crate::cloud::huggingface::parse_dataset(&self.cloud_form_bucket)
+                    .ok_or_else(|| t("cloud.hf_need_dataset"))?;
+                // A revision in the pasted address counts unless one is typed.
+                let (repo, pasted) = crate::cloud::huggingface::split_dataset(&dataset);
+                let typed = self.cloud_form_revision.trim();
+                let rev = if typed.is_empty() {
+                    pasted
+                } else {
+                    typed.to_string()
+                };
+                Ok((
+                    crate::cloud::huggingface::with_revision(&repo, Some(&rev)),
+                    None,
+                ))
+            }
+            _ => Ok((
+                self.cloud_form_bucket.trim().to_string(),
+                form_prefix(&self.cloud_form_prefix),
+            )),
+        }
     }
 
     /// SFTP rows of the connection grid. The host goes into
@@ -916,6 +1131,32 @@ impl SettingsDialog {
         ui.end_row();
     }
 
+    /// Hugging Face rows of the connection grid: the dataset (its id or its
+    /// web address), the revision and an optional mirror. The token is the
+    /// secret field below the grid.
+    fn huggingface_form_rows(&mut self, ui: &mut egui::Ui) {
+        ui.label(t("cloud.hf_dataset"))
+            .on_hover_text(t("cloud.hf_dataset_hint"));
+        ui.add(egui::TextEdit::singleline(&mut self.cloud_form_bucket).hint_text("nyu-mll/glue"))
+            .on_hover_text(t("cloud.hf_dataset_hint"));
+        ui.end_row();
+
+        ui.label(t("cloud.hf_revision"))
+            .on_hover_text(t("cloud.hf_revision_hint"));
+        ui.add(egui::TextEdit::singleline(&mut self.cloud_form_revision).hint_text("main"))
+            .on_hover_text(t("cloud.hf_revision_hint"));
+        ui.end_row();
+
+        ui.label(t("cloud.hf_mirror"))
+            .on_hover_text(t("cloud.hf_mirror_hint"));
+        ui.add(
+            egui::TextEdit::singleline(&mut self.cloud_form_endpoint)
+                .hint_text(crate::cloud::huggingface::DEFAULT_ENDPOINT),
+        )
+        .on_hover_text(t("cloud.hf_mirror_hint"));
+        ui.end_row();
+    }
+
     /// `(bucket, prefix)` of the SFTP form, or the message to show.
     fn sftp_form_location(&self) -> Result<(String, Option<String>), String> {
         let host = self.cloud_form_bucket.trim();
@@ -970,6 +1211,7 @@ fn kind_label(kind: CloudKind) -> &'static str {
         CloudKind::Gcs => "Google Cloud Storage",
         CloudKind::Sftp => "SFTP",
         CloudKind::WebDav => "WebDAV / Nextcloud",
+        CloudKind::HuggingFace => "Hugging Face dataset",
     }
 }
 

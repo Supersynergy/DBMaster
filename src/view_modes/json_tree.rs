@@ -1,7 +1,7 @@
 use crate::app::state::{NavDir, TabState};
 use crate::ui;
-use octa::data::json_util;
-use octa::data::search::RowMatcher;
+use dbmaster::data::json_util;
+use dbmaster::data::search::RowMatcher;
 
 use eframe::egui;
 use egui::{Color32, RichText};
@@ -10,7 +10,7 @@ use ui::theme::ThemeMode;
 /// Which TabState field the tree view is bound to, plus how to serialize
 /// edits back into `raw_content`. Lets `render_json_tree_view` and
 /// `render_yaml_tree_view` share one implementation.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum TreeKind {
     Json,
     Yaml,
@@ -34,18 +34,18 @@ impl TreeKind {
             // Long numbers were kept as marked strings; written back bare.
             TreeKind::Json => serde_json::to_string_pretty(value)
                 .ok()
-                .map(|t| octa::formats::json_reader::restore_long_numbers(&t)),
+                .map(|t| dbmaster::formats::json_reader::restore_long_numbers(&t)),
             TreeKind::Yaml => serde_yaml_ng::to_string(value).ok(),
         }
     }
     fn copy_label(self) -> String {
-        octa::i18n::t(match self {
+        dbmaster::i18n::t(match self {
             TreeKind::Json => "views.copy_json",
             TreeKind::Yaml => "views.copy_yaml",
         })
     }
     fn unavailable_label(self) -> String {
-        octa::i18n::t(match self {
+        dbmaster::i18n::t(match self {
             TreeKind::Json => "views.json_unavailable",
             TreeKind::Yaml => "views.yaml_unavailable",
         })
@@ -59,17 +59,30 @@ impl TreeKind {
 /// lands the target row in the same place `show_rows` painted it.
 const JSON_ROW_HEIGHT: f32 = 20.0;
 
+/// The tree's rows as last flattened, kept on the tab between frames.
+///
+/// `flatten` walks every open node and allocates a path per row, so doing it
+/// each frame cost a frame's time on a big open tree (100,000 MongoDB
+/// documents) although only a screenful is drawn. The rows are rebuilt only
+/// when what they show changes: every place that changes the tree's value,
+/// its open nodes or its unfolded strings drops them (`TabState::
+/// json_tree_rows = None`).
+pub(crate) struct TreeRows {
+    kind: TreeKind,
+    rows: Vec<JsonRow>,
+}
+
 /// One renderable row in the flattened JSON tree.
-struct JsonRow<'a> {
+struct JsonRow {
     path: String,
     depth: usize,
     key: Option<String>,
     is_index: bool,
     is_last: bool,
-    kind: JsonRowKind<'a>,
+    kind: JsonRowKind,
 }
 
-enum JsonRowKind<'a> {
+enum JsonRowKind {
     /// Opening line of an object/array (with arrow).
     Open {
         is_object: bool,
@@ -78,8 +91,9 @@ enum JsonRowKind<'a> {
     },
     /// Closing brace/bracket of an object/array.
     Close { is_object: bool },
-    /// Leaf value (string/number/bool/null).
-    Leaf { value: &'a serde_json::Value },
+    /// Leaf value (string/number/bool/null), a copy so the rows can be kept
+    /// between frames.
+    Leaf { value: serde_json::Value },
 }
 
 /// Cheap shape test for "this string might be a JSON document". Runs per
@@ -107,7 +121,7 @@ fn is_nested_path(path: &str) -> bool {
 /// unfolding to nothing.
 fn parse_nested_json(s: &str) -> serde_json::Value {
     serde_json::from_str(s).unwrap_or_else(|e| {
-        serde_json::Value::String(format!("{} ({e})", octa::i18n::t("view.jt_nested_invalid")))
+        serde_json::Value::String(format!("{} ({e})", dbmaster::i18n::t("view.jt_nested_invalid")))
     })
 }
 
@@ -223,15 +237,15 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
     let mut expand_all = false;
     let mut collapse_all = false;
 
-    octa::ui::control_row::control_line(ui, |ui| {
-        if ui.button(octa::i18n::t("view.jt_expand")).clicked() {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
+        if ui.button(dbmaster::i18n::t("view.jt_expand")).clicked() {
             expand_all = true;
         }
-        if ui.button(octa::i18n::t("view.jt_collapse")).clicked() {
+        if ui.button(dbmaster::i18n::t("view.jt_collapse")).clicked() {
             collapse_all = true;
         }
         ui.separator();
-        ui.label(octa::i18n::t("view.jt_depth"));
+        ui.label(dbmaster::i18n::t("view.jt_depth"));
         let response = ui.add(
             egui::TextEdit::singleline(&mut tab.json_expand_depth_str)
                 .desired_width(30.0)
@@ -248,12 +262,15 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
         }
         ui.label(format!("/ {file_max_depth}"));
         let enter_pressed = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui.button(octa::i18n::t("common.apply")).clicked() || enter_pressed {
+        if ui.button(dbmaster::i18n::t("common.apply")).clicked() || enter_pressed {
             apply_depth = Some(tab.json_expand_depth);
         }
     });
     ui.add_space(4.0);
 
+    if expand_all || collapse_all || apply_depth.is_some() {
+        tab.json_tree_rows = None;
+    }
     if expand_all {
         if let Some(v) = kind.value(tab) {
             tab.json_tree_expanded = json_util::collect_json_paths(v, None);
@@ -274,27 +291,32 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
         egui::Sense::click(),
     );
 
-    // Bind directly to the matching tab field rather than going through
-    // `kind.value(tab)` so the borrow targets a specific field, leaving the
-    // closure below free to mutably borrow `tab.json_edit_*` and `tab.json_tree_expanded`.
-    let value_ref: &serde_json::Value = match kind {
-        TreeKind::Json => tab.json_value.as_ref().expect("checked above"),
-        TreeKind::Yaml => tab.yaml_value.as_ref().expect("checked above"),
-    };
-    let mut rows: Vec<JsonRow<'_>> = Vec::new();
-    flatten(
-        value_ref,
-        "",
-        NodePos {
-            key: None,
-            is_index: false,
-            depth: 0,
-            is_last: true,
-        },
-        &tab.json_tree_expanded,
-        &tab.json_nested_docs,
-        &mut rows,
-    );
+    // The rows of the last frame unless something they show changed (see
+    // `TreeRows`). Taken out of the tab while drawing, so the closure below
+    // can still borrow the tab's edit fields, and put back at the end.
+    let cached = tab.json_tree_rows.take().filter(|c| c.kind == kind);
+    let cache = cached.unwrap_or_else(|| {
+        let value_ref: &serde_json::Value = match kind {
+            TreeKind::Json => tab.json_value.as_ref().expect("checked above"),
+            TreeKind::Yaml => tab.yaml_value.as_ref().expect("checked above"),
+        };
+        let mut rows: Vec<JsonRow> = Vec::new();
+        flatten(
+            value_ref,
+            "",
+            NodePos {
+                key: None,
+                is_index: false,
+                depth: 0,
+                is_last: true,
+            },
+            &tab.json_tree_expanded,
+            &tab.json_nested_docs,
+            &mut rows,
+        );
+        TreeRows { kind, rows }
+    });
+    let rows = &cache.rows;
 
     // Highlight search (always on for tree views): find the rows whose key or
     // leaf value matches, drive the toolbar count, and let the user step
@@ -425,7 +447,7 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
                                         && !read_only
                                         && ui
                                             .small_button("+")
-                                            .on_hover_text(octa::i18n::t("view.jt_add_key"))
+                                            .on_hover_text(dbmaster::i18n::t("view.jt_add_key"))
                                             .clicked()
                                     {
                                         add_key_request = Some(row.path.clone());
@@ -434,13 +456,13 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
                                     let summary = if *is_object {
                                         format!(
                                             "{{...}} {}{comma}",
-                                            octa::i18n::t("views.tree_keys")
+                                            dbmaster::i18n::t("views.tree_keys")
                                                 .replace("{n}", &count.to_string())
                                         )
                                     } else {
                                         format!(
                                             "[...] {}{comma}",
-                                            octa::i18n::t("views.tree_items")
+                                            dbmaster::i18n::t("views.tree_items")
                                                 .replace("{n}", &count.to_string())
                                         )
                                     };
@@ -459,7 +481,7 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
                                 {
                                     ui.add_space(8.0);
                                     ui.label(
-                                        RichText::new(octa::i18n::t("view.jt_new_key"))
+                                        RichText::new(dbmaster::i18n::t("view.jt_new_key"))
                                             .font(mono())
                                             .color(colors.text_muted),
                                     );
@@ -550,7 +572,7 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
                                                 )
                                                 .sense(egui::Sense::click()),
                                             )
-                                            .on_hover_text(octa::i18n::t("view.jt_nested_hint"))
+                                            .on_hover_text(dbmaster::i18n::t("view.jt_nested_hint"))
                                             .clicked()
                                         {
                                             nested_toggle = Some((row.path.clone(), sv.clone()));
@@ -585,6 +607,16 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
         } else if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             add_key_commit = true;
         }
+    }
+
+    // Kept for the next frame unless this one changed what the rows show.
+    if toggle_path.is_none()
+        && nested_toggle.is_none()
+        && !edit_commit
+        && !key_edit_commit
+        && !add_key_commit
+    {
+        tab.json_tree_rows = Some(cache);
     }
 
     if let Some(p) = toggle_path
@@ -717,7 +749,7 @@ fn render_value_tree(ui: &mut egui::Ui, tab: &mut TabState, theme_mode: ThemeMod
         }
     });
 
-    if tab.json_edit_path.is_none() && octa::ui::text_selection::copy_pressed(ui.ctx()) {
+    if tab.json_edit_path.is_none() && dbmaster::ui::text_selection::copy_pressed(ui.ctx()) {
         let s = tab.raw_content.clone().unwrap_or_else(|| {
             kind.value(tab)
                 .and_then(|v| kind.serialize_pretty(v))
@@ -839,7 +871,7 @@ fn json_row_matches(row: &JsonRow, m: &RowMatcher) -> bool {
 
 fn leaf_display(value: &serde_json::Value, comma: &str) -> String {
     if let serde_json::Value::String(s) = value
-        && let Some(digits) = octa::formats::json_reader::long_number(s)
+        && let Some(digits) = dbmaster::formats::json_reader::long_number(s)
     {
         return format!("{digits}{comma}");
     }
@@ -854,7 +886,7 @@ fn leaf_display(value: &serde_json::Value, comma: &str) -> String {
 
 fn leaf_edit_text(value: &serde_json::Value) -> String {
     match value {
-        serde_json::Value::String(s) => octa::formats::json_reader::long_number(s)
+        serde_json::Value::String(s) => dbmaster::formats::json_reader::long_number(s)
             .unwrap_or(s)
             .to_string(),
         serde_json::Value::Number(n) => n.to_string(),
@@ -866,7 +898,7 @@ fn leaf_edit_text(value: &serde_json::Value) -> String {
 
 fn json_value_color(value: &serde_json::Value, colors: &ui::theme::ThemeColors) -> Color32 {
     match value {
-        serde_json::Value::String(s) if octa::formats::json_reader::long_number(s).is_some() => {
+        serde_json::Value::String(s) if dbmaster::formats::json_reader::long_number(s).is_some() => {
             Color32::from_rgb(30, 100, 200)
         }
         serde_json::Value::String(_) => Color32::from_rgb(10, 140, 70),
@@ -895,13 +927,13 @@ struct NodePos<'a> {
     is_last: bool,
 }
 
-fn flatten<'a>(
-    value: &'a serde_json::Value,
+fn flatten(
+    value: &serde_json::Value,
     path: &str,
     pos: NodePos<'_>,
     expanded: &std::collections::HashSet<String>,
-    nested: &'a std::collections::HashMap<String, serde_json::Value>,
-    out: &mut Vec<JsonRow<'a>>,
+    nested: &std::collections::HashMap<String, serde_json::Value>,
+    out: &mut Vec<JsonRow>,
 ) {
     let NodePos {
         key,
@@ -1010,7 +1042,9 @@ fn flatten<'a>(
                 key: key.map(str::to_string),
                 is_index,
                 is_last,
-                kind: JsonRowKind::Leaf { value },
+                kind: JsonRowKind::Leaf {
+                    value: value.clone(),
+                },
             });
             // A string holding a whole JSON document. Unfolded, it becomes
             // the same rows the file's own structure gets - keys, arrays,

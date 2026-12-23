@@ -82,6 +82,10 @@ pub struct CompareResult {
     pub unchanged: usize,
     /// Cells that differ exactly but count as the same under the options.
     pub within_tolerance: usize,
+    /// For a keyed comparison, where each column of A is in B, matched by
+    /// name like the comparison itself (`None` inside: B has no such
+    /// column). `None` for an ordered one, whose sides line up by position.
+    pub b_columns: Option<Vec<Option<usize>>>,
 }
 
 /// How forgiving a comparison is. `Default` is exact, and every caller that
@@ -387,7 +391,10 @@ pub fn compare_join(
     // Track which b rows got matched so leftovers become only_in_b.
     let mut b_matched = vec![false; b.row_count()];
 
-    let mut result = CompareResult::default();
+    let mut result = CompareResult {
+        b_columns: Some(a.columns.iter().map(|ci| col_index(b, &ci.name)).collect()),
+        ..CompareResult::default()
+    };
     for ra in 0..a.row_count() {
         join_key(&mut key, a, ra, &a_keys, opts);
         let matched_rb = b_groups
@@ -436,18 +443,71 @@ pub fn subset(table: &DataTable, indices: &[usize]) -> DataTable {
     out
 }
 
-/// Flatten a [`CompareResult`] into a single annotated `DataTable` for the CLI.
+/// What the `status` column of [`build_compare_table`] says for each kind
+/// of row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompareLabels {
+    pub only_a: String,
+    pub only_b: String,
+    pub changed_a: String,
+    pub changed_b: String,
+}
+
+impl Default for CompareLabels {
+    /// `only_in_a`, `only_in_b`, `changed_a`, `changed_b`: what the CLI's
+    /// `--diff` and MCP's `diff_tables` print, which scripts match on.
+    fn default() -> Self {
+        Self {
+            only_a: "only_in_a".to_string(),
+            only_b: "only_in_b".to_string(),
+            changed_a: "changed_a".to_string(),
+            changed_b: "changed_b".to_string(),
+        }
+    }
+}
+
+impl CompareLabels {
+    /// The app's labels, by the names of the two sides (their tab names): a
+    /// changed pair is each side's name, a one-sided row "only in" it. Two
+    /// sides of one name would read the same, so the right one gets " (2)".
+    pub fn named(left: &str, right: &str) -> Self {
+        let right = if left == right {
+            format!("{right} (2)")
+        } else {
+            right.to_string()
+        };
+        let only = |name: &str| crate::i18n::t("compare.only_in").replace("{name}", name);
+        Self {
+            only_a: only(left),
+            only_b: only(&right),
+            changed_a: left.to_string(),
+            changed_b: right,
+        }
+    }
+}
+
+/// Flatten a [`CompareResult`] into a single annotated `DataTable`.
 ///
 /// Columns: `status`, `changed_columns`, then the canonical data columns
-/// (A's, or B's when A has none). Rows:
-/// * `only_in_a` -> A's cells, `changed_columns` empty.
-/// * `only_in_b` -> B's cells, `changed_columns` empty.
-/// * each [`RowChange`] -> two rows, `changed_a` (A's cells) and `changed_b`
-///   (B's cells), both naming the differing columns - so the before/after sit
-///   adjacent.
-pub fn build_compare_table(a: &DataTable, b: &DataTable, result: &CompareResult) -> DataTable {
+/// (A's, or B's when A has none). Rows, with the `status` from `labels`:
+/// * only in A -> A's cells, `changed_columns` empty.
+/// * only in B -> B's cells, `changed_columns` empty.
+/// * each [`RowChange`] -> two rows, A's cells then B's, both naming the
+///   differing columns - so the before/after sit adjacent.
+///
+/// B's cells go under the heading the comparison matched them to: by name
+/// after a keyed comparison ([`CompareResult::b_columns`], a column B lacks
+/// stays empty), by position after an ordered one.
+pub fn build_compare_table(
+    a: &DataTable,
+    b: &DataTable,
+    result: &CompareResult,
+    labels: &CompareLabels,
+) -> DataTable {
     let canonical = if a.col_count() > 0 { a } else { b };
     let ncols = canonical.col_count();
+    let in_a: Vec<Option<usize>> = (0..ncols).map(Some).collect();
+    let in_b = result.b_columns.as_ref().unwrap_or(&in_a);
 
     let mut columns = Vec::with_capacity(ncols + 2);
     columns.push(ColumnInfo {
@@ -461,26 +521,29 @@ pub fn build_compare_table(a: &DataTable, b: &DataTable, result: &CompareResult)
     columns.extend(canonical.columns.iter().cloned());
 
     let mut rows: Vec<Vec<CellValue>> = Vec::new();
-    let mut push = |table: &DataTable, r: usize, status: &str, changed: &str| {
-        let mut row = Vec::with_capacity(ncols + 2);
-        row.push(CellValue::String(status.to_string()));
-        row.push(CellValue::String(changed.to_string()));
-        for c in 0..ncols {
-            row.push(table.get(r, c).cloned().unwrap_or(CellValue::Null));
-        }
-        rows.push(row);
-    };
+    let mut push =
+        |table: &DataTable, cols: &[Option<usize>], r: usize, status: &str, changed: &str| {
+            let mut row = Vec::with_capacity(ncols + 2);
+            row.push(CellValue::String(status.to_string()));
+            row.push(CellValue::String(changed.to_string()));
+            row.extend(cols.iter().map(|c| {
+                c.and_then(|c| table.get(r, c))
+                    .cloned()
+                    .unwrap_or(CellValue::Null)
+            }));
+            rows.push(row);
+        };
 
     for &r in &result.only_in_a {
-        push(a, r, "only_in_a", "");
+        push(a, &in_a, r, &labels.only_a, "");
     }
     for &r in &result.only_in_b {
-        push(b, r, "only_in_b", "");
+        push(b, in_b, r, &labels.only_b, "");
     }
     for ch in &result.changed {
         let cols = ch.changed_columns.join(", ");
-        push(a, ch.row_a, "changed_a", &cols);
-        push(b, ch.row_b, "changed_b", &cols);
+        push(a, &in_a, ch.row_a, &labels.changed_a, &cols);
+        push(b, in_b, ch.row_b, &labels.changed_b, &cols);
     }
 
     let mut out = DataTable::empty();

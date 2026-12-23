@@ -61,7 +61,7 @@ Tick it again, or press Ctrl+Z, to undo that.
 
 Both actions are recorded as [Recipe](recipes.md) steps (`use_header_rows`,
 `header_is_data`), so replaying the recipe on next month's export fixes its
-header the same way: in Octa, with `octa --recipe`, and over MCP. The step
+header the same way: in Octa, with `dbmaster --recipe`, and over MCP. The step
 remembers the row number, so it fits files whose title block has the same
 height.
 

@@ -1,7 +1,7 @@
 //! MCP tool: `rfm_segments` - customer segments (RFM): every customer marked
 //! 1 to 5 for how recently, how often and how much they bought, and named.
 //! Read-only; the same engine as the GUI's Analyse > Customer segments
-//! (RFM)... and `octa --rfm`.
+//! (RFM)... and `dbmaster --rfm`.
 
 use std::path::PathBuf;
 
@@ -10,7 +10,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::rfm::{Names, RfmSpec, collect, table};
+use dbmaster::data::rfm::{Names, RfmSpec, collect, table};
 
 use crate::mcp::OctaMcpServer;
 
@@ -66,7 +66,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         .as_of
         .as_deref()
         .map(|s| {
-            octa::data::time_calc::parse_date(s)
+            dbmaster::data::time_calc::parse_date(s)
                 .ok_or_else(|| anyhow::anyhow!("`as_of` is not a date: {s}"))
         })
         .transpose()?;

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn a_mode_is_greyed_until_its_download_is_switched_on() {
-    let mut r = octa::reference::ReferenceSettings::default();
+    let mut r = dbmaster::reference::ReferenceSettings::default();
     assert!(mode_why(Mode::Currency, &r).is_some());
     assert!(mode_why(Mode::Places, &r).is_some());
     r.exchange_rates.enabled = true;

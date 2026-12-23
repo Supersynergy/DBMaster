@@ -70,7 +70,7 @@ pub(crate) fn run_pkexec_install(
     dest: &std::path::Path,
 ) -> Result<(), String> {
     if which_bin("pkexec").is_none() {
-        return Err(octa::i18n::t("errs.upd_no_pkexec").replace(
+        return Err(dbmaster::i18n::t("errs.upd_no_pkexec").replace(
             "{command}",
             &format!("sudo install -m 755 {} {}", src.display(), dest.display()),
         ));
@@ -83,17 +83,17 @@ pub(crate) fn run_pkexec_install(
         .arg(src)
         .arg(dest)
         .status()
-        .map_err(|e| octa::i18n::t("errs.upd_pkexec_failed").replace("{error}", &e.to_string()))?;
+        .map_err(|e| dbmaster::i18n::t("errs.upd_pkexec_failed").replace("{error}", &e.to_string()))?;
 
     if status.success() {
         Ok(())
     } else {
         match status.code() {
-            Some(126) | Some(127) => Err(octa::i18n::t("errs.upd_auth_cancelled")),
+            Some(126) | Some(127) => Err(dbmaster::i18n::t("errs.upd_auth_cancelled")),
             Some(code) => {
-                Err(octa::i18n::t("errs.upd_exit_code").replace("{code}", &code.to_string()))
+                Err(dbmaster::i18n::t("errs.upd_exit_code").replace("{code}", &code.to_string()))
             }
-            None => Err(octa::i18n::t("errs.upd_signal")),
+            None => Err(dbmaster::i18n::t("errs.upd_signal")),
         }
     }
 }

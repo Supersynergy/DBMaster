@@ -1,4 +1,4 @@
-//! `octa --union FILE [--union-file FILE ...] [--union-drop COL ...] [--union-cast COL=TYPE ...]`
+//! `dbmaster --union FILE [--union-file FILE ...] [--union-drop COL ...] [--union-cast COL=TYPE ...]`
 //!
 //! Stacks two or more tabular files into a single output table, reconciling
 //! differing schemas. Columns present in only some sources are filled with
@@ -11,7 +11,7 @@
 
 use std::path::PathBuf;
 
-use octa::data::union::{plan_union, union_tables};
+use dbmaster::data::union::{plan_union, union_tables};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -31,12 +31,12 @@ pub fn run(
         );
     }
 
-    let tables: Vec<octa::data::DataTable> = all_paths
+    let tables: Vec<dbmaster::data::DataTable> = all_paths
         .iter()
         .map(|p| super::read_table(p))
         .collect::<anyhow::Result<_>>()?;
 
-    let schemas: Vec<&[octa::data::ColumnInfo]> =
+    let schemas: Vec<&[dbmaster::data::ColumnInfo]> =
         tables.iter().map(|t| t.columns.as_slice()).collect();
     let mut plan = plan_union(&schemas, ignore_case);
 
@@ -61,7 +61,7 @@ pub fn run(
         }
     }
 
-    let refs: Vec<&octa::data::DataTable> = tables.iter().collect();
+    let refs: Vec<&dbmaster::data::DataTable> = tables.iter().collect();
     let out = union_tables(&refs, &plan)?;
 
     let kept: Vec<_> = plan.columns.iter().filter(|c| c.include).collect();

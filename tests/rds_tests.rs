@@ -7,8 +7,8 @@
 mod common;
 
 use common::fixture_path;
-use octa::data::CellValue;
-use octa::formats::FormatRegistry;
+use dbmaster::data::CellValue;
+use dbmaster::formats::FormatRegistry;
 
 #[test]
 fn rds_reader_resolves_via_extension() {

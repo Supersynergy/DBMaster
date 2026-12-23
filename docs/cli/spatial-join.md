@@ -6,8 +6,8 @@ lies in (`inside`), or of the nearest point of each layer with its distance
 [Spatial join](../usage/spatial-join.md).
 
 ```sh
-octa --spatial-join customers.csv --spatial-layer regions.geojson
-octa --spatial-join customers.csv --spatial-layer stores.csv --spatial-op nearest --within-km 25
+dbmaster --spatial-join customers.csv --spatial-layer regions.geojson
+dbmaster --spatial-join customers.csv --spatial-layer stores.csv --spatial-op nearest --within-km 25
 ```
 
 ## Flags

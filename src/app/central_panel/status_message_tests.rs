@@ -1,5 +1,5 @@
 use super::*;
-use octa::ui::settings::{AppSettings, MIN_STATUS_MESSAGE_SECS};
+use dbmaster::ui::settings::{AppSettings, MIN_STATUS_MESSAGE_SECS};
 
 /// Every message now gets the same span. Failures used to get 60s against
 /// 10s for confirmations so an error could be read and copied; that is the

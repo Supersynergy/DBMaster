@@ -130,6 +130,12 @@ const PALETTE: &[[u8; 4]] = &[
     [0x8c, 0x8c, 0x8c, 0xff],
 ];
 
+/// The export palette colour of series `idx`; the screen uses it too for a
+/// line drawn in several runs, so its runs keep one colour.
+pub fn palette_color(idx: usize) -> [u8; 4] {
+    PALETTE[idx % PALETTE.len()]
+}
+
 fn series_color(idx: usize, override_color: Option<[u8; 4]>) -> [u8; 4] {
     override_color.unwrap_or(PALETTE[idx % PALETTE.len()])
 }
@@ -380,6 +386,10 @@ fn category_extent(categories: &[String]) -> Option<(f64, f64)> {
     (!categories.is_empty()).then_some((-0.5, categories.len() as f64 - 0.5))
 }
 
+fn category_range(count: usize) -> (f64, f64) {
+    (-0.5, count as f64 - 0.5)
+}
+
 fn project(x: f64, y: f64, xr: (f64, f64), yr: (f64, f64)) -> (f64, f64) {
     let (px, py, pw, ph) = plot_rect();
     let nx = (x - xr.0) / (xr.1 - xr.0);
@@ -458,18 +468,7 @@ fn emit_bars(
             );
         }
     }
-    // Category labels along X.
-    let (px, _py, pw, ph) = plot_rect();
-    for (i, name) in categories.iter().enumerate() {
-        let x = px + (i as f64 + 0.5) * pw / categories.len() as f64;
-        let _ = writeln!(
-            out,
-            r##"<text x="{x:.1}" y="{y:.1}" font-family="sans-serif" font-size="10" text-anchor="middle" fill="#444">{label}</text>"##,
-            x = x,
-            y = PAD_TOP + ph + 16.0,
-            label = escape_xml(name),
-        );
-    }
+    emit_x_axis_category_ticks(out, categories, xr);
     emit_y_axis_ticks(out, yr, XAxisKind::Numeric);
 }
 
@@ -478,7 +477,7 @@ fn emit_bars(
 /// 100 scale over the same height, with its ticks on the right edge.
 fn emit_pareto_line(out: &mut String, share: &[f64]) {
     const COLOR: &str = "#d62728";
-    let xr = (-0.5, share.len() as f64 - 0.5);
+    let xr = category_range(share.len());
     let yr = (0.0, 100.0);
     let pts: Vec<String> = share
         .iter()
@@ -537,10 +536,12 @@ fn emit_lines(
             let mut d = String::new();
             for (i, p) in ser.points.iter().enumerate() {
                 let (x, y) = project(p[0], p[1], xr, yr);
+                // A missing value starts a new run instead of joining across it.
+                let start = i == 0 || ser.gaps.contains(&i);
                 let _ = write!(
                     &mut d,
                     "{}{:.2},{:.2} ",
-                    if i == 0 { "M" } else { "L" },
+                    if start { "M" } else { "L" },
                     x,
                     y
                 );
@@ -591,7 +592,7 @@ fn emit_boxes(
     if boxes.is_empty() {
         return;
     }
-    let xr = (-0.5, boxes.len() as f64 - 0.5);
+    let xr = category_range(boxes.len());
     let yr = extent(
         boxes
             .iter()

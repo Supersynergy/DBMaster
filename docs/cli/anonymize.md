@@ -4,7 +4,7 @@ Mask or scramble sensitive columns of a file for sharing, printing the
 sanitised table to stdout. The input file is **never** modified.
 
 ```
-octa --anonymize SPEC FILE [-f tsv|json|csv]
+dbmaster --anonymize SPEC FILE [-f tsv|json|csv]
 ```
 
 `SPEC` is a path to a JSON file describing the rules, an optional shared salt,
@@ -52,14 +52,14 @@ standard, BLAKE3 is faster on large files. Omit `length` for the full digest.
 ## Examples
 
 ```
-octa --anonymize spec.json data.csv
-octa --anonymize spec.json data.parquet -f json
+dbmaster --anonymize spec.json data.csv
+dbmaster --anonymize spec.json data.parquet -f json
 ```
 
 Redirect to capture the result:
 
 ```
-octa --anonymize spec.json data.csv -f csv > shared.csv
+dbmaster --anonymize spec.json data.csv -f csv > shared.csv
 ```
 
 ## See also

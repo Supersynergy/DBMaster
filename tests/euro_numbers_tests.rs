@@ -3,8 +3,8 @@
 
 use std::io::Write;
 
-use octa::data::CellValue;
-use octa::formats::{compression, read_table_auto};
+use dbmaster::data::CellValue;
+use dbmaster::formats::{compression, read_table_auto};
 
 fn write_temp(name: &str, body: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join("octa_euro_number_tests");

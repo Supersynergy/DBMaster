@@ -4,7 +4,7 @@ Stack two or more tabular files into one output table, reconciling
 differing schemas, and print the result to stdout.
 
 ```
-octa --union FILE --union-file FILE2 [--union-file FILE3 ...] \
+dbmaster --union FILE --union-file FILE2 [--union-file FILE3 ...] \
      [--union-drop COL]... [--union-cast COL=TYPE]... [--union-ignore-case]
      [-f tsv|json|csv]
 ```
@@ -31,8 +31,8 @@ common number type; otherwise the column falls back to text.
 ## Examples
 
 ```
-octa --union jan.csv --union-file feb.csv --union-file mar.csv -f csv > q1.csv
-octa --union a.parquet --union-file b.parquet --union-drop notes
+dbmaster --union jan.csv --union-file feb.csv --union-file mar.csv -f csv > q1.csv
+dbmaster --union a.parquet --union-file b.parquet --union-drop notes
 ```
 
 ## See also

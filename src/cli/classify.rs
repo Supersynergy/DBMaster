@@ -1,4 +1,4 @@
-//! `octa --classify QUESTION --classify-columns COLS FILE` - ask TypeSafe AI's
+//! `dbmaster --classify QUESTION --classify-columns COLS FILE` - ask TypeSafe AI's
 //! Jev model the question about every row and print the table with the answer
 //! and its certainty as two new columns. Never modifies FILE. Same engine as
 //! the GUI dialog and the MCP tool `classify_rows`.
@@ -8,11 +8,11 @@
 
 use std::path::PathBuf;
 
-use octa::api::jev::JevConfig;
-use octa::data::transform::classify::{
+use dbmaster::api::jev::JevConfig;
+use dbmaster::data::transform::classify::{
     Category, ClassifyMode, ClassifySpec, RunReport, add_classify_columns,
 };
-use octa::ui::settings::AppSettings;
+use dbmaster::ui::settings::AppSettings;
 
 use super::OutputFormat;
 use super::output::write_table;

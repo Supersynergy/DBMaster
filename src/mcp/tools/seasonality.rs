@@ -1,6 +1,6 @@
 //! MCP tool: `seasonality` - split one column over time into trend,
 //! repeating pattern and rest. Read-only; the same split as the chart's
-//! Seasonality to table and `octa --seasonality`.
+//! Seasonality to table and `dbmaster --seasonality`.
 
 use std::path::PathBuf;
 
@@ -9,8 +9,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::forecast::series_for;
-use octa::data::seasonality::{decompose, decomposition_table};
+use dbmaster::data::forecast::series_for;
+use dbmaster::data::seasonality::{decompose, decomposition_table};
 
 use crate::mcp::OctaMcpServer;
 

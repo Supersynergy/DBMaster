@@ -2,8 +2,8 @@
 //! tabs whose `tile` names it, in tab-bar order, so moving a tab needs no
 //! bookkeeping here. Drawing lives in `central_panel::tiles`.
 
-use octa::i18n::t;
-use octa::ui::tiles::TileLayout;
+use dbmaster::i18n::t;
+use dbmaster::ui::tiles::TileLayout;
 
 use crate::app::state::OctaApp;
 use crate::app::tabs::groups::GroupId;

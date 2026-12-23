@@ -1,11 +1,11 @@
-//! `octa --cohort FILE --cohort-who COL --cohort-when COL` - print a cohort
+//! `dbmaster --cohort FILE --cohort-who COL --cohort-when COL` - print a cohort
 //! table: who first appeared in which period, and how many came back (or a
 //! column's sum) in each later period. Same engine as the GUI dialog and the
 //! MCP tool `cohort_table`.
 
 use std::path::PathBuf;
 
-use octa::data::cohort::{CohortSpec, Period, Show, collect, wide};
+use dbmaster::data::cohort::{CohortSpec, Period, Show, collect, wide};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -49,7 +49,7 @@ pub fn run(path: PathBuf, o: Options, format: OutputFormat) -> anyhow::Result<()
         sum_col: o.sum.as_deref().map(col).transpose()?,
     };
     let cells = collect(&table, &spec)
-        .map_err(|e| anyhow::anyhow!("--cohort: {}", octa::i18n::t(e.key())))?;
+        .map_err(|e| anyhow::anyhow!("--cohort: {}", dbmaster::i18n::t(e.key())))?;
     if cells.skipped > 0 {
         eprintln!(
             "{} rows had no who or no readable date and were left out",

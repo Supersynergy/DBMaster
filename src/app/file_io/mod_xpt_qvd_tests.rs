@@ -61,7 +61,7 @@ fn a_protected_access_database_asks_for_its_password() {
     assert!(app.passphrase_prompt.is_some());
     assert!(app.tabs.iter().all(|t| t.table.col_count() == 0));
 
-    let secret = |p: &str| octa::formats::decrypt::OpenSecret::Passphrase(p.to_string());
+    let secret = |p: &str| dbmaster::formats::decrypt::OpenSecret::Passphrase(p.to_string());
     let wrong = app.open_protected(&path, &secret("wrong")).unwrap_err();
     assert!(
         wrong.contains("rejected") && !wrong.contains("wrong"),

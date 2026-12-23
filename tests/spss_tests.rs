@@ -7,8 +7,8 @@ use tempfile::TempDir;
 use ambers::{Compression, metadata::SpssMetadata};
 use arrow57::array::{Float64Array, RecordBatch, StringArray};
 use arrow57::datatypes::{DataType, Field, Schema};
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::FormatRegistry;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::FormatRegistry;
 
 fn make_sav(dir: &TempDir) -> std::path::PathBuf {
     let path = dir.path().join("sample.sav");

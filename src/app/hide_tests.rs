@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{CellValue, ColumnInfo, DataTable, SearchMode};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable, SearchMode};
 
 /// Ten rows, three columns, nothing selected.
 fn tab() -> TabState {

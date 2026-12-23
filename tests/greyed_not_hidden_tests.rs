@@ -69,7 +69,27 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "!crate::platform::is_store_packaged()",
         "Store and GitHub update entries replace each other by build (spec section 8)",
     ),
+    (
+        "dialog/updates_section.rs",
+        "option_env!(\" \").is_none()",
+        "a signed release build brings its own updates, so the build decides, not a state",
+    ),
     // Task 3c: right-click menus and sidebars, grouped by file.
+    (
+        "table_view/rows.rs",
+        "!contacts.items.is_empty()",
+        "one entry per address found in the cell, nothing to name without one",
+    ),
+    (
+        "table_view/rows.rs",
+        "links .iter() .any(|entry| matches!(entry.target, RowTarget::Contact(_)))",
+        "submenu listing the row's own addresses, nothing to name without one",
+    ),
+    (
+        "table_view/rows.rs",
+        "links .iter() .any(|entry| matches!(entry.target, RowTarget::Website(_)))",
+        "submenu listing the row's own websites, nothing to name without one",
+    ),
     (
         "table_view/rows.rs",
         "is_editing",
@@ -163,7 +183,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "settings/dialog/chat_section.rs",
-        "matches!( self.chat_profile_form_kind, ChatProviderKind::OpenAiCompatible | ChatProviderKind::Ollama )",
+        "matches!( self.chat_profile_form_kind, ChatProviderKind::OpenAiCompatible | ChatProviderKind::Ollama ) || self.chat_profile_form_kind.api_address().is_some()",
         "fields of another type stay hidden (user's choice, spec section 8)",
     ),
     (
@@ -223,7 +243,17 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "settings/dialog/db_section.rs",
+        "self.db_form_engine == DbEngine::BigQuery",
+        "fields of another type stay hidden (user's choice, spec section 8)",
+    ),
+    (
+        "settings/dialog/db_section.rs",
         "self.db_form_engine == DbEngine::Mssql",
+        "fields of another type stay hidden (user's choice, spec section 8)",
+    ),
+    (
+        "settings/dialog/db_section.rs",
+        "self.db_form_engine == DbEngine::MongoDb",
         "fields of another type stay hidden (user's choice, spec section 8)",
     ),
     (
@@ -457,7 +487,7 @@ fn state_dependent_entries_are_greyed_not_hidden() {
     assert!(
         hits.is_empty(),
         "{} state-dependent entries are hidden instead of greyed (grey them with \
-         octa::ui::menu_entry, or argue an exception in ALLOWED):\n{}",
+         dbmaster::ui::menu_entry, or argue an exception in ALLOWED):\n{}",
         hits.len(),
         hits.join("\n")
     );

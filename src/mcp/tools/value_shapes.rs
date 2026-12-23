@@ -9,7 +9,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::shapes::{ShapeDetail, shape_frequency};
+use dbmaster::data::shapes::{ShapeDetail, shape_frequency};
 
 use crate::mcp::OctaMcpServer;
 

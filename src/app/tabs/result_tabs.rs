@@ -4,6 +4,7 @@
 use eframe::egui;
 
 use crate::app::pushdown::{PushdownKind, PushdownNote, server_source_for};
+use crate::app::rows_behind::{DrillSource, DrillSpec};
 use crate::app::state::OctaApp;
 
 impl OctaApp {
@@ -22,7 +23,12 @@ impl OctaApp {
         let blank = self
             .tabs
             .get(self.active_tab)
-            .map(|t| t.table.col_count() == 0 && t.raw_content.is_none() && !t.is_modified())
+            .map(|t| {
+                t.table.col_count() == 0
+                    && t.raw_content.is_none()
+                    && !t.is_modified()
+                    && t.cloud_file.is_none()
+            })
             .unwrap_or(false);
         if blank {
             let keep_panel = self.settings.sql_keep_open;
@@ -87,7 +93,7 @@ impl OctaApp {
             .chain(tab.table_state.selected_cell.map(|(_, c)| c))
             .filter(|&c| {
                 c < tab.table.col_count()
-                    && octa::data::is_numeric_data_type(&tab.table.columns[c].data_type)
+                    && dbmaster::data::is_numeric_data_type(&tab.table.columns[c].data_type)
             })
             .collect();
         cols.sort_unstable();
@@ -97,11 +103,11 @@ impl OctaApp {
         // nothing (or a non-numeric column) selected.
         let col = cols.first().copied().or_else(|| {
             (0..tab.table.col_count())
-                .find(|&c| octa::data::is_numeric_data_type(&tab.table.columns[c].data_type))
+                .find(|&c| dbmaster::data::is_numeric_data_type(&tab.table.columns[c].data_type))
         });
         let Some(col) = col else {
             self.status_message = Some((
-                octa::i18n::t("msg.number_format_numeric_only"),
+                dbmaster::i18n::t("msg.number_format_numeric_only"),
                 std::time::Instant::now(),
             ));
             return;
@@ -119,20 +125,20 @@ impl OctaApp {
         };
         if source.table.col_count() == 0 {
             self.status_message = Some((
-                octa::i18n::t("msg.chart_needs_columns"),
+                dbmaster::i18n::t("msg.chart_needs_columns"),
                 std::time::Instant::now(),
             ));
             return;
         }
-        if !octa::data::chart::has_numeric_column(&source.table) {
+        if !dbmaster::data::chart::has_numeric_column(&source.table) {
             self.status_message = Some((
-                octa::i18n::t("msg.chart_needs_numeric"),
+                dbmaster::i18n::t("msg.chart_needs_numeric"),
                 std::time::Instant::now(),
             ));
             return;
         }
         let source_label = source.result_source_label();
-        let chart_label = octa::i18n::t("msg.chart_tab_title").replace("{source}", &source_label);
+        let chart_label = dbmaster::i18n::t("msg.chart_tab_title").replace("{source}", &source_label);
 
         let default_search_mode = self.settings.default_search_mode;
         let mut new_tab = crate::app::state::TabState::new(default_search_mode);
@@ -146,7 +152,7 @@ impl OctaApp {
         new_tab.filtered_rows = source.filtered_rows.clone();
         new_tab.is_chart_tab = true;
         new_tab.chart_tab_label = Some(chart_label);
-        new_tab.view_mode = octa::data::ViewMode::Chart;
+        new_tab.view_mode = dbmaster::data::ViewMode::Chart;
         new_tab.chart_server = crate::app::chart_server::chart_server_for(
             source,
             self.settings.db_pushdown,
@@ -174,7 +180,7 @@ impl OctaApp {
 
     /// The tab's analysis goes to the server only when it has columns: an
     /// empty tab keeps the local path's "open a file first" message.
-    pub(crate) fn active_server_source(&self) -> Option<octa::db::pushdown::ServerSource> {
+    pub(crate) fn active_server_source(&self) -> Option<dbmaster::db::pushdown::ServerSource> {
         let tab = self.tabs.get(self.active_tab)?;
         if tab.table.col_count() == 0 {
             return None;
@@ -193,7 +199,7 @@ impl OctaApp {
         };
         if source.table.col_count() == 0 {
             self.status_message = Some((
-                octa::i18n::t("msg.summary_needs_columns"),
+                dbmaster::i18n::t("msg.summary_needs_columns"),
                 std::time::Instant::now(),
             ));
             return;
@@ -201,39 +207,39 @@ impl OctaApp {
         let partial_source_note = source.partial_note();
         let mut snap = source.table.clone();
         snap.apply_edits();
-        let source_label = source.result_source_label();
 
         let enabled = self.settings.summary_stats.clone();
         // `build_summary_table` types its numeric columns as Int64 / Float64, so
         // the table view's normal numeric display path groups them per the
         // thousand-separator settings and right-aligns them like real numbers.
-        let table = match octa::data::summary::build_summary_table(&snap, &enabled) {
+        let table = match dbmaster::data::summary::build_summary_table(&snap, &enabled) {
             Ok(t) => t,
             Err(e) => {
                 self.status_message = Some((
-                    octa::i18n::t("msg.summary_failed").replace("{error}", &format!("{e:#}")),
+                    dbmaster::i18n::t("msg.summary_failed").replace("{error}", &format!("{e:#}")),
                     std::time::Instant::now(),
                 ));
                 return;
             }
         };
-        self.push_summary_tab(table, &source_label, partial_source_note, None);
+        let drill = self.drill_source(DrillSpec::Summary, None);
+        self.push_summary_tab(table, partial_source_note, None, drill);
     }
 
     /// Open a finished Summary table as a detached tab, local or server.
     pub(crate) fn push_summary_tab(
         &mut self,
-        table: octa::data::DataTable,
-        source_label: &str,
+        table: dbmaster::data::DataTable,
         partial_source_note: Option<(usize, Option<usize>)>,
         pushdown_note: Option<PushdownNote>,
+        drill: DrillSource,
     ) {
         let enabled = &self.settings.summary_stats;
         // Header tooltips: one localized description per active statistic, in
         // the same column order the Summary table was built with.
-        let header_tooltips: Vec<String> = octa::data::summary::active_stats(enabled)
+        let header_tooltips: Vec<String> = dbmaster::data::summary::active_stats(enabled)
             .iter()
-            .map(|s| octa::i18n::t(s.hint_key()))
+            .map(|s| dbmaster::i18n::t(s.hint_key()))
             .collect();
 
         let default_search_mode = self.settings.default_search_mode;
@@ -246,9 +252,11 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.table_state.header_tooltips = header_tooltips;
         new_tab.custom_tab_label = Some(format!(
-            "{} - {source_label}",
-            octa::i18n::t("summary.tab_label")
+            "{} - {}",
+            dbmaster::i18n::t("summary.tab_label"),
+            drill.label
         ));
+        new_tab.drill = Some(drill);
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
     }
@@ -263,7 +271,7 @@ impl OctaApp {
         };
         let Some(path) = source.table.source_path.clone() else {
             self.status_message = Some((
-                octa::i18n::t("internals.needs_file"),
+                dbmaster::i18n::t("internals.needs_file"),
                 std::time::Instant::now(),
             ));
             return;
@@ -274,11 +282,11 @@ impl OctaApp {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| source.title_display());
 
-        let internals = match octa::data::file_internals::inspect(&path) {
+        let internals = match dbmaster::data::file_internals::inspect(&path) {
             Ok(i) => i,
             Err(e) => {
                 self.status_message = Some((
-                    format!("{}: {e:#}", octa::i18n::t("internals.failed")),
+                    format!("{}: {e:#}", dbmaster::i18n::t("internals.failed")),
                     std::time::Instant::now(),
                 ));
                 return;
@@ -305,7 +313,7 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.custom_tab_label = Some(format!(
             "{} - {source_label}",
-            octa::i18n::t("internals.tab_label")
+            dbmaster::i18n::t("internals.tab_label")
         ));
         new_tab.parse_error_banner = Some(banner);
         self.tabs.push(new_tab);
@@ -321,11 +329,11 @@ impl OctaApp {
         if source.table.col_count() == 0 {
             return;
         }
-        if source.table.row_count() > octa::data::transpose::TRANSPOSE_MAX_ROWS {
+        if source.table.row_count() > dbmaster::data::transpose::TRANSPOSE_MAX_ROWS {
             self.status_message = Some((
-                octa::i18n::t("transpose.too_many_rows").replace(
+                dbmaster::i18n::t("transpose.too_many_rows").replace(
                     "{n}",
-                    &octa::data::transpose::TRANSPOSE_MAX_ROWS.to_string(),
+                    &dbmaster::data::transpose::TRANSPOSE_MAX_ROWS.to_string(),
                 ),
                 std::time::Instant::now(),
             ));
@@ -336,7 +344,7 @@ impl OctaApp {
         snap.apply_edits();
         let source_label = source.result_source_label();
 
-        let table = octa::data::transpose::transpose_table(&snap);
+        let table = dbmaster::data::transpose::transpose_table(&snap);
         let default_search_mode = self.settings.default_search_mode;
         let mut new_tab = crate::app::state::TabState::new(default_search_mode);
         // Only as complete as the table it came from.
@@ -346,7 +354,7 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.custom_tab_label = Some(format!(
             "{} - {source_label}",
-            octa::i18n::t("transpose.tab_label")
+            dbmaster::i18n::t("transpose.tab_label")
         ));
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
@@ -365,7 +373,7 @@ impl OctaApp {
         if source.table.col_count() == 0 {
             return;
         }
-        let rows = octa::data::row_compare::rows_to_compare(
+        let rows = dbmaster::data::row_compare::rows_to_compare(
             &source.table,
             &source.table_state.selected_rows,
         );
@@ -377,7 +385,7 @@ impl OctaApp {
         snap.apply_edits();
         let source_label = source.result_source_label();
 
-        let table = octa::data::row_compare::compare_rows(&snap, &rows);
+        let table = dbmaster::data::row_compare::compare_rows(&snap, &rows);
         let default_search_mode = self.settings.default_search_mode;
         let mut new_tab = crate::app::state::TabState::new(default_search_mode);
         // Only as complete as the table it came from.
@@ -385,9 +393,9 @@ impl OctaApp {
         new_tab.table = table;
         new_tab.custom_tab_label = Some(format!(
             "{} - {source_label}",
-            octa::i18n::t("row_compare.tab_label")
+            dbmaster::i18n::t("row_compare.tab_label")
         ));
-        new_tab.tab_hint = Some(octa::i18n::t("row_compare.tab_hint"));
+        new_tab.tab_hint = Some(dbmaster::i18n::t("row_compare.tab_hint"));
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
     }
@@ -397,14 +405,14 @@ impl OctaApp {
     /// blank tab Octa starts with when that is the active one, else a new tab
     /// (`blank_or_new_tab`); pushing unconditionally left two "Untitled" tabs.
     pub(crate) fn open_new_table_tab(&mut self, cols: usize, rows: usize) {
-        let mut table = octa::data::DataTable::empty();
+        let mut table = dbmaster::data::DataTable::empty();
         table.columns = (1..=cols)
-            .map(|i| octa::data::ColumnInfo {
+            .map(|i| dbmaster::data::ColumnInfo {
                 name: format!("col{i}"),
                 data_type: "Utf8".to_string(),
             })
             .collect();
-        table.rows = vec![vec![octa::data::CellValue::Null; cols]; rows];
+        table.rows = vec![vec![dbmaster::data::CellValue::Null; cols]; rows];
         table.structural_changes = true;
         let idx = self.blank_or_new_tab();
         let tab = &mut self.tabs[idx];
@@ -434,7 +442,7 @@ impl OctaApp {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0);
-        let table = octa::data::sample::sample_table(&snap, n, seed);
+        let table = dbmaster::data::sample::sample_table(&snap, n, seed);
         let rows = table.row_count();
 
         let default_search_mode = self.settings.default_search_mode;
@@ -446,7 +454,7 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.custom_tab_label = Some(format!(
             "{} - {source_label}",
-            octa::i18n::t("sample.tab_label").replace("{n}", &rows.to_string())
+            dbmaster::i18n::t("sample.tab_label").replace("{n}", &rows.to_string())
         ));
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
@@ -456,10 +464,11 @@ impl OctaApp {
     /// named "<label> - <source>", carrying `note`.
     pub(crate) fn push_reshape_tab(
         &mut self,
-        table: octa::data::DataTable,
+        table: dbmaster::data::DataTable,
         label: &str,
         source_label: &str,
         note: PushdownNote,
+        drill: Option<DrillSource>,
     ) {
         let mut new_tab = crate::app::state::TabState::new(self.settings.default_search_mode);
         new_tab.table = table;
@@ -467,6 +476,7 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.custom_tab_label = Some(format!("{label} - {source_label}"));
         new_tab.pushdown_note = Some(note);
+        new_tab.drill = drill;
         new_tab.filter_dirty = true;
         if new_tab.table.row_count() > 0 && new_tab.table.col_count() > 0 {
             new_tab.table_state.selected_cell = Some((0, 0));
@@ -479,17 +489,20 @@ impl OctaApp {
     /// with its unsaved edits, into a new tab "<label> - <source>". On a
     /// database tab with `reason`, the result says it covers the loaded rows
     /// and why, with Load whole table. A file tab passes `None` and gets
-    /// exactly what it got before.
+    /// exactly what it got before. `pivot`: what the result tab remembers of
+    /// a Pivot (Show rows behind this number); the other reshapes pass `None`.
     pub(crate) fn open_reshape_tab_local(
         &mut self,
         sql: &str,
         label: &str,
         failed_key: &str,
         reason: Option<String>,
+        pivot: Option<DrillSpec>,
     ) {
         let Some(source) = self.tabs.get(self.active_tab) else {
             return;
         };
+        let drill = pivot.map(|spec| self.drill_source(spec, None));
         let mut snap = source.table.clone();
         snap.apply_edits();
         let source_label = source.result_source_label();
@@ -498,7 +511,7 @@ impl OctaApp {
             .db_origin
             .as_ref()
             .map(crate::app::pushdown::SourceKey::of);
-        match octa::sql::run_query(&snap, sql) {
+        match dbmaster::sql::run_query(&snap, sql) {
             Ok(outcome) => {
                 let mut new_tab =
                     crate::app::state::TabState::new(self.settings.default_search_mode);
@@ -508,6 +521,7 @@ impl OctaApp {
                 new_tab.custom_tab_label = Some(format!("{label} - {source_label}"));
                 new_tab.partial_source_note = partial;
                 new_tab.loaded_rows_note = reason.zip(origin);
+                new_tab.drill = drill;
                 new_tab.filter_dirty = true;
                 if new_tab.table.row_count() > 0 && new_tab.table.col_count() > 0 {
                     new_tab.table_state.selected_cell = Some((0, 0));
@@ -517,7 +531,7 @@ impl OctaApp {
             }
             Err(e) => {
                 self.status_message = Some((
-                    format!("{}: {e:#}", octa::i18n::t(failed_key)),
+                    format!("{}: {e:#}", dbmaster::i18n::t(failed_key)),
                     std::time::Instant::now(),
                 ));
             }
@@ -529,7 +543,7 @@ impl OctaApp {
     /// dialog) goes to the status line.
     pub(crate) fn open_server_sample_tab(
         &mut self,
-        table: octa::data::DataTable,
+        table: dbmaster::data::DataTable,
         source_label: &str,
         note: String,
     ) {
@@ -540,7 +554,7 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.custom_tab_label = Some(format!(
             "{} - {source_label}",
-            octa::i18n::t("sample.tab_label").replace("{n}", &rows.to_string())
+            dbmaster::i18n::t("sample.tab_label").replace("{n}", &rows.to_string())
         ));
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
@@ -564,10 +578,10 @@ impl OctaApp {
         let mut target = tab.table.clone();
         target.apply_edits();
         if trim {
-            octa::data::trim::trim_string_columns(&mut target);
+            dbmaster::data::trim::trim_string_columns(&mut target);
         }
         if headers {
-            octa::data::trim::clean_headers(&mut target);
+            dbmaster::data::trim::clean_headers(&mut target);
         }
         tab.table.apply_edits();
 
@@ -601,7 +615,7 @@ impl OctaApp {
         tab.filter_dirty = true;
 
         self.status_message = Some((
-            octa::i18n::t("tidyup.done").replace("{n}", &changed.to_string()),
+            dbmaster::i18n::t("tidyup.done").replace("{n}", &changed.to_string()),
             std::time::Instant::now(),
         ));
     }
@@ -625,7 +639,7 @@ impl OctaApp {
         };
         if source.table.col_count() == 0 {
             self.status_message = Some((
-                octa::i18n::t("msg.needs_columns"),
+                dbmaster::i18n::t("msg.needs_columns"),
                 std::time::Instant::now(),
             ));
             return;
@@ -636,11 +650,11 @@ impl OctaApp {
         let source_label = source.result_source_label();
 
         let report =
-            match octa::data::quality::build_quality_report(&snap, self.settings.shape_detail) {
+            match dbmaster::data::quality::build_quality_report(&snap, self.settings.shape_detail) {
                 Ok(r) => r,
                 Err(e) => {
                     self.status_message = Some((
-                        octa::i18n::t("msg.quality_failed").replace("{error}", &format!("{e:#}")),
+                        dbmaster::i18n::t("msg.quality_failed").replace("{error}", &format!("{e:#}")),
                         std::time::Instant::now(),
                     ));
                     return;
@@ -653,28 +667,28 @@ impl OctaApp {
     /// or server. The notes go on the main tab only.
     pub(crate) fn push_quality_tabs(
         &mut self,
-        report: octa::data::quality::QualityReport,
+        report: dbmaster::data::quality::QualityReport,
         source_label: &str,
         partial_source_note: Option<(usize, Option<usize>)>,
         pushdown_note: Option<PushdownNote>,
     ) {
         // Header tooltips: one localized hint per report column, in the same
         // order the engine emitted them.
-        let header_tooltips: Vec<String> = octa::data::quality::quality_column_hint_keys()
+        let header_tooltips: Vec<String> = dbmaster::data::quality::quality_column_hint_keys()
             .iter()
-            .map(|k| octa::i18n::t(k))
+            .map(|k| dbmaster::i18n::t(k))
             .collect();
 
         // Cell tooltips: the two verdict columns hold a short label standing
         // for a judgement, so hovering one says what that judgement means and
         // what to do about it. Every other column is empty here.
         let cell_tooltips: Vec<std::collections::HashMap<String, String>> =
-            octa::data::quality::quality_column_value_hint_keys()
+            dbmaster::data::quality::quality_column_value_hint_keys()
                 .iter()
                 .map(|legend| {
                     legend
                         .iter()
-                        .map(|(value, key)| ((*value).to_string(), octa::i18n::t(key)))
+                        .map(|(value, key)| ((*value).to_string(), dbmaster::i18n::t(key)))
                         .collect()
                 })
                 .collect();
@@ -699,9 +713,9 @@ impl OctaApp {
         // column header explains how it is arrived at.
         new_tab.custom_tab_label = Some(format!(
             "{} {overall}/100 - {source_label}",
-            octa::i18n::t("quality.tab_label")
+            dbmaster::i18n::t("quality.tab_label")
         ));
-        new_tab.tab_hint = Some(octa::i18n::t("quality.overall_explained"));
+        new_tab.tab_hint = Some(dbmaster::i18n::t("quality.overall_explained"));
         self.tabs.push(new_tab);
         let main_tab = self.tabs.len() - 1;
 
@@ -717,11 +731,11 @@ impl OctaApp {
             tab.table.source_path = None;
             tab.table.format_name = None;
             tab.table_state.header_tooltips =
-                section.hint_keys.iter().map(|k| octa::i18n::t(k)).collect();
-            tab.tab_hint = Some(octa::i18n::t(&section.intro_key));
+                section.hint_keys.iter().map(|k| dbmaster::i18n::t(k)).collect();
+            tab.tab_hint = Some(dbmaster::i18n::t(&section.intro_key));
             tab.custom_tab_label = Some(format!(
                 "{} - {source_label}",
-                octa::i18n::t(&section.title_key)
+                dbmaster::i18n::t(&section.title_key)
             ));
             self.tabs.push(tab);
         }
@@ -729,9 +743,9 @@ impl OctaApp {
 
         let score = format!(
             "{}: {}/100. {}",
-            octa::i18n::t("quality.overall"),
+            dbmaster::i18n::t("quality.overall"),
             overall,
-            octa::i18n::t("quality.overall_explained")
+            dbmaster::i18n::t("quality.overall_explained")
         );
         self.status_message = Some((
             if section_count == 0 {
@@ -741,7 +755,7 @@ impl OctaApp {
                 // sentence, not a bare number, so no second one is added.
                 format!(
                     "{score} {}",
-                    octa::i18n::t("quality.sections_added")
+                    dbmaster::i18n::t("quality.sections_added")
                         .replace("{n}", &section_count.to_string())
                 )
             },
@@ -754,7 +768,7 @@ impl OctaApp {
     pub(crate) fn open_correlation_tab(
         &mut self,
         ctx: &egui::Context,
-        method: octa::data::correlation::CorrMethod,
+        method: dbmaster::data::correlation::CorrMethod,
     ) {
         match self.active_server_source() {
             Some(src) => self.start_pushdown(ctx, PushdownKind::Correlation(method), src),
@@ -765,14 +779,14 @@ impl OctaApp {
     /// Correlation over the rows this tab holds (with its unsaved edits).
     pub(crate) fn open_correlation_tab_local(
         &mut self,
-        method: octa::data::correlation::CorrMethod,
+        method: dbmaster::data::correlation::CorrMethod,
     ) {
         let Some(source) = self.tabs.get(self.active_tab) else {
             return;
         };
         if source.table.col_count() == 0 {
             self.status_message = Some((
-                octa::i18n::t("msg.needs_columns"),
+                dbmaster::i18n::t("msg.needs_columns"),
                 std::time::Instant::now(),
             ));
             return;
@@ -782,7 +796,7 @@ impl OctaApp {
         snap.apply_edits();
         let source_label = source.result_source_label();
 
-        let matrix = octa::data::correlation::correlation_matrix(&snap, method);
+        let matrix = dbmaster::data::correlation::correlation_matrix(&snap, method);
         self.push_correlation_tab(matrix, method, &source_label, partial_source_note, None);
     }
 
@@ -790,23 +804,23 @@ impl OctaApp {
     /// A matrix without columns (no numeric columns) only sets a status.
     pub(crate) fn push_correlation_tab(
         &mut self,
-        matrix: octa::data::correlation::CorrMatrix,
-        method: octa::data::correlation::CorrMethod,
+        matrix: dbmaster::data::correlation::CorrMatrix,
+        method: dbmaster::data::correlation::CorrMethod,
         source_label: &str,
         partial_source_note: Option<(usize, Option<usize>)>,
         pushdown_note: Option<PushdownNote>,
     ) {
         if matrix.columns.is_empty() {
             self.status_message = Some((
-                octa::i18n::t("dialog.corr_no_numeric"),
+                dbmaster::i18n::t("dialog.corr_no_numeric"),
                 std::time::Instant::now(),
             ));
             return;
         }
-        let table = octa::data::correlation::matrix_to_table(&matrix);
+        let table = dbmaster::data::correlation::matrix_to_table(&matrix);
         let method_label = match method {
-            octa::data::correlation::CorrMethod::Pearson => octa::i18n::t("dialog.corr_pearson"),
-            octa::data::correlation::CorrMethod::Spearman => octa::i18n::t("dialog.corr_spearman"),
+            dbmaster::data::correlation::CorrMethod::Pearson => dbmaster::i18n::t("dialog.corr_pearson"),
+            dbmaster::data::correlation::CorrMethod::Spearman => dbmaster::i18n::t("dialog.corr_spearman"),
         };
         let default_search_mode = self.settings.default_search_mode;
         let mut new_tab = crate::app::state::TabState::new(default_search_mode);
@@ -818,7 +832,7 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.custom_tab_label = Some(format!(
             "{} ({method_label}) - {source_label}",
-            octa::i18n::t("dialog.corr_tab_label")
+            dbmaster::i18n::t("dialog.corr_tab_label")
         ));
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
@@ -852,8 +866,8 @@ impl OctaApp {
             .map(|c| c.name.clone())
             .unwrap_or_default();
 
-        let outcome = octa::data::distribution_compare::compare_columns(&sa, col_a, &sb, col_b);
-        let table = octa::data::distribution_compare::result_table(&label_a, &label_b, &outcome);
+        let outcome = dbmaster::data::distribution_compare::compare_columns(&sa, col_a, &sb, col_b);
+        let table = dbmaster::data::distribution_compare::result_table(&label_a, &label_b, &outcome);
 
         let default_search_mode = self.settings.default_search_mode;
         let mut new_tab = crate::app::state::TabState::new(default_search_mode);
@@ -862,15 +876,15 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.custom_tab_label = Some(format!(
             "{} - {label_a} / {label_b}",
-            octa::i18n::t("distcmp.tab_label")
+            dbmaster::i18n::t("distcmp.tab_label")
         ));
-        new_tab.tab_hint = Some(octa::i18n::t("distcmp.tab_hint"));
+        new_tab.tab_hint = Some(dbmaster::i18n::t("distcmp.tab_hint"));
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
 
         // The headline is the answer; the status bar says it so it is visible
         // before the reader has parsed the table.
-        if let octa::data::distribution_compare::Outcome::Compared(c) = &outcome {
+        if let dbmaster::data::distribution_compare::Outcome::Compared(c) = &outcome {
             self.status_message = Some((c.headline.sentence(), std::time::Instant::now()));
         }
     }
@@ -903,14 +917,14 @@ impl OctaApp {
             .map(|col| col.name.clone())
             .unwrap_or_default();
 
-        let report = octa::data::referential::check(&sp, parent_col, &sc, child_col);
+        let report = dbmaster::data::referential::check(&sp, parent_col, &sc, child_col);
         let sentence = report.sentence();
         if report.is_clean() {
             self.status_message = Some((sentence, std::time::Instant::now()));
             return;
         }
 
-        let table = octa::data::referential::report_table(&child_label, &report);
+        let table = dbmaster::data::referential::report_table(&child_label, &report);
         let default_search_mode = self.settings.default_search_mode;
         let mut new_tab = crate::app::state::TabState::new(default_search_mode);
         new_tab.table = table;
@@ -918,9 +932,9 @@ impl OctaApp {
         new_tab.table.format_name = None;
         new_tab.custom_tab_label = Some(format!(
             "{} - {child_label} -> {parent_label}",
-            octa::i18n::t("refint.tab_label")
+            dbmaster::i18n::t("refint.tab_label")
         ));
-        new_tab.tab_hint = Some(octa::i18n::t("refint.tab_hint"));
+        new_tab.tab_hint = Some(dbmaster::i18n::t("refint.tab_hint"));
         // The counts do not fit a column, so they ride the tab's notice banner
         // the way the dataset and SQL-dump notices do.
         new_tab.parse_error_banner = Some(sentence.clone());
@@ -949,20 +963,20 @@ impl OctaApp {
             .collect();
         let mut src = source.table.clone();
         src.apply_edits();
-        let rows = octa::data::lookups::breaking_rows(&src, f.key, &deps);
+        let rows = dbmaster::data::lookups::breaking_rows(&src, f.key, &deps);
         let key = src.columns[f.key].name.clone();
         self.push_lookup_breaking_tab(src.clone_with_rows(&rows), &key);
     }
 
     /// Open a Breaking rows tab holding `table`.
-    pub(crate) fn push_lookup_breaking_tab(&mut self, table: octa::data::DataTable, key: &str) {
+    pub(crate) fn push_lookup_breaking_tab(&mut self, table: dbmaster::data::DataTable, key: &str) {
         let mut new_tab = crate::app::state::TabState::new(self.settings.default_search_mode);
         new_tab.table = table;
         new_tab.table.source_path = None;
         new_tab.table.format_name = None;
         new_tab.custom_tab_label =
-            Some(format!("{} - {key}", octa::i18n::t("lookups.breaking_tab")));
-        new_tab.tab_hint = Some(octa::i18n::t("lookups.breaking_tab_hint"));
+            Some(format!("{} - {key}", dbmaster::i18n::t("lookups.breaking_tab")));
+        new_tab.tab_hint = Some(dbmaster::i18n::t("lookups.breaking_tab_hint"));
         self.tabs.push(new_tab);
         self.active_tab = self.tabs.len() - 1;
     }
@@ -988,15 +1002,15 @@ impl OctaApp {
             .collect();
         let mut src = source.table.clone();
         src.apply_edits();
-        let split = octa::data::lookups::split_out(&src, f.key, &deps);
+        let split = dbmaster::data::lookups::split_out(&src, f.key, &deps);
         let key = src.columns[f.key].name.clone();
         self.push_lookup_split_tabs(split, &key);
     }
 
     /// Open the lookup and main tabs of `split`, landing on the lookup.
-    pub(crate) fn push_lookup_split_tabs(&mut self, split: octa::data::lookups::Split, key: &str) {
+    pub(crate) fn push_lookup_split_tabs(&mut self, split: dbmaster::data::lookups::Split, key: &str) {
         let banner = (split.resolved_keys > 0).then(|| {
-            octa::i18n::t("lookups.resolved_banner")
+            dbmaster::i18n::t("lookups.resolved_banner")
                 .replace("{count}", &split.resolved_keys.to_string())
         });
         for (table, label_key, hint_key, banner) in [
@@ -1017,8 +1031,8 @@ impl OctaApp {
             new_tab.table = table;
             new_tab.table.source_path = None;
             new_tab.table.format_name = None;
-            new_tab.custom_tab_label = Some(format!("{} - {key}", octa::i18n::t(label_key)));
-            new_tab.tab_hint = Some(octa::i18n::t(hint_key));
+            new_tab.custom_tab_label = Some(format!("{} - {key}", dbmaster::i18n::t(label_key)));
+            new_tab.tab_hint = Some(dbmaster::i18n::t(hint_key));
             new_tab.parse_error_banner = banner;
             self.tabs.push(new_tab);
         }

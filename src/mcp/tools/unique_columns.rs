@@ -9,7 +9,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::unique_columns::{UniqueAnalysis, find_unique_columns};
+use dbmaster::data::unique_columns::{UniqueAnalysis, find_unique_columns};
 
 use crate::mcp::OctaMcpServer;
 
@@ -48,7 +48,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     let dt = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;
     let analysis = find_unique_columns(&dt, p.max_combo_size.unwrap_or(1));
     Ok(analysis_to_json(&analysis))

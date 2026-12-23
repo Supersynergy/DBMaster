@@ -1,6 +1,6 @@
 //! "Hash columns" dialog: append one column holding a hex digest of the chosen
 //! columns, in the chosen order, whatever their types. The work is
-//! `octa::data::transform::hash_columns`, shared with the MCP tool and the
+//! `dbmaster::data::transform::hash_columns`, shared with the MCP tool and the
 //! CLI action.
 //!
 //! On a live-database tab that does not hold every row (and runs analyses on
@@ -14,11 +14,11 @@ use std::time::Instant;
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::transform::hash_columns::{self as engine, HashColumnsAlgo, HashColumnsSpec};
-use octa::db::pushdown::derived::ServerColumn;
-use octa::db::pushdown::hash::ServerHash;
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::transform::hash_columns::{self as engine, HashColumnsAlgo, HashColumnsSpec};
+use dbmaster::db::pushdown::derived::ServerColumn;
+use dbmaster::db::pushdown::hash::ServerHash;
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -138,7 +138,7 @@ impl OctaApp {
         p.task = Some(self.spawn_server_task(
             src.conn.clone(),
             t("hashcols.title"),
-            move |c, stop| octa::db::pushdown::hash::preview(c, &src, &h, PREVIEW_ROWS, stop),
+            move |c, stop| dbmaster::db::pushdown::hash::preview(c, &src, &h, PREVIEW_ROWS, stop),
         ));
         ctx.request_repaint();
     }
@@ -211,7 +211,7 @@ pub(crate) fn render_hash_columns_dialog(app: &mut OctaApp, ctx: &egui::Context)
         egui::Panel::bottom("hash_columns_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     let b = ui.add_enabled(ready, egui::Button::new(t("hashcols.apply")));
                     if b.clicked() {
                         apply = true;
@@ -245,7 +245,7 @@ pub(crate) fn render_hash_columns_dialog(app: &mut OctaApp, ctx: &egui::Context)
                         .color(ui.visuals().weak_text_color()),
                 );
                 if on_server {
-                    octa::ui::message::partial_note_label(ui, &t("hashcols.server_intro"));
+                    dbmaster::ui::message::partial_note_label(ui, &t("hashcols.server_intro"));
                 }
                 ui.add_space(6.0);
 
@@ -254,7 +254,7 @@ pub(crate) fn render_hash_columns_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     .on_hover_text(t("hashcols.columns_hint"));
                 let mut action: Option<(usize, i32)> = None; // (position, -1 up / 1 down / 0 remove)
                 for (pos, &c) in st.spec.columns.iter().enumerate() {
-                    octa::ui::control_row::control_row(ui, |ui| {
+                    dbmaster::ui::control_row::control_row(ui, |ui| {
                         ui.label(format!("{}. {}", pos + 1, col_names[c]));
                         if ui
                             .add_enabled(pos > 0, egui::Button::new("^").small())
@@ -311,7 +311,7 @@ pub(crate) fn render_hash_columns_dialog(app: &mut OctaApp, ctx: &egui::Context)
                 }
 
                 ui.add_space(8.0);
-                octa::ui::control_row::control_grid(ui, "hash_columns_grid", |ui| {
+                dbmaster::ui::control_row::control_grid(ui, "hash_columns_grid", |ui| {
                     ui.label(t("hashcols.algo"))
                         .on_hover_text(t("hashcols.algo_hint"));
                     egui::ComboBox::from_id_salt("hash_columns_algo")
@@ -373,13 +373,13 @@ pub(crate) fn render_hash_columns_dialog(app: &mut OctaApp, ctx: &egui::Context)
                                 .on_hover_text(input.as_str());
                             }
                         }
-                        Some(Err(e)) => octa::ui::message::selectable_message(
+                        Some(Err(e)) => dbmaster::ui::message::selectable_message(
                             ui,
                             ui.visuals().error_fg_color,
                             &format!("{} {e}", t("hashcols.preview_failed")),
                         ),
                         None => {
-                            octa::ui::control_row::control_row(ui, |ui| {
+                            dbmaster::ui::control_row::control_row(ui, |ui| {
                                 ui.spinner();
                                 ui.weak(t("hashcols.preview_loading"));
                             });

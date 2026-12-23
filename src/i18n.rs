@@ -1,9 +1,9 @@
 //! Lightweight internationalisation for the GUI.
 //!
-//! Octa is a single package that is both a library (`octa::ui`,
-//! `octa::view_modes` live here) and a binary (`src/app`, `src/main`). UI
+//! Octa is a single package that is both a library (`dbmaster::ui`,
+//! `dbmaster::view_modes` live here) and a binary (`src/app`, `src/main`). UI
 //! strings live on *both* sides of that split, so the translation lookup lives
-//! in the library and the binary calls it through `octa::i18n::t`. That avoids
+//! in the library and the binary calls it through `dbmaster::i18n::t`. That avoids
 //! the macro/crate-split complications a derive-based i18n crate would hit
 //! here.
 //!

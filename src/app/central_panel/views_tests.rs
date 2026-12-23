@@ -1,14 +1,14 @@
 //! The chart view's buttons, clicked the way a user clicks them.
 
 use super::*;
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 /// Two years of monthly sales, as a line chart tab.
 fn app() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let mut table = DataTable::empty();
     table.columns = vec![
@@ -39,8 +39,8 @@ fn app() -> OctaApp {
     tab.table = table;
     tab.is_chart_tab = true;
     tab.view_mode = ViewMode::Chart;
-    tab.chart_config = octa::data::chart::ChartConfig {
-        kind: octa::data::chart::ChartKind::Line,
+    tab.chart_config = dbmaster::data::chart::ChartConfig {
+        kind: dbmaster::data::chart::ChartKind::Line,
         x_col: Some(0),
         y_cols: vec![1],
         ..Default::default()
@@ -90,7 +90,7 @@ fn seasonality_opens_the_numbers_and_a_chart_of_them() {
     let ctx = egui::Context::default();
     frame(&mut app, &ctx, vec![]);
     let texts = frame(&mut app, &ctx, vec![]);
-    let label = octa::i18n::t("chart.seasonality_to_table");
+    let label = dbmaster::i18n::t("chart.seasonality_to_table");
     let (_, rect) = texts
         .iter()
         .find(|(t, _)| *t == label)
@@ -179,7 +179,7 @@ fn hidden_column_buttons_restore_only_the_clicked_column() {
 
 #[test]
 fn entering_a_target_line_in_the_chart_leaves_source_and_forecast_settings_alone() {
-    use octa::i18n::t;
+    use dbmaster::i18n::t;
 
     let mut app = app();
     let ctx = egui::Context::default();

@@ -458,7 +458,7 @@ fn cancelling_stops_a_program_that_is_still_running() {
 
 #[test]
 fn a_profiles_program_path_is_its_own_and_never_the_global_url() {
-    use octa::ui::settings::{AppSettings, ChatProviderKind, chat_profiles};
+    use dbmaster::ui::settings::{AppSettings, ChatProviderKind, chat_profiles};
     let mut settings = AppSettings::default();
     chat_profiles::ensure_profiles(&mut settings);
     let mut profile = chat_profiles::active_profile(&settings).clone();

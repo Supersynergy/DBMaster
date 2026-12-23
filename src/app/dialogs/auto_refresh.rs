@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use egui::RichText;
 
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -28,7 +28,7 @@ pub(crate) fn render_auto_refresh_dialog(app: &mut OctaApp, ctx: &egui::Context)
     if d.tab >= app.tabs.len() {
         return;
     }
-    let t = octa::i18n::t;
+    let t = dbmaster::i18n::t;
     let engine = app.tab_db_engine(d.tab);
     let billed = engine.is_some_and(is_billed);
     let warn = engine.filter(|e| billed && !app.billed_warned.contains(e));
@@ -70,7 +70,7 @@ pub(crate) fn render_auto_refresh_dialog(app: &mut OctaApp, ctx: &egui::Context)
             return;
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 ui.label(t("live.interval"))
                     .on_hover_text(t("live.interval_hint"));
                 ui.add(egui::TextEdit::singleline(&mut d.buf).desired_width(80.0))
@@ -87,7 +87,7 @@ pub(crate) fn render_auto_refresh_dialog(app: &mut OctaApp, ctx: &egui::Context)
                 ui.label(t("live.billed_warning").replace("{engine}", e.label()));
             }
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 let why = match verdict {
                     Ok(_) => String::new(),
                     Err(Some(min)) => {

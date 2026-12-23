@@ -1,7 +1,7 @@
 mod common;
 
 use common::{ensure_fixtures, fixture_path};
-use octa::formats::FormatRegistry;
+use dbmaster::formats::FormatRegistry;
 
 #[test]
 fn test_open_csv() {
@@ -283,7 +283,7 @@ fn test_roundtrip_ods() {
     // No fixture on disk — synthesise a small table, write it via OdsReader,
     // read it back. Confirms the hand-rolled ODS XML round-trips through
     // calamine.
-    use octa::data::{CellValue, ColumnInfo, DataTable};
+    use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
     let reg = FormatRegistry::new();
     let ods_reader = reg
@@ -414,4 +414,31 @@ fn test_open_npz_multi_array() {
     assert_eq!(counts.columns[0].data_type, "Int32");
     assert_eq!(counts.row_count(), 3);
     assert_eq!(counts.format_name.as_deref(), Some("NumPy"));
+}
+
+/// A missing file is reported as missing, by name, in every format. Before,
+/// each reader said it its own way: CSV gave a bare "os error 2" without the
+/// path, Excel said it three times, and Parquet advised recompacting the
+/// file's row groups.
+#[test]
+fn a_missing_file_is_named_as_missing_in_every_format() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "gone.csv",
+        "gone.parquet",
+        "gone.xlsx",
+        "gone.json",
+        "gone.duckdb",
+        "gone.csv.gz",
+    ] {
+        let path = dir.path().join(name);
+        let err = dbmaster::formats::read_table_auto(&path, None, u64::MAX).unwrap_err();
+        let text = format!("{err:#}");
+        assert!(
+            text.contains("does not exist") && text.contains(name),
+            "{name}: {text}"
+        );
+        assert!(!text.contains("row group"), "{name}: {text}");
+        assert!(!path.exists(), "reading {name} created it");
+    }
 }

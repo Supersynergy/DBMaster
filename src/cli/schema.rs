@@ -1,4 +1,4 @@
-//! `octa --schema <FILE>` - print column metadata as a small table.
+//! `dbmaster --schema <FILE>` - print column metadata as a small table.
 //!
 //! Always reads the *whole* schema (cheap - it's just the column list,
 //! no row data is touched for binary formats like Parquet). Text formats
@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;

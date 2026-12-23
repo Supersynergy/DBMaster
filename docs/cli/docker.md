@@ -3,7 +3,7 @@
 Octa ships a headless container image for the command-line actions and the
 [MCP server](../mcp/index.md). The GUI is not available inside the container;
 the image is built for automation: running one-shot CLI actions in a pipeline
-or hosting `octa --mcp` as a stdio server.
+or hosting `dbmaster --mcp` as a stdio server.
 
 The same `Dockerfile` works with Podman; swap `docker` for `podman` in every
 command below.
@@ -23,7 +23,7 @@ variant.
 
     Octa bundles DuckDB and SQLite, which compile C/C++ from source. Those
     builds target glibc and are not tested against Alpine's musl libc, so the
-    image is built on a glibc base (`distroless/cc-debian12`) for reliability
+    image is built on a glibc base (`distroless/cc-debian13`) for reliability
     rather than chasing the smallest possible Alpine image.
 
 ## Pull the prebuilt image
@@ -40,11 +40,11 @@ docker pull ghcr.io/thorstenfoltz/octa:0.7.9
 The image is published for `linux/amd64`. A new image is pushed automatically
 with every release, so `latest` always tracks the newest release.
 
-The examples below use `octa` as the image name for brevity. After pulling,
+The examples below use `dbmaster` as the image name for brevity. After pulling,
 either reference `ghcr.io/thorstenfoltz/octa:latest` directly, or tag it once:
 
 ```bash
-docker tag ghcr.io/thorstenfoltz/octa:latest octa
+docker tag ghcr.io/thorstenfoltz/octa:latest dbmaster
 ```
 
 ## Build
@@ -53,23 +53,23 @@ If you want an unreleased build (for example from a branch), build the image
 yourself instead of pulling:
 
 ```bash
-docker build -t octa .
+docker build -t dbmaster .
 ```
 
-The build is a multi-stage build: a `rust:1-bookworm` stage compiles the
+The build is a multi-stage build: a `rust:1-trixie` stage compiles the
 release binary (this is the slow part - DuckDB is compiled from source), then
 the binary is copied into the distroless runtime stage.
 
 ## Run a one-shot CLI action
 
 Mount a directory of data files and pass any CLI flag. The container's
-entrypoint is the `octa` binary, so flags go straight after the image name:
+entrypoint is the `dbmaster` binary, so flags go straight after the image name:
 
 ```bash
-docker run --rm -v "$PWD:/data" octa --schema /data/file.parquet
-docker run --rm -v "$PWD:/data" octa --describe /data/sales.csv
-docker run --rm -v "$PWD:/data" octa --sql "SELECT COUNT(*) FROM data" /data/sales.csv
-docker run --rm -v "$PWD:/data" octa --convert /data/in.csv /data/out.parquet
+docker run --rm -v "$PWD:/data" dbmaster --schema /data/file.parquet
+docker run --rm -v "$PWD:/data" dbmaster --describe /data/sales.csv
+docker run --rm -v "$PWD:/data" dbmaster --sql /data/sales.csv -q "SELECT COUNT(*) FROM data"
+docker run --rm -v "$PWD:/data" dbmaster --convert /data/in.csv /data/out.parquet
 ```
 
 `--rm` cleans up the container after the action finishes. `-v "$PWD:/data"`
@@ -77,7 +77,7 @@ makes the current directory available inside the container at `/data`.
 
 !!! warning "Writing output as a non-root user"
 
-    The container runs as the non-root user `octa` (uid 65532), not root.
+    The container runs as the non-root user `dbmaster` (uid 65532), not root.
     Read-only actions (`--schema`, `--describe`, `--sql`, `--mcp`, ...) work
     against any mounted directory the host makes readable. Actions that
     **write** back to a mounted directory (`--convert`, `--sql-write-to`, or
@@ -88,8 +88,21 @@ makes the current directory available inside the container at `/data`.
 
     ```bash
     docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" \
-      octa --convert /data/in.csv /data/out.parquet
+      dbmaster --convert /data/in.csv /data/out.parquet
     ```
+
+## Text recognition
+
+The models that read scanned PDFs and pictures go into the settings folder,
+`/config` in this image. Mount a volume there, download the models into it
+once, and mount it on every run that reads such files:
+
+```bash
+docker run --rm -v octa-config:/config dbmaster --download-ocr-models
+docker run --rm -v octa-config:/config -v "$PWD:/data" dbmaster --head /data/scan.pdf
+```
+
+See [`--download-ocr-models`](ocr-models.md).
 
 ## Run the MCP server
 
@@ -97,7 +110,7 @@ The MCP server speaks JSON-RPC over stdio, so it needs an interactive stdin
 (`-i`):
 
 ```bash
-docker run --rm -i -v "$PWD:/data" octa --mcp
+docker run --rm -i -v "$PWD:/data" dbmaster --mcp
 ```
 
 Point your MCP client at that command. A minimal client config:
@@ -105,9 +118,9 @@ Point your MCP client at that command. A minimal client config:
 ```json
 {
   "mcpServers": {
-    "octa": {
+    "dbmaster": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "-v", "/abs/path/to/data:/data", "octa", "--mcp"]
+      "args": ["run", "--rm", "-i", "-v", "/abs/path/to/data:/data", "dbmaster", "--mcp"]
     }
   }
 }
@@ -121,22 +134,22 @@ list and caps.
 
 The container is the easiest way to give [Claude
 Code](https://claude.com/claude-code) the Octa MCP tools **without installing
-Octa**. You do not need the Rust toolchain or an `octa` binary on your `PATH`,
+Octa**. You do not need the Rust toolchain or an `dbmaster` binary on your `PATH`,
 only Docker and the image built above. Claude Code launches the container as a
 stdio MCP server and talks to it over stdin/stdout.
 
 Register it with one command:
 
 ```bash
-claude mcp add octa -s user -- docker run --rm -i -v /ABS/PATH/TO/DATA:/data octa --mcp
+claude mcp add dbmaster -s user -- docker run --rm -i -v /ABS/PATH/TO/DATA:/data dbmaster --mcp
 ```
 
 Everything after `--` is the exact command Claude Code runs for the server. The
-trailing `octa` is the **image tag** (from `docker build -t octa .`), not a
+trailing `dbmaster` is the **image tag** (from `docker build -t dbmaster .`), not a
 local binary; `--mcp` is the flag passed to the binary inside the image.
 
 Then start Claude Code and run `/mcp` (or `claude mcp list`) to confirm the
-server connected. Ask something like *"use octa to show the schema of
+server connected. Ask something like *"use dbmaster to show the schema of
 /data/sales.parquet"*.
 
 The flags matter:
@@ -158,14 +171,14 @@ not spawn new containers.
     path are identical:
 
     ```bash
-    claude mcp add octa -s user -- docker run --rm -i \
-      -v /home/me/data:/home/me/data octa --mcp
+    claude mcp add dbmaster -s user -- docker run --rm -i \
+      -v /home/me/data:/home/me/data dbmaster --mcp
     ```
 
 **Scopes.** `-s local` (default) registers it for the current project only;
 `-s project` writes a committable `.mcp.json` you can share with your team;
 `-s user` makes it available across all your projects. Inspect or remove it with
-`claude mcp get octa` / `claude mcp remove octa`.
+`claude mcp get dbmaster` / `claude mcp remove dbmaster`.
 
 The equivalent `.mcp.json` entry (what `-s project` writes) is the same generic
 config shown above under [Run the MCP server](#run-the-mcp-server).
@@ -175,17 +188,17 @@ config shown above under [Run the MCP server](#run-the-mcp-server).
 Identical commands, `podman` instead of `docker`:
 
 ```bash
-podman build -t octa .
-podman run --rm -i -v "$PWD:/data" octa --mcp
+podman build -t dbmaster .
+podman run --rm -i -v "$PWD:/data" dbmaster --mcp
 ```
 
 ## Image contents
 
-- `/usr/local/bin/octa` - the binary (entrypoint).
-- `/usr/share/octa/` - `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`, and
+- `/usr/local/bin/dbmaster` - the binary (entrypoint).
+- `/usr/share/dbmaster/` - `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`, and
   the `licenses/` directory, mirroring what `install.sh` ships.
-- The container runs as the non-root user `octa` (uid 65532) with home
-  `/home/octa`, not root.
+- The container runs as the non-root user `dbmaster` (uid 65532) with home
+  `/home/dbmaster`, not root.
 
 ## Persisting settings and connections
 
@@ -195,11 +208,11 @@ database connections, the MCP row and cell caps, chat profiles. The image sets
 survive the container:
 
 ```bash
-mkdir -p ./octa-config
+mkdir -p ./dbmaster-config
 docker run --rm -i \
-  -v "$PWD/octa-config:/config" \
+  -v "$PWD/dbmaster-config:/config" \
   -v "$PWD:/data" \
-  octa --mcp
+  dbmaster --mcp
 ```
 
 Without the mount the container still works; the settings simply do not
@@ -209,11 +222,11 @@ You can provision connections from the host, into that same directory, before
 starting the server:
 
 ```bash
-docker run --rm -v "$PWD/octa-config:/config" -e S3_KEY octa \
+docker run --rm -v "$PWD/dbmaster-config:/config" -e S3_KEY dbmaster \
   --add-connection 'kind=s3,name=prod,bucket=my-bucket,region=eu-central-1' \
   --secret-env S3_KEY
 
-docker run --rm -v "$PWD/octa-config:/config" octa --list-connections
+docker run --rm -v "$PWD/dbmaster-config:/config" dbmaster --list-connections
 ```
 
 `--secret-env` names an environment variable rather than taking the secret as

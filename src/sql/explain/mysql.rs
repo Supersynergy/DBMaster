@@ -143,7 +143,7 @@ fn classify_tree_step(step: &str) -> (StepKind, Option<String>, String) {
 /// through without adding a step.
 pub fn parse_json(json: &str) -> Result<Vec<PlanStep>> {
     let v: Value =
-        serde_json::from_str(json).context("MySQL returned a plan Octa could not read")?;
+        serde_json::from_str(json).context("MySQL returned a plan DBMaster could not read")?;
     let mut out = Vec::new();
     walk(&v, 0, &mut out);
     Ok(out)

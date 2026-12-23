@@ -17,7 +17,15 @@ pub const DESCRIPTION: &str = "Run one SQL statement on a saved live-database co
 MySQL/MariaDB, or SQL Server - not DuckDB SQL). SELECTs return `{schema, rows, ...}` like \
 `read_table` (the `limit` param caps the response). Mutations (INSERT/UPDATE/DELETE/DDL) \
 return `{rows_affected}` and are refused unless the connection's \"Allow writes\" switch is \
-on; without it only statements starting with SELECT, WITH, SHOW, DESCRIBE or EXPLAIN run. Only the rows the response returns are fetched, so aggregate in SQL to cover a large table. Pass explain: true to get the query plan instead of running the query.";
+on; without it only statements starting with SELECT, WITH, SHOW, DESCRIBE or EXPLAIN run. Only the rows the response returns are fetched, so aggregate in SQL to cover a large table. Pass explain: true to get the query plan instead of running the query. Cassandra takes \
+CQL (no joins, filters only on key columns). MongoDB has no SQL: it answers only \
+`SELECT * FROM \"db\".\"collection\" [LIMIT n]` (top-level fields as columns, nested values as \
+JSON text); to filter or join a collection, map it in a library and use `run_sql`. Google \
+Firestore answers the same way (`SELECT * FROM \"(default)\".\"collection\"`). Elasticsearch \
+and OpenSearch run their own SQL, which only reads (an index is a table under the schema \
+`main`). Amazon DynamoDB runs PartiQL, writes included. Azure Cosmos DB runs its NoSQL \
+query language, which only reads, on the container named after FROM (`SELECT * FROM orders \
+o`).";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct Params {
@@ -39,28 +47,28 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let conn = ctx.find_db_connection(&p.connection)?;
     if p.explain {
         let mut c = ctx.db_connect(&conn)?;
-        let mut out = super::plan_json(&octa::sql::explain::explain_db(&mut *c, &p.sql)?);
+        let mut out = super::plan_json(&dbmaster::sql::explain::explain_db(&mut *c, &p.sql)?);
         out["connection"] = json!(conn.name);
         return Ok(out);
     }
     if ctx.read_only {
-        let why = if octa::sql::is_mutation(&p.sql) {
+        let why = if dbmaster::sql::is_mutation(&p.sql) {
             Some("The statement changes data.".to_string())
         } else {
-            octa::db::write_risk(conn.engine, &p.sql)
+            dbmaster::db::write_risk(conn.engine, &p.sql)
         };
         if let Some(why) = why {
             anyhow::bail!(
-                "Octa did not send this to '{}', because database writes are off for this session \
+                "DBMaster did not send this to '{}', because database writes are off for this session \
                  (a read-only MCP server or a chat profile without \"Allow writes\"). {why}",
                 conn.name
             );
         }
     }
-    octa::db::ensure_write_allowed(&conn, Some(&p.sql))?;
-    if octa::sql::is_mutation(&p.sql) {
+    dbmaster::db::ensure_write_allowed(&conn, Some(&p.sql))?;
+    if dbmaster::sql::is_mutation(&p.sql) {
         let mut c = ctx.db_connect(&conn)?;
-        let affected = octa::db::with_identifier_fix(conn.engine, &p.sql, |s| c.execute(s)).0?;
+        let affected = dbmaster::db::with_identifier_fix(conn.engine, &p.sql, |s| c.execute(s)).0?;
         return Ok(json!({
             "kind": "mutation",
             "connection": conn.name,

@@ -45,8 +45,9 @@ MCP tool.
 
     ---
 
-    Browse S3, Azure, GCS, SFTP and WebDAV, twelve live database engines and
-    REST APIs in a sidebar, and open what you find like a local file.
+    Browse S3, Azure, GCS, SFTP, WebDAV and Hugging Face, twenty-two live
+    database engines and REST APIs in a sidebar, and open what you find like a
+    local file.
 
     [:octicons-arrow-right-24: Connect](guide/connect/index.md)
 
@@ -136,7 +137,7 @@ MCP tool.
 
     ---
 
-    Every job that makes sense headless is an `octa --flag`, with TSV, CSV
+    Every job that makes sense headless is an `dbmaster --flag`, with TSV, CSV
     or JSON output for pipelines.
 
     [:octicons-arrow-right-24: Command line](cli/index.md)
@@ -145,7 +146,7 @@ MCP tool.
 
     ---
 
-    `octa --mcp` lets Claude Desktop, Claude Code or any MCP client read,
+    `dbmaster --mcp` lets Claude Desktop, Claude Code or any MCP client read,
     query and (if you allow it) edit your local files.
 
     [:octicons-arrow-right-24: MCP server](mcp/index.md)

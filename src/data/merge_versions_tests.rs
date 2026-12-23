@@ -1,5 +1,6 @@
 //! Unit tests for [`merge_versions`](super). Included via `#[path]`.
 
+use super::merge_versions_impl::merge;
 use super::*;
 
 fn table(headers: &[&str], rows: &[&[&str]]) -> DataTable {
@@ -212,4 +213,207 @@ fn three_way_version_merge_preserves_identity_across_reordered_control_text_keys
             ["Nord", "Lager\u{1f}Tor", "22", "B1"]
         ]
     );
+}
+
+#[test]
+fn verified_merge_pairs_only_identical_composite_keys() {
+    let a = table(
+        &["id", "slot", "v"],
+        &[
+            &["01", "x", "padding"],
+            &[" 1", "x", "space"],
+            &["1\u{1f}2", "3", "left"],
+            &["1", "2\u{1f}3", "right"],
+        ],
+    );
+    let b = table(
+        &["slot", "v", "id"],
+        &[
+            &["2\u{1f}3", "right", "1"],
+            &["3", "left", "1\u{1f}2"],
+            &["x", "space", " 1"],
+            &["x", "padding", "01"],
+            &["x", "new", "1"],
+        ],
+    );
+    let r = merge::<true>(None, &[&a, &b], &["id".into(), "slot".into()]).unwrap();
+    assert_eq!(
+        r.status,
+        [
+            RowStatus::Unchanged,
+            RowStatus::Unchanged,
+            RowStatus::Unchanged,
+            RowStatus::Unchanged,
+            RowStatus::Added,
+        ]
+    );
+    assert!(r.conflicts.is_empty());
+}
+
+#[test]
+fn verified_merge_keys_keep_types_and_the_full_integer_range() {
+    let mut a = table(&["id"], &[&["7"]]);
+    let mut b = a.clone();
+    b.rows[0][0] = CellValue::Int(7);
+    assert_eq!(
+        merge::<true>(None, &[&a, &b], &id()).unwrap().status,
+        [RowStatus::Added; 2]
+    );
+
+    a.columns[0].data_type = "Int64".into();
+    a.rows = vec![
+        vec![CellValue::Int(i64::MAX - 1)],
+        vec![CellValue::Int(i64::MAX)],
+    ];
+    b = a.clone();
+    b.rows.reverse();
+    assert_eq!(
+        merge::<true>(None, &[&a, &b], &id()).unwrap().status,
+        [RowStatus::Unchanged; 2]
+    );
+
+    a.columns[0].data_type = "UInt64".into();
+    a.rows = vec![
+        vec![CellValue::String((u64::MAX - 1).to_string())],
+        vec![CellValue::String(u64::MAX.to_string())],
+    ];
+    b = a.clone();
+    b.rows.reverse();
+    let r = merge::<true>(None, &[&a, &b], &id()).unwrap();
+    assert_eq!(r.status, [RowStatus::Unchanged; 2]);
+    assert_eq!(r.finish().unwrap().rows, a.rows);
+    for invalid in [
+        CellValue::Int(-1),
+        CellValue::String("01".into()),
+        CellValue::String("18446744073709551616".into()),
+    ] {
+        b.rows[0][0] = invalid;
+        assert!(merge::<true>(None, &[&a, &b], &id()).is_err());
+    }
+}
+
+#[test]
+fn verified_merge_keeps_all_typed_value_options_and_uses_float_bits() {
+    let mut base = table(
+        &["id", "v", "float", "only_original"],
+        &[&["1", "", "", "x"]],
+    );
+    base.columns[2].data_type = "Float64".into();
+    let nan = f64::from_bits(0x7ff8_0000_0000_0001);
+    base.rows[0][2] = CellValue::Float(nan);
+    let mut left = base.clone();
+    left.rows[0][1] = CellValue::Null;
+    let mut right = base.clone();
+    right.rows[0][1] = CellValue::Int(0);
+    right.rows[0][2] = CellValue::Float(f64::from_bits(nan.to_bits() + 1));
+    right.columns.pop();
+    right.rows[0].pop();
+    let mut merged = merge::<true>(Some(&base), &[&left, &right, &base], &id()).unwrap();
+    assert_eq!(merged.status, [RowStatus::Conflict]);
+    assert_eq!(merged.table.columns.len(), 3); // original-column deletion still wins
+    assert_eq!(merged.unresolved(), 1);
+    let ConflictKind::Cell { options, .. } = &merged.conflicts[0].kind else {
+        panic!("typed cell conflict expected");
+    };
+    assert_eq!(
+        options.iter().map(|o| &o.value).collect::<Vec<_>>(),
+        [
+            &CellValue::Null,
+            &CellValue::Int(0),
+            &CellValue::String(String::new())
+        ]
+    );
+    merged.prefer_all(2);
+    let finished = merged.finish().unwrap();
+    assert_eq!(finished.rows[0][1], CellValue::String(String::new()));
+    let CellValue::Float(value) = finished.rows[0][2] else {
+        panic!("native float expected");
+    };
+    assert_eq!(value.to_bits(), nan.to_bits() + 1);
+}
+
+#[test]
+fn verified_merge_rejects_bad_identity_and_incomplete_or_incompatible_sources() {
+    let input = table(&["id", "v"], &[&["1", "a"], &["2", "b"]]);
+    let mut other = input.clone();
+    other.columns[0].data_type = "LargeUtf8".into();
+    assert!(merge::<true>(None, &[&input, &other], &id()).is_ok());
+    assert!(merge::<true>(None, &[&input, &other], &[]).is_err());
+    assert!(merge::<true>(None, &[&input, &other], &["id".into(), "id".into()]).is_err());
+    assert!(merge::<true>(None, &[&input, &other], &["ID".into()]).is_err());
+
+    other.total_rows = Some(3);
+    assert!(merge::<true>(Some(&other), &[&input], &id()).is_err());
+    other.total_rows = None;
+    other.row_offset = 1;
+    assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+    other.row_offset = 0;
+
+    other.columns[1].data_type = "Int64".into();
+    assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+    other.columns[1] = other.columns[0].clone();
+    assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+    other.columns[1].clone_from(&input.columns[1]);
+
+    for invalid in [
+        CellValue::Null,
+        CellValue::Float(1.0),
+        CellValue::String(" \t".into()),
+    ] {
+        other.rows[1][0] = invalid;
+        assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+    }
+    other.rows[1][0] = other.rows[0][0].clone();
+    assert!(merge::<true>(None, &[&input, &other], &id()).is_err());
+}
+
+#[test]
+fn legacy_merge_still_pairs_duplicate_keys_by_occurrence_and_compares_display() {
+    let mut a = table(&["id", "v"], &[&["1", ""], &["1", "second"]]);
+    let b = a.clone();
+    a.rows[0][0] = CellValue::Int(1);
+    a.rows[0][1] = CellValue::Null;
+    let r = merge_versions(None, &[&a, &b], &id()).unwrap();
+    assert_eq!(r.status, [RowStatus::Unchanged; 2]);
+    assert!(r.conflicts.is_empty());
+    assert_eq!(r.finish().unwrap().rows, a.rows);
+}
+
+#[test]
+fn verified_merge_distinguishes_a_missing_column_from_null() {
+    let absent = table(&["id"], &[&["1"]]);
+    let empty = table(&["id", "v"], &[&["1", ""]]);
+    let mut null = empty.clone();
+    null.rows[0][1] = CellValue::Null;
+    let r = merge::<true>(Some(&absent), &[&empty, &null, &absent], &id()).unwrap();
+    let ConflictKind::Cell {
+        original,
+        values,
+        options,
+        ..
+    } = &r.conflicts[0].kind
+    else {
+        panic!("typed cell conflict expected");
+    };
+    assert_eq!(*original, None);
+    assert_eq!(
+        *values,
+        [
+            Some(CellValue::String(String::new())),
+            Some(CellValue::Null),
+            None
+        ]
+    );
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0].from, [0]);
+    assert_eq!(options[1].from, [1]);
+}
+
+#[test]
+fn verified_merge_boolean_identity_is_not_text_identity() {
+    let text = table(&["id"], &[&["true"], &["false"]]);
+    let mut typed = text.clone();
+    typed.rows = vec![vec![CellValue::Bool(true)], vec![CellValue::Bool(false)]];
+    let r = merge::<true>(None, &[&text, &typed], &id()).unwrap();
+    assert_eq!(r.status, [RowStatus::Added; 4]);
 }

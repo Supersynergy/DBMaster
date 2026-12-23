@@ -5,15 +5,16 @@
 //! thread holding the plan; the dialog polls the shared progress/result slots
 //! per frame, exactly like the clean-up panel's scan.
 //!
-//! The engine (`octa::data::batch_convert`) is the same one the CLI
+//! The engine (`dbmaster::data::batch_convert`) is the same one the CLI
 //! `--batch-convert` flag and the `batch_convert` MCP tool run.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::batch_convert::{plan_batch, run_batch};
-use octa::ui::settings::{
+use dbmaster::data::batch_convert::{plan_batch, run_batch};
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, remember_dialog_rect, render_write_options, size_dialog_window,
+    zone_rows,
 };
 
 use crate::app::state::{BatchConvertState, OctaApp};
@@ -23,23 +24,10 @@ use std::sync::atomic::Ordering;
 /// How many input paths the dialog lists before summarising the rest.
 const SHOWN_INPUTS: usize = 6;
 
-/// Extensions offered as conversion targets: every registry format that can
-/// actually write, so the picker can never propose an impossible target.
-fn writable_targets() -> Vec<String> {
-    let registry = octa::formats::FormatRegistry::new();
-    let mut out: Vec<String> = registry
-        .all_extensions()
-        .into_iter()
-        .filter(|ext| {
-            registry
-                .reader_for_path(std::path::Path::new(&format!("_check_.{ext}")))
-                .map(|r| r.supports_write())
-                .unwrap_or(false)
-        })
-        .collect();
-    out.sort();
-    out.dedup();
-    out
+/// Conversion targets: every writable format by name, in the save picker's
+/// order, so the list can never propose an impossible target.
+pub(crate) fn writable_targets() -> Vec<dbmaster::formats::SaveChoice> {
+    dbmaster::formats::FormatRegistry::new().save_choices()
 }
 
 pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context) {
@@ -55,6 +43,7 @@ pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context
     let running = st.running.load(Ordering::Relaxed);
     let done = st.progress.load(Ordering::Relaxed);
     let targets = writable_targets();
+    let keeps_zones = !app.loses_zones(std::path::Path::new(&format!("x.{}", st.target_ext)));
 
     let mut size = st.size;
     let minimized = size == DialogSize::Minimized;
@@ -75,7 +64,7 @@ pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context
         if dialog_header(
             ui,
             "batch_convert_header",
-            RichText::new(octa::i18n::t("batch.title")),
+            RichText::new(dbmaster::i18n::t("batch.title")),
             &mut size,
         ) {
             close = true;
@@ -88,15 +77,15 @@ pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context
         egui::Panel::bottom("batch_convert_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if running {
                         ui.spinner();
                         ui.label(
-                            octa::i18n::t("batch.running")
+                            dbmaster::i18n::t("batch.running")
                                 .replace("{done}", &done.to_string())
                                 .replace("{total}", &st.total.to_string()),
                         );
-                        if ui.button(octa::i18n::t("batch.cancel")).clicked() {
+                        if ui.button(dbmaster::i18n::t("batch.cancel")).clicked() {
                             st.cancel.store(true, Ordering::Relaxed);
                         }
                     } else {
@@ -104,9 +93,9 @@ pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context
                             || (!st.pass_buf.is_empty() && st.pass_buf == st.repeat_buf);
                         let ready = st.out_dir.is_some() && !st.inputs.is_empty() && pass_ok;
                         let run_btn =
-                            ui.add_enabled(ready, egui::Button::new(octa::i18n::t("batch.run")));
+                            ui.add_enabled(ready, egui::Button::new(dbmaster::i18n::t("batch.run")));
                         if !pass_ok {
-                            run_btn.on_disabled_hover_text(octa::i18n::t(
+                            run_btn.on_disabled_hover_text(dbmaster::i18n::t(
                                 "password_save.save_disabled_hint",
                             ));
                         } else if run_btn.clicked() {
@@ -116,13 +105,13 @@ pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context
                         // says, so both missing things are named.
                         if st.out_dir.is_none() || st.inputs.is_empty() {
                             ui.label(
-                                RichText::new(octa::i18n::t("batch.need_dir"))
+                                RichText::new(dbmaster::i18n::t("batch.need_dir"))
                                     .size(10.0)
                                     .color(ui.visuals().weak_text_color()),
                             );
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                            if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                                 close = true;
                             }
                         });
@@ -133,7 +122,7 @@ pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context
         egui::CentralPanel::default().show(ui, |ui| {
             ui.label(
                 RichText::new(
-                    octa::i18n::t("batch.inputs").replace("{n}", &st.inputs.len().to_string()),
+                    dbmaster::i18n::t("batch.inputs").replace("{n}", &st.inputs.len().to_string()),
                 )
                 .strong(),
             );
@@ -158,20 +147,14 @@ pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context
             egui::Grid::new("batch_convert_grid")
                 .num_columns(2)
                 .show(ui, |ui| {
-                    octa::ui::control_row::pin_control_height(ui);
-                    ui.label(octa::i18n::t("batch.target"));
-                    egui::ComboBox::from_id_salt("batch_target")
-                        .selected_text(&st.target_ext)
-                        .show_ui(ui, |ui| {
-                            for ext in &targets {
-                                ui.selectable_value(&mut st.target_ext, ext.clone(), ext);
-                            }
-                        });
+                    dbmaster::ui::control_row::pin_control_height(ui);
+                    ui.label(dbmaster::i18n::t("batch.target"));
+                    dbmaster::ui::format_combo(ui, "batch_target", &mut st.target_ext, &targets, None);
                     ui.end_row();
 
-                    ui.label(octa::i18n::t("batch.out_dir"));
-                    octa::ui::control_row::control_line(ui, |ui| {
-                        if ui.button(octa::i18n::t("batch.choose_dir")).clicked() {
+                    ui.label(dbmaster::i18n::t("batch.out_dir"));
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
+                        if ui.button(dbmaster::i18n::t("batch.choose_dir")).clicked() {
                             pick_dir = true;
                         }
                         if let Some(dir) = &st.out_dir {
@@ -179,34 +162,44 @@ pub(crate) fn render_batch_convert_dialog(app: &mut OctaApp, ctx: &egui::Context
                         }
                     });
                     ui.end_row();
+
+                    zone_rows(
+                        ui,
+                        "batch_time_zones",
+                        &mut st.write_options.zones,
+                        false,
+                        keeps_zones
+                            .then(|| dbmaster::i18n::t("zonesave.kept"))
+                            .as_deref(),
+                    );
                 });
 
             ui.add_space(4.0);
-            ui.checkbox(&mut st.overwrite, octa::i18n::t("batch.overwrite"));
+            ui.checkbox(&mut st.overwrite, dbmaster::i18n::t("batch.overwrite"));
 
             ui.add_space(4.0);
-            ui.checkbox(&mut st.protect, octa::i18n::t("batch.protect"))
-                .on_hover_text(octa::i18n::t("batch.protect_hint"));
+            ui.checkbox(&mut st.protect, dbmaster::i18n::t("batch.protect"))
+                .on_hover_text(dbmaster::i18n::t("batch.protect_hint"));
             if st.protect {
-                octa::ui::control_row::control_grid(ui, "batch_protect_grid", |ui| {
-                    ui.label(octa::i18n::t("password_save.passphrase"));
+                dbmaster::ui::control_row::control_grid(ui, "batch_protect_grid", |ui| {
+                    ui.label(dbmaster::i18n::t("password_save.passphrase"));
                     ui.add(
                         egui::TextEdit::singleline(&mut st.pass_buf)
                             .password(true)
                             .desired_width(220.0),
                     )
-                    .on_hover_text(octa::i18n::t("password_save.passphrase_hint"));
+                    .on_hover_text(dbmaster::i18n::t("password_save.passphrase_hint"));
                     ui.end_row();
-                    ui.label(octa::i18n::t("password_save.repeat"));
+                    ui.label(dbmaster::i18n::t("password_save.repeat"));
                     ui.add(
                         egui::TextEdit::singleline(&mut st.repeat_buf)
                             .password(true)
                             .desired_width(220.0),
                     )
-                    .on_hover_text(octa::i18n::t("password_save.repeat_hint"));
+                    .on_hover_text(dbmaster::i18n::t("password_save.repeat_hint"));
                     ui.end_row();
                 });
-                ui.label(octa::i18n::t("batch.protect_note"));
+                ui.label(dbmaster::i18n::t("batch.protect_note"));
             }
 
             ui.add_space(4.0);
@@ -294,20 +287,20 @@ impl OctaApp {
             return;
         };
         let mut tab = super::super::state::TabState::new(self.settings.default_search_mode);
-        tab.table = octa::data::batch_convert::report_table(&report);
-        tab.custom_tab_label = Some(octa::i18n::t("batch.report_tab"));
+        tab.table = dbmaster::data::batch_convert::report_table(&report);
+        tab.custom_tab_label = Some(dbmaster::i18n::t("batch.report_tab"));
         tab.filter_dirty = true;
         // On the tab, as the status line fades and the row saying so can be far down.
         let short = report.items.iter().filter(|i| i.partial).count();
         if short > 0 {
             tab.parse_error_banner =
-                Some(octa::i18n::t("batch.partial").replace("{n}", &short.to_string()));
+                Some(dbmaster::i18n::t("batch.partial").replace("{n}", &short.to_string()));
         }
         self.tabs.push(tab);
         self.active_tab = self.tabs.len() - 1;
         self.batch_convert_dialog = None;
         self.status_message = Some((
-            octa::i18n::t("batch.done")
+            dbmaster::i18n::t("batch.done")
                 .replace("{ok}", &report.converted.to_string())
                 .replace("{fail}", &report.failed.to_string())
                 .replace("{skip}", &report.skipped.to_string()),
@@ -318,13 +311,13 @@ impl OctaApp {
 
 /// Open the dialog for every readable file directly inside `dir`.
 pub(crate) fn open_for_folder(app: &mut OctaApp, dir: &std::path::Path) {
-    let files: Vec<std::path::PathBuf> = octa::ui::directory_tree::read_sorted_dir(dir)
+    let files: Vec<std::path::PathBuf> = dbmaster::ui::directory_tree::read_sorted_dir(dir)
         .unwrap_or_default()
         .into_iter()
         .filter(|p| p.is_file())
         .collect();
     if files.is_empty() {
-        app.status_message = Some((octa::i18n::t("batch.no_files"), std::time::Instant::now()));
+        app.status_message = Some((dbmaster::i18n::t("batch.no_files"), std::time::Instant::now()));
         return;
     }
     app.batch_convert_dialog =

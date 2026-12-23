@@ -205,3 +205,37 @@ fn arrows_and_cjk_draw_in_body_bold_and_monospace_text() {
         }
     }
 }
+
+#[test]
+fn reduced_motion_stays_off_across_theme_changes_and_comes_back_when_unset() {
+    let ctx = egui::Context::default();
+    let still = egui::style::ScrollAnimation::none();
+    let default = Style::default();
+    // Left alone while the setting was never on, even if a caller zeroed it.
+    ctx.all_styles_mut(|s| s.animation_time = 0.0);
+    apply_motion(&ctx, false);
+    assert_eq!(ctx.global_style().animation_time, 0.0);
+    ctx.all_styles_mut(|s| s.animation_time = default.animation_time);
+
+    apply_motion(&ctx, true);
+    for style in [
+        ctx.global_style(),
+        ctx.style_of(egui::Theme::Dark),
+        ctx.style_of(egui::Theme::Light),
+    ] {
+        assert_eq!(style.animation_time, 0.0);
+        assert_eq!(style.scroll_animation, still);
+    }
+    // A theme switch builds a fresh style; the next frame takes motion out again.
+    apply_theme(&ctx, ThemeMode::Dark, font());
+    assert_ne!(ctx.global_style().animation_time, 0.0);
+    apply_motion(&ctx, true);
+    assert_eq!(ctx.global_style().animation_time, 0.0);
+
+    apply_motion(&ctx, false);
+    assert_eq!(ctx.global_style().animation_time, default.animation_time);
+    assert_eq!(
+        ctx.global_style().scroll_animation,
+        default.scroll_animation
+    );
+}

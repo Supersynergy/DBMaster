@@ -4,8 +4,8 @@ Two time-series reshapes, printed as a table like every other read action.
 The input file is never modified.
 
 ```
-octa --resample COL --value-cols COLS FILE [--interval UNIT] [--agg FN] [--group-by COLS]
-octa --rolling  COL --order-by COL --window N FILE [--agg FN] [--partition-by-cols COLS]
+dbmaster --resample COL --value-cols COLS FILE [--interval UNIT] [--agg FN] [--group-by COLS]
+dbmaster --rolling  COL --order-by COL --window N FILE [--agg FN] [--partition-by-cols COLS]
 ```
 
 Both build DuckDB SQL with the same builders as the GUI
@@ -32,8 +32,8 @@ The bucket lands in a column named `bucket` (or `bucket_2` if the source
 already has one).
 
 ```
-octa --resample day --interval month --value-cols amount sales.csv
-octa --resample ts --interval week --agg mean --value-cols amount,qty \
+dbmaster --resample day --interval month --value-cols amount sales.csv
+dbmaster --resample ts --interval week --agg mean --value-cols amount,qty \
      --group-by region sales.parquet
 ```
 
@@ -55,8 +55,8 @@ Add a column holding the aggregate of the current row and the N-1 before it.
 Output is every source column plus `<COL>_rolling_<N>`.
 
 ```
-octa --rolling amount --order-by day --window 7 --agg mean sales.csv
-octa --rolling amount --order-by day --window 7 \
+dbmaster --rolling amount --order-by day --window 7 --agg mean sales.csv
+dbmaster --rolling amount --order-by day --window 7 \
      --partition-by-cols region sales.csv
 ```
 
@@ -72,7 +72,7 @@ Missing companion flags fail with exit 1 and name the flag, rather than
 falling back to a silent default:
 
 ```
-$ octa --rolling amount data.csv
+$ dbmaster --rolling amount data.csv
 error: --rolling requires --order-by COL
 ```
 

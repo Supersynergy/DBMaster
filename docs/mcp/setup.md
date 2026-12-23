@@ -9,7 +9,7 @@ local MCP server. This page walks through all three.
 1. Octa must be installed and on your `PATH`. Verify with:
 
     ```bash
-    octa --version
+    dbmaster --version
     ```
 
     If you get *"command not found"*, either move the binary somewhere
@@ -20,18 +20,39 @@ local MCP server. This page walks through all three.
 2. Confirm `--mcp` starts the server:
 
     ```bash
-    octa --mcp
+    dbmaster --mcp
     ```
 
     You should see a one-line startup banner on **stderr**:
 
     ```
-    octa --mcp ready (default row limit: 1000, cell cap: 65536 bytes; …)
+    dbmaster --mcp ready (default row limit: 1000, cell cap: 65536 bytes; …)
     ```
 
     Press Ctrl+C to stop. Stdout is reserved for JSON-RPC traffic;
     you won't see anything on stdout unless an MCP client is talking
     to it.
+
+## Call log
+
+Add `--mcp-log FILE` to keep a record of what an agent did:
+
+```
+dbmaster --mcp --mcp-log ~/octa-mcp.log
+```
+
+Each tool call appends one line of JSON:
+
+```json
+{"ts":1795800000,"tool":"read_table","sources":["sales.csv"],"ms":42,"outcome":"ok"}
+```
+
+`ts` is the Unix time, `sources` the file names, saved connections or
+table names the call was pointed at, and `outcome` is `ok`, `error` (the
+tool reported a failure) or `rejected` (for example an unknown tool).
+Cell contents, SQL, filter values and full paths are never written, so
+the log can be shared or kept without the data. Without the flag nothing
+is logged. If the file cannot be opened, the server does not start.
 
 ## Read-only mode
 
@@ -39,15 +60,15 @@ Add `--mcp-read-only` to expose a **read-only tool surface**: every
 file-writing tool is omitted from the server, so an agent wired to Octa
 can inspect and query data but cannot modify files. The dropped tools are
 `write_table`, `write_workbook`, `edit_table`, `convert`, `batch_convert`,
-`transform_columns`, `anonymize`, `hash_columns`, `calculate_column`, `classify_rows`, `partition_table`, `create_report`,
+`transform_columns`, `anonymize`, `pseudonymize`, `restore_values`, `hash_columns`, `calculate_column`, `classify_rows`, `partition_table`, `create_report`, `sepa_transfer`,
 `harmonise_schemas`, `write_db_table`, `copy_db_table`, `export_db_tables`,
 `copy_object`, `move_object` and `delete_object`.
 
 Every other tool stays available, including the read-only analytics
 (`pivot`, `correlation`, `grep_files`) and `list_objects`. For cloud
 objects this is also the only write gate: with `--mcp-read-only` the
-server can read from `s3://` / `az://` / `gs://` / `sftp://` / `davs://`
-URLs but never write
+server can read from `s3://` / `az://` / `gs://` / `sftp://` / `davs://` /
+`hf://datasets/` URLs but never write
 back to them.
 
 SQL is held to the same rule. DuckDB SQL can reach files by itself, through
@@ -61,13 +82,13 @@ flag these limits do not apply: the client is trusted, and its `COPY ... TO`
 writes a file.
 
 ```bash
-octa --mcp --mcp-read-only
+dbmaster --mcp --mcp-read-only
 ```
 
 The startup banner notes the mode:
 
 ```
-octa --mcp ready [read-only: write tools disabled] (...)
+dbmaster --mcp ready [read-only: write tools disabled] (...)
 ```
 
 Use it in any client config by appending the flag to `args`, e.g.
@@ -75,8 +96,8 @@ Use it in any client config by appending the flag to `args`, e.g.
 
 ## Advertising fewer tools
 
-Octa exposes 81 tools, and their descriptions and schemas are
-roughly 45,000 tokens. An MCP client reads that list once and then
+Octa exposes 89 tools, and their descriptions and schemas are
+roughly 56,000 tokens. An MCP client reads that list once and then
 carries it in **every** request it makes to its model, so a server you
 only use for reading Parquet files is still charging you for
 `fuzzy_join` and `detect_pii` on every message.
@@ -85,30 +106,30 @@ only use for reading Parquet files is still charging you for
 individual tool names, comma-separated:
 
 ```bash
-octa --mcp --mcp-tools core                 # reading, schemas, search, SQL
-octa --mcp --mcp-tools core,databases       # ... plus the live-database tools
-octa --mcp --mcp-tools read_table,run_sql   # exactly two tools
+dbmaster --mcp --mcp-tools core                 # reading, schemas, search, SQL
+dbmaster --mcp --mcp-tools core,databases       # ... plus the live-database tools
+dbmaster --mcp --mcp-tools read_table,run_sql   # exactly two tools
 ```
 
 `--mcp-without` is the other direction, and the two combine:
 
 ```bash
-octa --mcp --mcp-without cloud,write        # everything except those groups
-octa --mcp --mcp-tools core --mcp-without run_sql
+dbmaster --mcp --mcp-without cloud,write        # everything except those groups
+dbmaster --mcp --mcp-tools core --mcp-without run_sql
 ```
 
 The groups are:
 
-| Group       | ~Tokens | Tools                                                                                                                                                                                                                                                                                                                                      |
-|-------------|---------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `core`      | ~7,100  | `read_table`, `tail`, `sample`, `schema`, `list_tables`, `count_rows`, `run_sql`, `search`, `profile`, `value_frequency`, `describe_file`, `grep_files`                                                                                                                                                                                    |
-| `quality`   | ~6,800  | `find_duplicates`, `fuzzy_duplicates`, `unique_columns`, `detect_outliers`, `detect_pii`, `check_rules`, `validate_against_schema`, `check_references`, `correlation`, `compare_distributions`, `find_lookups`, `find_overlaps`, `quality_report`, `value_shapes`                                                                          |
-| `compare`   | ~4,800  | `compare_schemas`, `diff_tables`, `data_drift`, `schema_drift`, `export_schema`, `compare_folders`, `cell_history`, `merge_tables`                                                                                                                                                                                                         |
-| `combine`   | ~4,900  | `union_tables`, `join_tables`, `fuzzy_join`, `suggest_join_keys`, `diagnose_join`, `harmonise_schemas`, `spatial_join`                                                                                                                                                                                                                     |
-| `reshape`   | ~12,700 | `pivot`, `resample_timeseries`, `rolling_window`, `drop_duplicates`, `fill_missing`, `transform_columns`, `anonymize`, `hash_columns`, `calculate_column`, `number_bands`, `reference_data`, `classify_rows`, `partition_table`, `cohort_table`, `funnel`, `rfm_segments`, `forecast`, `seasonality`, `apply_recipe`, `generate_test_data` |
-| `databases` | ~4,100  | `list_db_connections`, `list_db_tables`, `db_relationships`, `query_db`, `sync_sql`, `write_db_table`, `copy_db_table`, `export_db_tables`, `list_api_connections`, `query_api`                                                                                                                                                            |
-| `cloud`     | ~1,200  | `list_objects`, `copy_object`, `move_object`, `delete_object`                                                                                                                                                                                                                                                                              |
-| `write`     | ~4,100  | `write_table`, `write_workbook`, `edit_table`, `convert`, `batch_convert`, `create_report`                                                                                                                                                                                                                                                 |
+| Group       | ~Tokens | Tools                                                                                                                                                                                                                                                                                                                                                                                         |
+|-------------|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `core`      | ~7,600  | `read_table`, `tail`, `sample`, `schema`, `list_tables`, `count_rows`, `run_sql`, `search`, `profile`, `value_frequency`, `describe_file`, `grep_files`                                                                                                                                                                                                                                       |
+| `quality`   | ~8,200  | `find_duplicates`, `fuzzy_duplicates`, `unique_columns`, `detect_outliers`, `detect_pii`, `personal_data_map`, `check_rules`, `validate_against_schema`, `check_references`, `correlation`, `compare_distributions`, `find_lookups`, `find_overlaps`, `quality_report`, `value_shapes`                                                                                                        |
+| `compare`   | ~4,900  | `compare_schemas`, `diff_tables`, `data_drift`, `schema_drift`, `export_schema`, `compare_folders`, `cell_history`, `merge_tables`                                                                                                                                                                                                                                                            |
+| `combine`   | ~5,000  | `union_tables`, `join_tables`, `fuzzy_join`, `suggest_join_keys`, `diagnose_join`, `harmonise_schemas`, `spatial_join`                                                                                                                                                                                                                                                                        |
+| `reshape`   | ~16,800 | `pivot`, `resample_timeseries`, `rolling_window`, `drop_duplicates`, `fill_missing`, `transform_columns`, `anonymize`, `pseudonymize`, `restore_values`, `hash_columns`, `calculate_column`, `number_bands`, `convert_units`, `reference_data`, `classify_rows`, `partition_table`, `cohort_table`, `funnel`, `rfm_segments`, `forecast`, `seasonality`, `apply_recipe`, `generate_test_data` |
+| `databases` | ~6,000  | `list_db_connections`, `list_libraries`, `list_db_tables`, `database_overview`, `search_sources`, `db_relationships`, `query_db`, `sync_sql`, `write_db_table`, `copy_db_table`, `export_db_tables`, `list_api_connections`, `query_api`                                                                                                                                                      |
+| `cloud`     | ~1,300  | `list_objects`, `copy_object`, `move_object`, `delete_object`                                                                                                                                                                                                                                                                                                                                 |
+| `write`     | ~6,100  | `write_table`, `write_workbook`, `edit_table`, `convert`, `batch_convert`, `create_report`, `sepa_transfer`                                                                                                                                                                                                                                                                                   |
 
 The token figures are measured from the tools' own descriptions and schemas, so
 they shift a little between releases. Every tool, what it does and which group
@@ -121,14 +142,15 @@ A name Octa does not recognise **stops the server** rather than starting
 one with a surface you did not intend:
 
 ```console
-$ octa --mcp --mcp-tools kwality
+$ dbmaster --mcp --mcp-tools kwality
 error: unknown tool or group `kwality`. Groups: core, quality, compare, ...
 ```
 
-The startup banner says how many tools were hidden:
+The startup banner says how many tools were hidden, here for
+`--mcp-tools core,databases`:
 
 ```
-octa --mcp ready [60 tools hidden] (...)
+dbmaster --mcp ready [59 tools hidden] (...)
 ```
 
 In a client config this is just more `args`:
@@ -247,12 +269,12 @@ Claude Code registers MCP servers with `claude mcp add`. No config file
 to edit:
 
 ```bash
-claude mcp add octa -- octa --mcp
+claude mcp add dbmaster -- dbmaster --mcp
 ```
 
 The bare `--` separates Claude Code's own flags from the command it
 should spawn. Everything after it is the command line Octa is launched
-with, so `octa --mcp` is what actually runs.
+with, so `dbmaster --mcp` is what actually runs.
 
 ### Choosing a scope
 
@@ -262,13 +284,13 @@ from. That is rarely what you want:
 
 ```bash
 # Every project, just for you (the usual choice)
-claude mcp add --scope user octa -- octa --mcp
+claude mcp add --scope user dbmaster -- dbmaster --mcp
 
 # This project only, checked into the repo as .mcp.json
-claude mcp add --scope project octa -- octa --mcp
+claude mcp add --scope project dbmaster -- dbmaster --mcp
 
 # This project, just for you (the default if --scope is omitted)
-claude mcp add --scope local octa -- octa --mcp
+claude mcp add --scope local dbmaster -- dbmaster --mcp
 ```
 
 Use **project** scope when you want the server to travel with the
@@ -283,7 +305,7 @@ Append `--mcp-read-only` to drop the file-writing tools (see
 Octa's side of the `--`:
 
 ```bash
-claude mcp add --scope user octa -- octa --mcp --mcp-read-only
+claude mcp add --scope user dbmaster -- dbmaster --mcp --mcp-read-only
 ```
 
 ### Registering fewer tools
@@ -294,7 +316,7 @@ on Octa's side of the `--`. See
 group names mean:
 
 ```bash
-claude mcp add --scope user octa -- octa --mcp --mcp-tools core
+claude mcp add --scope user dbmaster -- dbmaster --mcp --mcp-tools core
 ```
 
 Claude Code stores the whole command line, so there is no config file
@@ -302,8 +324,8 @@ to edit afterwards. Changing the flags on a server that is already
 registered means removing it and adding it back:
 
 ```bash
-claude mcp remove octa --scope user
-claude mcp add --scope user octa -- octa --mcp --mcp-tools core,databases
+claude mcp remove dbmaster --scope user
+claude mcp add --scope user dbmaster -- dbmaster --mcp --mcp-tools core,databases
 ```
 
 Restart Claude Code after either, since the tool list is read once at
@@ -320,7 +342,7 @@ This runs a health check against each registered server, so a broken
 `command` path shows up immediately rather than at first use:
 
 ```text
-octa: octa --mcp - Connected
+octa: dbmaster --mcp - Connected
 ```
 
 Start a new Claude Code session (existing sessions do not pick up newly
@@ -333,7 +355,7 @@ so on. Then ask things like:
 ### Removing
 
 ```bash
-claude mcp remove octa --scope user
+claude mcp remove dbmaster --scope user
 ```
 
 !!! note "Multiple Claude Code configurations"
@@ -351,7 +373,7 @@ parameters via forms, see raw JSON responses. The best way to verify
 a server works without involving an AI client at all.
 
 ```bash
-npx @modelcontextprotocol/inspector octa --mcp
+npx @modelcontextprotocol/inspector dbmaster --mcp
 ```
 
 This spawns Octa under Inspector's control, opens a browser tab, and
@@ -376,7 +398,7 @@ the entries above are representative.
 
 ## Distribution formats
 
-`octa --mcp` works with every distribution Octa publishes:
+`dbmaster --mcp` works with every distribution Octa publishes:
 
 - **Plain binary** off the releases page (`/usr/local/bin/octa`,
   `~/.local/bin/octa`, or anywhere on `PATH`).

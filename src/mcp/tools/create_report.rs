@@ -11,7 +11,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::report::{ReportOptions, ReportSection, build_report};
+use dbmaster::data::report::{ReportOptions, ReportSection, build_report};
 
 use crate::mcp::OctaMcpServer;
 

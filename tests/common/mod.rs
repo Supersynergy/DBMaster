@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::formats::FormatRegistry;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::formats::FormatRegistry;
 use std::path::PathBuf;
 use std::sync::Once;
 

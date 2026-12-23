@@ -1,25 +1,25 @@
 //! "Join diagnostics" dialog: why do these two key columns not join?
 //!
 //! The sibling of `join_keys`, and deliberately built the same way: the pure
-//! `octa::data::join_diag` engine does the work, this is the picker plus the
+//! `dbmaster::data::join_diag` engine does the work, this is the picker plus the
 //! report, and the hand-off button prefills the existing Join dialog rather
 //! than joining anything itself.
 //!
 //! On loaded rows it runs synchronously: the engine is sampled at
 //! `DEFAULT_SAMPLE_ROWS` and builds a handful of hash sets. On a live-database
 //! tab that does not hold every row it runs on the server in a worker
-//! (`octa::db::pushdown::join_diag`), and the fixes the engine's SQL cannot
+//! (`dbmaster::db::pushdown::join_diag`), and the fixes the engine's SQL cannot
 //! spell are computed on the loaded rows and listed apart.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::DataTable;
-use octa::data::join::{JoinOp, JoinType};
-use octa::data::join_diag::{FixKind, JoinDiagnosis, SuggestedFix, diagnose};
-use octa::data::join_keys::DEFAULT_SAMPLE_ROWS;
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::DataTable;
+use dbmaster::data::join::{JoinOp, JoinType};
+use dbmaster::data::join_diag::{FixKind, JoinDiagnosis, SuggestedFix, diagnose};
+use dbmaster::data::join_keys::DEFAULT_SAMPLE_ROWS;
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, draw_window_controls, remember_dialog_rect, size_dialog_window,
 };
 
@@ -334,7 +334,7 @@ pub(crate) fn render_join_diag_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::top("join_diag_header")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 6)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if draw_window_controls(ui, &mut size) {
                             close = true;
@@ -358,7 +358,7 @@ pub(crate) fn render_join_diag_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("join_diag_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let btn = ui.add_enabled(!running, egui::Button::new(t("joindiag.run")));
                     if btn.clicked() {
                         run = true;
@@ -425,7 +425,7 @@ pub(crate) fn render_join_diag_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             }
 
             ui.add_space(6.0);
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 ui.label(t("joindiag.sample"))
                     .on_hover_text(t("joindiag.sample_hint"));
                 ui.add_enabled(
@@ -464,10 +464,10 @@ pub(crate) fn render_join_diag_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             {
                 crate::app::pushdown::dialog_note_ui(ui, note);
             } else if mixed {
-                octa::ui::message::partial_note_label(ui, &t("pushdown.mixed_sources"));
+                dbmaster::ui::message::partial_note_label(ui, &t("pushdown.mixed_sources"));
             } else if on_server && st.result.is_some() {
                 // Run on loaded rows: say how many.
-                octa::ui::message::partial_note(ui, loaded, None);
+                dbmaster::ui::message::partial_note(ui, loaded, None);
             }
 
             match &st.result {
@@ -557,14 +557,14 @@ pub(crate) fn render_join_diag_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             });
             st.result = None;
             // Clone the loaded rows only when the engine leaves fixes to them.
-            let snaps = (!octa::db::pushdown::join_diag::unchecked_fixes(left.engine()).is_empty())
+            let snaps = (!dbmaster::db::pushdown::join_diag::unchecked_fixes(left.engine()).is_empty())
                 .then(|| (snap(st.left_tab), snap(st.right_tab)));
             let (lci, rci) = (st.left_col, st.right_col);
             let conn = left.conn.clone();
             st.server = Some(
                 app.spawn_server_task(conn, t("joindiag.title"), move |c, stop| {
                     let (diag, not_checked) =
-                        octa::db::pushdown::join_diag::run(c, &left, &lc, &right, &rc, stop)?;
+                        dbmaster::db::pushdown::join_diag::run(c, &left, &lc, &right, &rc, stop)?;
                     let local_fixes = snaps
                         .as_ref()
                         .map(|(ls, rs)| local_fixes_for(ls, lci, rs, rci, sample, &not_checked))
@@ -596,6 +596,7 @@ pub(crate) fn render_join_diag_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             }],
             join_type: JoinType::Left,
             spatial: None,
+            preview: Default::default(),
             error: None,
             size: DialogSize::default(),
         });

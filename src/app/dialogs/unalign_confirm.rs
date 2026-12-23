@@ -4,7 +4,7 @@ use eframe::egui;
 use egui::RichText;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -37,7 +37,7 @@ pub(crate) fn render_unalign_confirm_dialog(app: &mut OctaApp, ctx: &egui::Conte
         if dialog_header(
             ui,
             "unalign_confirm_header",
-            egui::RichText::new(octa::i18n::t("dialog.unalign_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.unalign_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -46,21 +46,21 @@ pub(crate) fn render_unalign_confirm_dialog(app: &mut OctaApp, ctx: &egui::Conte
             return;
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(octa::i18n::t("dialog.unalign_body"));
+            ui.label(dbmaster::i18n::t("dialog.unalign_body"));
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
-                    .button(octa::i18n::t("dialog.reload_and_discard"))
+                    .button(dbmaster::i18n::t("dialog.reload_and_discard"))
                     .clicked()
                 {
                     confirm = true;
                 }
-                if ui.button(octa::i18n::t("dialog.keep_aligned")).clicked() {
+                if ui.button(dbmaster::i18n::t("dialog.keep_aligned")).clicked() {
                     cancel = true;
                 }
                 ui.add_space(12.0);
                 ui.label(
-                    RichText::new(octa::i18n::t("dialog.unalign_hint"))
+                    RichText::new(dbmaster::i18n::t("dialog.unalign_hint"))
                         .weak()
                         .size(11.0),
                 );

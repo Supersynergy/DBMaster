@@ -1,7 +1,7 @@
 //! MCP tool: `rolling_window` - add a rolling aggregate over the previous N
 //! rows. Mirrors the GUI Time series dialog and CLI `--rolling`; all three
-//! build the SQL with `octa::data::timeseries` and run it through
-//! `octa::sql::run_query`.
+//! build the SQL with `dbmaster::data::timeseries` and run it through
+//! `dbmaster::sql::run_query`.
 
 use std::path::PathBuf;
 
@@ -10,8 +10,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::Value;
 
-use octa::data::timeseries::{RollingSpec, TimeAgg, build_rolling_sql};
-use octa::db::pushdown::timeseries::{rolling, rolling_supported};
+use dbmaster::data::timeseries::{RollingSpec, TimeAgg, build_rolling_sql};
+use dbmaster::db::pushdown::timeseries::{rolling, rolling_supported};
 
 use crate::mcp::OctaMcpServer;
 
@@ -70,7 +70,7 @@ pub struct Params {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     let agg = match p.agg.as_deref() {
         None => TimeAgg::Mean,
@@ -95,7 +95,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         let value = value.map_or("", |c| c.data_type.as_str());
         let sums = matches!(agg, TimeAgg::Sum | TimeAgg::Mean);
         if rolling_supported(src.engine(), agg)
-            && !octa::db::pushdown::sums_time_locally(sums, &[value])
+            && !dbmaster::db::pushdown::sums_time_locally(sums, &[value])
         {
             // ponytail: no key to break a tie in time, unlike the GUI, which has the
             // tab's row key. Rows of equal time may swap between runs.
@@ -113,7 +113,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
     let dt = ctx.resolve(&source)?;
     let sql = build_rolling_sql(&spec, &dt.columns)?;
-    let outcome = octa::sql::run_query(&dt, &sql)
+    let outcome = dbmaster::sql::run_query(&dt, &sql)
         .map_err(|e| anyhow::anyhow!("rolling window query failed: {e:#}"))?;
 
     let row_cap = ctx.resolve_row_cap(p.limit);

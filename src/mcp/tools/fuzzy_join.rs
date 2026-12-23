@@ -1,7 +1,7 @@
 //! MCP tool: `fuzzy_join` - join sources on similarity rather than equality.
 //!
 //! Read-only, so it stays available under `--mcp-read-only`. The engine is
-//! `octa::data::fuzzy_join`, shared with the CLI flag and the GUI dialog.
+//! `dbmaster::data::fuzzy_join`, shared with the CLI flag and the GUI dialog.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -11,10 +11,10 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use octa::data::DataTable;
-use octa::data::fuzzy_duplicates::{NormalizeOpts, SimilarityMethod};
-use octa::data::fuzzy_join::{FuzzyJoinStep, fuzzy_join};
-use octa::data::join::JoinType;
+use dbmaster::data::DataTable;
+use dbmaster::data::fuzzy_duplicates::{NormalizeOpts, SimilarityMethod};
+use dbmaster::data::fuzzy_join::{FuzzyJoinStep, fuzzy_join};
+use dbmaster::data::join::JoinType;
 
 use crate::mcp::OctaMcpServer;
 
@@ -131,7 +131,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
 
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     let snaps: Vec<DataTable> = p
         .sources

@@ -9,8 +9,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::DataTable;
-use octa::data::test_data::{
+use dbmaster::data::DataTable;
+use dbmaster::data::test_data::{
     Generator, apply_links, generate, plan_table, profile_table, renamed_category, suggest_links,
 };
 

@@ -8,7 +8,7 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::transform::{NamedAnonRule, anonymize_by_name};
+use dbmaster::data::transform::{NamedAnonRule, anonymize_by_name};
 
 use crate::mcp::OctaMcpServer;
 
@@ -68,7 +68,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     }
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
 
     ctx.ensure_readable(&p.path)?;
     let mut table = read_with_registry(&p.path, None)?;

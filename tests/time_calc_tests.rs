@@ -1,8 +1,8 @@
 //! Integration coverage for the date/time calculation library used by the
 //! "Date/Time calculation" dialog.
 
-use octa::data::CellValue;
-use octa::data::time_calc::{
+use dbmaster::data::CellValue;
+use dbmaster::data::time_calc::{
     DateComponent, TimeCalcOp, TimeUnit, cell_arrow_type, evaluate_cell, result_type_name,
 };
 

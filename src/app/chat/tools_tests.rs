@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::mcp::tools::{Source, TableSnapshot};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 fn sample_ctx() -> ToolContext {
     let mut table = DataTable::empty();
@@ -48,7 +48,10 @@ fn sample_ctx() -> ToolContext {
         cloud_settings: None,
         db_connections: Vec::new(),
         read_only: false,
+        consent: None,
+        run_gate: None,
         api_connections: Vec::new(),
+        libraries: Vec::new(),
     }
 }
 
@@ -94,7 +97,10 @@ fn multi_ctx() -> ToolContext {
         cloud_settings: None,
         db_connections: Vec::new(),
         read_only: false,
+        consent: None,
+        run_gate: None,
         api_connections: Vec::new(),
+        libraries: Vec::new(),
     }
 }
 
@@ -234,7 +240,10 @@ fn text_ctx(lines: &[&str], source_path: Option<&str>) -> ToolContext {
         cloud_settings: None,
         db_connections: Vec::new(),
         read_only: false,
+        consent: None,
+        run_gate: None,
         api_connections: Vec::new(),
+        libraries: Vec::new(),
     }
 }
 
@@ -489,7 +498,7 @@ fn write_back_to_open_tab_is_rejected() {
 /// the numbers.
 #[test]
 fn the_core_payload_stays_small() {
-    use crate::app::chat::tool_groups::approx_tokens;
+    use crate::app::chat::tool_groups::{ToolGroup, approx_tokens};
     let none = BTreeSet::new();
     let full: usize = tool_defs_for(true, &none).iter().map(approx_tokens).sum();
     let initial: usize = initial_tool_defs(true, &none)
@@ -500,7 +509,14 @@ fn the_core_payload_stays_small() {
         .iter()
         .map(approx_tokens)
         .sum();
-    println!("tool payload: every tool ~{full}, first request ~{initial} (read-only ~{read_only})");
+    let core: usize = tool_defs_for(true, &none)
+        .iter()
+        .filter(|d| ToolGroup::of(&d.name) == Some(ToolGroup::Core))
+        .map(approx_tokens)
+        .sum();
+    println!(
+        "tool payload: every tool ~{full}, core ~{core}, first request ~{initial} (read-only ~{read_only})"
+    );
     assert!(
         initial < 10_000,
         "the core group plus the menu grew to ~{initial} tokens"

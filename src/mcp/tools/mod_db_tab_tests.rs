@@ -4,9 +4,9 @@
 
 use super::*;
 use crate::app::chat::tools::dispatch;
-use octa::data::ColumnInfo;
-use octa::db::pushdown::ServerSource;
-use octa::formats::ThreadRowCap;
+use dbmaster::data::ColumnInfo;
+use dbmaster::db::pushdown::ServerSource;
+use dbmaster::formats::ThreadRowCap;
 use serde_json::json;
 
 const ROWS: i64 = 500;
@@ -15,17 +15,17 @@ const LOADED: i64 = 100;
 /// to work on it gets the wrong answer, so a right answer proves the server did it.
 const FETCH_LIMIT: usize = 150;
 
-fn duckdb_connection(path: &std::path::Path) -> octa::db::DbConnection {
-    octa::db::DbConnection::file(
+fn duckdb_connection(path: &std::path::Path) -> dbmaster::db::DbConnection {
+    dbmaster::db::DbConnection::file(
         "octa-test-db-tab".into(),
         "Warehouse",
-        octa::db::DbEngine::DuckDb,
+        dbmaster::db::DbEngine::DuckDb,
         path.to_str().unwrap(),
         false,
     )
 }
 
-fn source(conn: &octa::db::DbConnection, table: &str) -> ServerSource {
+fn source(conn: &dbmaster::db::DbConnection, table: &str) -> ServerSource {
     ServerSource {
         conn: conn.clone(),
         catalog: None,
@@ -95,7 +95,7 @@ fn fixture() -> (tempfile::TempDir, ToolContext) {
     };
     let mut ctx = ToolContext::for_mcp(Some(1000), 65536, false, true, vec![conn], true, 0);
     // Keeps `db_secret` from reading the real settings file.
-    ctx.cloud_settings = Some(octa::ui::settings::AppSettings::default());
+    ctx.cloud_settings = Some(dbmaster::ui::settings::AppSettings::default());
     ctx.open_tabs = vec![tab("#1", "sales", db)];
     ctx.active_tab = Some(0);
     (dir, ctx)
@@ -212,7 +212,7 @@ fn write_to_takes_the_whole_result_of_the_server_query() {
 fn write_to_says_when_the_server_read_reached_the_row_limit() {
     let (dir, mut ctx) = fixture();
     ctx.read_only = false;
-    let _cap = octa::formats::ThreadRowCap::new(10);
+    let _cap = dbmaster::formats::ThreadRowCap::new(10);
     let save = |name: &str, query: &str| {
         run_sql::run(
             &ctx,
@@ -331,20 +331,20 @@ fn a_sandboxed_sqlite_file_cannot_attach_another() {
             .execute_batch("CREATE TABLE t (id INTEGER)")
             .unwrap();
     }
-    let conn = octa::db::DbConnection::file(
+    let conn = dbmaster::db::DbConnection::file(
         "octa-test-attach".into(),
         "Lite",
-        octa::db::DbEngine::Sqlite,
+        dbmaster::db::DbEngine::Sqlite,
         main.to_str().unwrap(),
         true,
     );
     let attach = format!("ATTACH '{}' AS other", other.display());
-    let mut open = octa::db::connect(&conn, None, None).unwrap();
+    let mut open = dbmaster::db::connect(&conn, None, None).unwrap();
     open.execute("BEGIN").unwrap();
     assert!(open.execute(&attach).is_ok(), "the control");
     open.execute("ROLLBACK").unwrap();
 
-    let mut sealed = octa::db::connect_sandboxed(&conn, None, None).unwrap();
+    let mut sealed = dbmaster::db::connect_sandboxed(&conn, None, None).unwrap();
     sealed.execute("BEGIN").unwrap();
     assert!(sealed.execute(&attach).is_err());
     sealed.execute("ROLLBACK").unwrap();
@@ -371,11 +371,11 @@ fn every_dialect_gets_a_read_through_the_gate_and_refuses_a_write() {
         "WITH hi AS (SELECT 1) DELETE FROM sales",
         "CREATE TABLE copy AS SELECT * FROM data",
     ];
-    for engine in octa::db::DbEngine::ALL {
-        let conn = octa::db::DbConnection {
+    for engine in dbmaster::db::DbEngine::ALL {
+        let conn = dbmaster::db::DbConnection {
             engine: *engine,
             allow_writes: false,
-            ..octa::db::DbConnection::file("c".into(), "C", *engine, "x", false)
+            ..dbmaster::db::DbConnection::file("c".into(), "C", *engine, "x", false)
         };
         let ctx = ToolContext::for_mcp(None, 0, false, true, vec![conn.clone()], true, 0);
         let src = source(&conn, "sales");
@@ -396,7 +396,11 @@ fn every_dialect_gets_a_read_through_the_gate_and_refuses_a_write() {
             let sql = statement(query);
             let refused = run_sql::server_gate(&src, query, &sql).is_err();
             // On these the server refuses it too, and the live tests run that.
-            let server_refuses = engine.enforces_read_only() || engine.is_file();
+            // MongoDB's connector reads only its own language and refuses SQL
+            // unsent (`mongo_shell`), and a MongoDB tab never pushes down.
+            let server_refuses = engine.enforces_read_only()
+                || engine.is_file()
+                || *engine == dbmaster::db::DbEngine::MongoDb;
             assert!(refused || server_refuses, "{engine:?} would run: {sql}");
         }
     }
@@ -621,7 +625,7 @@ fn the_model_is_told_where_the_table_is_and_which_sql_to_write() {
     let summaries = ctx.open_tab_summaries();
     assert_eq!(summaries[0]["row_count"], json!(LOADED));
     let note = summaries[0]["note"].as_str().unwrap();
-    let engine = octa::db::DbEngine::DuckDb.label();
+    let engine = dbmaster::db::DbEngine::DuckDb.label();
     let words = [
         "100",
         "main.sales",
@@ -658,13 +662,23 @@ fn an_edit_says_it_only_reached_the_loaded_rows() {
 
 #[test]
 fn the_row_cap_of_one_thread_leaves_the_others_alone() {
-    let global = octa::formats::initial_load_rows();
+    let global = dbmaster::formats::initial_load_rows();
     let limit = ThreadRowCap::new(3);
-    assert_eq!(octa::formats::initial_load_rows(), 3);
-    let elsewhere = std::thread::spawn(octa::formats::initial_load_rows)
+    assert_eq!(dbmaster::formats::initial_load_rows(), 3);
+    let elsewhere = std::thread::spawn(dbmaster::formats::initial_load_rows)
         .join()
         .unwrap();
     assert_eq!(elsewhere, global);
     drop(limit);
-    assert_eq!(octa::formats::initial_load_rows(), global);
+    assert_eq!(dbmaster::formats::initial_load_rows(), global);
+}
+
+#[test]
+fn consent_door_an_open_tab_asks_nothing() {
+    let (_dir, mut ctx) = fixture();
+    let (gate, asked) = super::consent_door_tests::answered_with(consent::ConsentAnswer::Refuse);
+    ctx.consent = Some(gate);
+    let count = count_rows::run(&ctx, &params(json!({"open_tab": "@active"}))).unwrap();
+    assert_eq!(count["row_count"], json!(ROWS));
+    assert!(asked.lock().unwrap().is_empty());
 }

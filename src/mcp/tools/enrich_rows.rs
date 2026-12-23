@@ -19,8 +19,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use octa::data::CellValue;
-use octa::data::links::detect_url;
+use dbmaster::data::CellValue;
+use dbmaster::data::links::detect_url;
 
 use super::edit_open_tab::ColRef;
 use super::{PendingTabEdit, ResolvedOp, ToolContext, web_fetch, web_search};
@@ -293,7 +293,7 @@ fn extract_value(
 /// the number of real (non-NULL) values emitted.
 pub(crate) fn push_column_op(
     ops: &mut Vec<ResolvedOp>,
-    table: &octa::data::DataTable,
+    table: &dbmaster::data::DataTable,
     name: &str,
     pairs: &BTreeMap<usize, CellValue>,
 ) -> usize {
@@ -340,7 +340,7 @@ pub(crate) struct Paired {
 /// whose `only_missing_col` cell is already filled are skipped - a top-up
 /// run must not re-fetch answered rows.
 pub(crate) fn collect_targets(
-    table: &octa::data::DataTable,
+    table: &dbmaster::data::DataTable,
     url_col: usize,
     is_search: bool,
     limit: usize,

@@ -3,10 +3,10 @@ use crate::app::state::OctaApp;
 fn app() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
-    octa::ui::settings::chat_profiles::ensure_profiles(&mut app.settings);
+    dbmaster::ui::settings::chat_profiles::ensure_profiles(&mut app.settings);
     app
 }
 
@@ -49,7 +49,7 @@ fn nothing_in_the_panel_is_wider_than_the_narrowest_panel() {
 /// was painted.
 fn title_x(app: &mut OctaApp) -> f32 {
     let ctx = egui::Context::default();
-    let title = octa::i18n::t("chat.title");
+    let title = dbmaster::i18n::t("chat.title");
     let mut x = f32::NAN;
     for _ in 0..2 {
         let input = egui::RawInput {

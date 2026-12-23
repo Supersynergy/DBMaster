@@ -1,7 +1,7 @@
 //! Table zoom integration checks against real egui frame output.
+use dbmaster::data::CellValue;
+use dbmaster::ui::settings::{AppSettings, IconVariant};
 use eframe::egui;
-use octa::data::CellValue;
-use octa::ui::settings::{AppSettings, IconVariant};
 
 use super::OctaApp;
 
@@ -121,7 +121,7 @@ fn keyboard_table_zoom_preserves_painted_chrome_and_restarts_at_the_same_zoom() 
     frame(&mut first, &ctx, None);
     let before = frame(&mut first, &ctx, None);
     let zoomed = frame(&mut first, &ctx, Some(egui::Key::Equals));
-    let file = octa::i18n::t("menu.file");
+    let file = dbmaster::i18n::t("menu.file");
     assert_eq!(first.zoom_percent, 125);
     assert_eq!(
         first.tabs[first.active_tab].table_state.selected_cell,

@@ -38,6 +38,8 @@ pub enum UndoAction {
         name: String,
         data_type: String,
         data: Vec<CellValue>,
+        /// The column's sheet column, put back by the undo.
+        col_tag: Option<u32>,
     },
     MoveRow {
         from: usize,
@@ -152,10 +154,10 @@ impl DataTable {
                     if index < self.rows.len() {
                         self.rows.remove(index);
                         self.hidden_rows_after_remove(index);
-                        if let Some(meta) = self.db_meta.as_mut()
-                            && index < meta.row_tags.len()
+                        if let Some(tags) = self.row_tags_mut()
+                            && index < tags.len()
                         {
-                            meta.row_tags.remove(index);
+                            tags.remove(index);
                         }
                         // Shift edits back
                         let mut new_edits = HashMap::new();
@@ -176,9 +178,9 @@ impl DataTable {
                 } => {
                     self.rows.insert(index, data);
                     self.hidden_rows_after_insert(index);
-                    if let Some(meta) = self.db_meta.as_mut() {
-                        let ins = index.min(meta.row_tags.len());
-                        meta.row_tags.insert(ins, db_tag);
+                    if let Some(tags) = self.row_tags_mut() {
+                        let ins = index.min(tags.len());
+                        tags.insert(ins, db_tag);
                     }
                     // Shift edits forward
                     let mut new_edits = HashMap::new();
@@ -194,6 +196,7 @@ impl DataTable {
                 UndoAction::InsertColumn { index, .. } => {
                     if index < self.columns.len() {
                         self.columns.remove(index);
+                        self.col_tag_remove(index);
                         for row in &mut self.rows {
                             if index < row.len() {
                                 row.remove(index);
@@ -215,8 +218,10 @@ impl DataTable {
                     name,
                     data_type,
                     data,
+                    col_tag,
                 } => {
                     self.columns.insert(index, ColumnInfo { name, data_type });
+                    self.col_tag_insert(index, col_tag);
                     for (row_idx, row) in self.rows.iter_mut().enumerate() {
                         let val = data.get(row_idx).cloned().unwrap_or(CellValue::Null);
                         let ins = index.min(row.len());
@@ -352,8 +357,8 @@ impl DataTable {
                     let idx = index.min(self.rows.len());
                     self.rows.insert(idx, row);
                     self.hidden_rows_after_insert(idx);
-                    if let Some(meta) = self.db_meta.as_mut() {
-                        meta.row_tags.insert(idx.min(meta.row_tags.len()), None);
+                    if let Some(tags) = self.row_tags_mut() {
+                        tags.insert(idx.min(tags.len()), None);
                     }
                     let mut new_edits = HashMap::new();
                     for (&(r, c), v) in &self.edits {
@@ -369,10 +374,10 @@ impl DataTable {
                     if index < self.rows.len() {
                         self.rows.remove(index);
                         self.hidden_rows_after_remove(index);
-                        if let Some(meta) = self.db_meta.as_mut()
-                            && index < meta.row_tags.len()
+                        if let Some(tags) = self.row_tags_mut()
+                            && index < tags.len()
                         {
-                            meta.row_tags.remove(index);
+                            tags.remove(index);
                         }
                         let mut new_edits = HashMap::new();
                         for (&(r, c), v) in &self.edits {
@@ -392,6 +397,7 @@ impl DataTable {
                 } => {
                     let idx = index.min(self.columns.len());
                     self.columns.insert(idx, ColumnInfo { name, data_type });
+                    self.col_tag_insert(idx, None);
                     for row in &mut self.rows {
                         row.insert(idx, CellValue::Null);
                     }
@@ -408,6 +414,7 @@ impl DataTable {
                 UndoAction::DeleteColumn { index, .. } => {
                     if index < self.columns.len() {
                         self.columns.remove(index);
+                        self.col_tag_remove(index);
                         for row in &mut self.rows {
                             if index < row.len() {
                                 row.remove(index);

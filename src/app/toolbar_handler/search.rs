@@ -3,7 +3,7 @@
 //! One file per menu, mirroring `ui::toolbar::search_menu`, so a menu entry and
 //! the code it runs sit in matching files.
 
-use octa::ui;
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 

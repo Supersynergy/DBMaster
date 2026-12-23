@@ -5,7 +5,7 @@
 //! stealing Ctrl+C away from a marked chat bubble again.
 
 use eframe::egui;
-use octa::ui::text_selection::{copy_pressed, has_active_selection};
+use dbmaster::ui::text_selection::{copy_pressed, has_active_selection};
 
 /// One pass with the given events. Returns the text egui asked to copy, plus
 /// what the guard answered while the pass was running.

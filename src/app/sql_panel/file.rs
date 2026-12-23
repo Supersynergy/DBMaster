@@ -4,18 +4,23 @@
 
 use std::path::Path;
 
-use octa::ui::status_bar::format_number;
+use dbmaster::ui::status_bar::format_number;
 
 use crate::app::file_io::save::keep_earlier_version;
 use crate::app::state::{OctaApp, SqlFile, file_display_name, read_sql_file, write_sql_file};
+
+/// What a MongoDB query is saved as: mongosh runs `.js` files, and the
+/// MongoDB tools for VS Code write `.mongodb`.
+const MONGO_EXTENSIONS: &[&str] = &["js", "mongodb"];
 
 impl OctaApp {
     /// Pick a `.sql` file and show it in an editor: the active one when it
     /// is blank, else a new one beside it.
     pub(crate) fn open_sql_file(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .set_title(octa::i18n::t("common.open"))
+            .set_title(dbmaster::i18n::t("common.open"))
             .add_filter("SQL", &["sql"])
+            .add_filter("MongoDB", MONGO_EXTENSIONS)
             .pick_file()
         else {
             return;
@@ -27,7 +32,7 @@ impl OctaApp {
                 // a file just over the cap never reads as equal to it.
                 let mb = |b: u64| format!("{} MB", format_number(b.div_ceil(1_000_000) as usize));
                 tab.sql.error = Some(
-                    octa::i18n::t("sql.file_too_large")
+                    dbmaster::i18n::t("sql.file_too_large")
                         .replace("{name}", &file_display_name(&path))
                         .replace("{size}", &mb(m.len()))
                         .replace("{limit}", &mb(self.settings.raw_view_max_bytes as u64)),
@@ -73,14 +78,34 @@ impl OctaApp {
 
     /// Ask where to write the active editor, write it, and keep that file.
     pub(crate) fn save_sql_file_as(&mut self) {
+        // A query for MongoDB is saved as the JavaScript mongosh reads.
+        let shell = self.tabs[self.active_tab]
+            .sql_target
+            .as_deref()
+            .and_then(|id| self.find_db_conn(id))
+            .is_some_and(|c| {
+                c.engine.query_language() == Some(dbmaster::db::QueryLanguage::MongoShell)
+            });
         let current = self.tabs[self.active_tab].sql.file.as_ref();
         let crlf = current.is_some_and(|f| f.crlf);
-        let mut picker = rfd::FileDialog::new()
-            .set_title(octa::i18n::t("common.save_as"))
-            .add_filter("SQL", &["sql"])
-            .set_file_name(
-                current.map_or_else(|| "query.sql".to_string(), |f| file_display_name(&f.path)),
-            );
+        let (filters, fresh): ([(&str, &[&str]); 2], _) = if shell {
+            (
+                [("MongoDB", MONGO_EXTENSIONS), ("SQL", &["sql"])],
+                "query.js",
+            )
+        } else {
+            (
+                [("SQL", &["sql"]), ("MongoDB", MONGO_EXTENSIONS)],
+                "query.sql",
+            )
+        };
+        let mut picker = rfd::FileDialog::new().set_title(dbmaster::i18n::t("common.save_as"));
+        for (name, extensions) in filters {
+            picker = picker.add_filter(name, extensions);
+        }
+        let mut picker = picker.set_file_name(
+            current.map_or_else(|| fresh.to_string(), |f| file_display_name(&f.path)),
+        );
         if let Some(dir) = current.and_then(|f| f.path.parent()) {
             picker = picker.set_directory(dir);
         }
@@ -109,7 +134,7 @@ impl OctaApp {
 
 fn saved_message(path: &Path) -> (String, std::time::Instant) {
     (
-        octa::i18n::t("sql.file_saved").replace("{name}", &file_display_name(path)),
+        dbmaster::i18n::t("sql.file_saved").replace("{name}", &file_display_name(path)),
         std::time::Instant::now(),
     )
 }

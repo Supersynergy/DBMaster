@@ -305,7 +305,7 @@ pub(super) fn draw_header_direct(
 
         // Data type subtitle
         let type_galley = painter.layout_no_wrap(
-            col.data_type.clone(),
+            crate::data::type_label(&col.data_type).into_owned(),
             egui::FontId::new((font_size * 0.7).round(), egui::FontFamily::Monospace),
             colors.text_muted,
         );
@@ -507,6 +507,9 @@ pub(super) fn draw_header_direct(
             // statistic; empty for ordinary tables).
             let header_response = match state.header_tooltips.get(col_idx) {
                 Some(tip) if !tip.is_empty() => header_response.on_hover_text(tip),
+                _ if table.column_is_locked(col_idx) => {
+                    header_response.on_hover_text(crate::i18n::t("greyed.column_variant"))
+                }
                 _ => header_response,
             };
 
@@ -774,6 +777,9 @@ pub(super) fn draw_header_direct(
                     interaction.ctx_delete_columns = delete_cols;
                     ui.close();
                 }
+                // The whole selection when the right-clicked column is in it,
+                // as Delete and Copy column names do.
+                let retype_cols = clicked_columns(state, col_idx);
                 ui.add_enabled_ui(!readonly, |ui| {
                     ui.menu_button(crate::ui::icons::submenu_atoms(ui, "retype.menu"), |ui| {
                         // Every target is offered, including ones that will not
@@ -782,8 +788,18 @@ pub(super) fn draw_header_direct(
                         // Change type dialog when that is about to happen. The
                         // old all-or-nothing gate greyed this submenu out on
                         // exactly the messy columns it was wanted for.
+                        let menu_hint = crate::i18n::t(if retype_cols.len() > 1 {
+                            "retype.menu_hint_many"
+                        } else {
+                            "retype.menu_hint"
+                        });
                         for &target in crate::data::retype::TargetType::ALL {
-                            let is_current = col.data_type == target.data_type();
+                            let is_current = retype_cols.iter().all(|&c| {
+                                table
+                                    .columns
+                                    .get(c)
+                                    .is_some_and(|ci| target.is_type_of(&ci.data_type))
+                            });
                             let label = crate::i18n::t(target.i18n_key());
                             let label = if is_current {
                                 format!("{label} {}", crate::i18n::t("retype.current_marker"))
@@ -794,10 +810,10 @@ pub(super) fn draw_header_direct(
                             let btn = if is_current {
                                 btn.on_disabled_hover_text(crate::i18n::t("retype.current_hint"))
                             } else {
-                                btn.on_hover_text(crate::i18n::t("retype.menu_hint"))
+                                btn.on_hover_text(&menu_hint)
                             };
                             if btn.clicked() {
-                                interaction.change_col_type = Some((col_idx, target));
+                                interaction.change_col_type = Some((retype_cols.clone(), target));
                                 ui.close();
                             }
                         }

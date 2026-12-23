@@ -1,5 +1,5 @@
-use octa::data::join_diag::FixKind;
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::join_diag::FixKind;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 fn col(vals: &[&str]) -> DataTable {
     let mut t = DataTable::empty();

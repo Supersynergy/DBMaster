@@ -1,12 +1,12 @@
-//! `octa --cell-history FILE --history-column COL (--history-key K
+//! `dbmaster --cell-history FILE --history-column COL (--history-key K
 //! --history-value V | --history-row N)` - the commits that changed one
 //! cell, newest first. Follows the row by key, so a re-sorted file is not
 //! reported as every row changing.
 
 use std::path::PathBuf;
 
-use octa::data::cell_history::{cell_history, history_table, resolve_row};
-use octa::formats::compression::max_decompressed;
+use dbmaster::data::cell_history::{cell_history, history_table, resolve_row};
+use dbmaster::formats::compression::max_decompressed;
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -23,7 +23,7 @@ pub struct Args {
 
 pub fn run(args: Args, format: OutputFormat) -> anyhow::Result<()> {
     let loaded =
-        octa::git::history::versions_with_working_copy(&args.path, args.depth, max_decompressed())?;
+        dbmaster::git::history::versions_with_working_copy(&args.path, args.depth, max_decompressed())?;
     let row = resolve_row(&loaded.versions, args.keys, args.values, args.row)?;
     let h = cell_history(&loaded.versions, &row, &args.column);
     write_table(&history_table(&h), format)?;

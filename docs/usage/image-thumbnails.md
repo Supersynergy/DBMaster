@@ -2,7 +2,7 @@
 
 Choose the thumbnail size under **Settings > Table**. Cells containing an image address or a SQLite image attachment show previews as they enter the visible grid. Web previews are cached on disk. For file paths in a sheet, open the image viewer and choose the folder containing the images when prompted.
 
-In a writable SQLite table, right-click a cell and select **Import image...**. Choose a local file or paste an HTTP or HTTPS address and select **Save**. DBviewy opens the **Bildimporte** table. The image and its compressed thumbnail travel with the database. Repeat imports of the same bytes and source reuse the same entry.
+In a writable SQLite table, right-click a cell and select **Import image...**. Choose a local file or paste an HTTP or HTTPS address and select **Save**. DBMaster opens the **Bildimporte** table. The image and its compressed thumbnail travel with the database. Repeat imports of the same bytes and source reuse the same entry.
 
 ## Browse records and pictures
 

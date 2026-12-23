@@ -1,13 +1,13 @@
 use super::*;
 use egui::accesskit::{Action, ActionRequest, NodeId, Role, TreeId, TreeUpdate};
-use octa::data::cleanup::{CleanupKind, Severity, Suggestion};
-use octa::data::{ColumnInfo, DataTable};
+use dbmaster::data::cleanup::{CleanupKind, Severity, Suggestion};
+use dbmaster::data::{ColumnInfo, DataTable};
 
 fn fixture() -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
         Default::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let tab = &mut app.tabs[0];
     tab.table = DataTable {
@@ -54,7 +54,7 @@ fn open(app: &mut OctaApp, keep: KeepWhich) -> DuplicateReview {
 
 #[test]
 fn preview_counts_hidden_rows_and_commits_exact_first_or_last_plan_as_one_undo() {
-    use octa::formats::{FormatReader, excel_reader::ExcelReader};
+    use dbmaster::formats::{FormatReader, excel_reader::ExcelReader};
     for (keep, want, hidden_count, retained) in [
         (KeepWhich::First, [4, 2, 1], 2, [10, 13, 15]),
         (KeepWhich::Last, [3, 1, 0], 1, [12, 14, 15]),
@@ -145,7 +145,7 @@ fn frame(app: &mut OctaApp, ctx: &egui::Context, events: Vec<egui::Event>) -> Tr
             ..Default::default()
         },
         |ui| {
-            octa::ui::shortcuts::begin_frame();
+            dbmaster::ui::shortcuts::begin_frame();
             app.handle_shortcuts(ui.ctx());
             app.render_central_panel(ui);
             super::super::render_find_duplicates_dialog(app, ui.ctx());

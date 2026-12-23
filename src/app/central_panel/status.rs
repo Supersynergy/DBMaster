@@ -2,7 +2,7 @@
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 
 use crate::app::state::OctaApp;
 
@@ -36,7 +36,7 @@ impl OctaApp {
                 // room back before the timer runs out.
                 if ui
                     .small_button("x")
-                    .on_hover_text(octa::i18n::t("status_bar.dismiss_hint"))
+                    .on_hover_text(dbmaster::i18n::t("status_bar.dismiss_hint"))
                     .clicked()
                 {
                     dismiss_status = true;

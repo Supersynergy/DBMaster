@@ -1,6 +1,6 @@
 //! The name you typed is the name you get, or the dialog says why not.
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::render_calculated_column_dialog;
 use crate::app::state::OctaApp;
@@ -39,8 +39,8 @@ fn painted_at(shapes: &[egui::epaint::ClippedShape], want: &str) -> Option<egui:
 fn app_with_name(name: &str) -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     let mut t = DataTable::empty();
     t.columns = vec![
@@ -68,7 +68,7 @@ fn press_add(app: &mut OctaApp) -> Vec<egui::epaint::ClippedShape> {
     let ctx = egui::Context::default();
     frame(&ctx, app, vec![]);
     let shapes = frame(&ctx, app, vec![]);
-    let pos = painted_at(&shapes, &octa::i18n::t("calc.apply")).expect("Add column button");
+    let pos = painted_at(&shapes, &dbmaster::i18n::t("calc.apply")).expect("Add column button");
     let button = |pressed| egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,
@@ -87,7 +87,7 @@ fn a_taken_name_adds_nothing_and_says_why() {
     let shapes = press_add(&mut app);
     assert_eq!(app.tabs[0].table.col_count(), 2);
     assert!(
-        painted_at(&shapes, &octa::i18n::t("hashcols.name_taken")).is_some(),
+        painted_at(&shapes, &dbmaster::i18n::t("hashcols.name_taken")).is_some(),
         "the reason is on screen"
     );
 }
@@ -97,5 +97,5 @@ fn a_free_name_is_added_as_typed() {
     let mut app = app_with_name("place");
     let shapes = press_add(&mut app);
     assert!(app.tabs[0].table.columns.iter().any(|c| c.name == "place"));
-    assert!(painted_at(&shapes, &octa::i18n::t("hashcols.name_taken")).is_none());
+    assert!(painted_at(&shapes, &dbmaster::i18n::t("hashcols.name_taken")).is_none());
 }

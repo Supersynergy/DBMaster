@@ -2,7 +2,7 @@
 
 Find rows whose time spans overlap inside a lane: two bookings of one
 room, one person on two shifts. The same pairs as the GUI's
-[Timeline](../../usage/view-modes/timeline.md) view and `octa --overlaps`.
+[Timeline](../../usage/view-modes/timeline.md) view and `dbmaster --overlaps`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

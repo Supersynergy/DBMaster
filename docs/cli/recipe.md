@@ -5,7 +5,7 @@ runs by column name. **All or nothing**: when any step cannot run, nothing is
 written, the skipped steps are listed on stderr and the exit code is 1.
 
 ```sh
-octa --recipe monthly.ocp sales_april.csv --recipe-out sales_april_clean.parquet
+dbmaster --recipe monthly.ocp sales_april.csv --recipe-out sales_april_clean.parquet
 ```
 
 ## Flags

@@ -8,8 +8,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use octa::data::schema_drift::{DriftOptions, analyse, collect_schemas};
-use octa::formats::FormatRegistry;
+use dbmaster::data::schema_drift::{DriftOptions, analyse, collect_schemas};
+use dbmaster::formats::FormatRegistry;
 
 use crate::mcp::OctaMcpServer;
 

@@ -266,3 +266,62 @@ fn a_folder_with_only_branch_changes_is_accent() {
     assert_eq!(m.color, ACCENT);
     assert_eq!(m.hint_keys, vec!["git_marks.dir_branch"]);
 }
+
+#[test]
+fn root_file_manager_button_opens_only_the_chosen_folder_with_keyboard() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("Leads & Kontakte");
+    std::fs::create_dir(&root).unwrap();
+    let mut state = DirectoryTreeState::new(root.clone());
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut step = |events| {
+        let mut action = TreeAction::default();
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(208.0, 480.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| action = render_directory_tree(ui, &mut state, None, None),
+        );
+        out.textures_delta.clear();
+        (out.platform_output.accesskit_update.unwrap(), action)
+    };
+    let (tree, action) = step(vec![]);
+    assert!(action.open_in_file_manager.is_none());
+    let label = crate::i18n::t("start.open_folder_external");
+    let (id, button) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.role() == Role::Button && node.label() == Some(&label))
+        .expect("file manager action in the folder header");
+    let bounds = button.bounds().unwrap();
+    assert!(bounds.x0 >= 0.0 && bounds.x1 <= 208.0);
+    let (tree, action) = step(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Focus,
+        target_tree: TreeId::ROOT,
+        target_node: *id,
+        data: None,
+    })]);
+    assert_eq!(tree.focus, *id);
+    assert!(action.open_in_file_manager.is_none());
+
+    let (_, action) = step(vec![egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    assert_eq!(action.open_in_file_manager, Some(root.clone()));
+    assert!(action.open_file.is_none());
+    assert!(action.open_dataset.is_none());
+    assert!(state.expanded.contains(&root));
+    assert!(state.selected.is_empty());
+}

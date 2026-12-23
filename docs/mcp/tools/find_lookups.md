@@ -3,7 +3,7 @@
 Hidden lookup tables: columns that always have the same value for the same
 key (a customer's name and city following `customer_id`), which means a flat
 export really holds two tables. The same scan as the GUI's
-[Find lookup tables](../../usage/lookup-tables.md) and `octa --lookups`.
+[Find lookup tables](../../usage/lookup-tables.md) and `dbmaster --lookups`.
 
 Read-only, so it stays available under `--mcp-read-only`.
 

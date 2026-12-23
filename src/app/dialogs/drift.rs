@@ -2,7 +2,7 @@
 //!
 //! Computes nothing itself. Both sides are resolved to a `DataTable` (an open
 //! tab's snapshot, or a file read through the normal registry) and handed to
-//! `octa::data::drift::compare_profiles`, the same engine behind
+//! `dbmaster::data::drift::compare_profiles`, the same engine behind
 //! `--drift-report` and the `data_drift` tool, so the three surfaces cannot
 //! give different answers. Reading a file is IO, so the work runs on a worker
 //! thread with a polled result slot, exactly like the database compare dialog
@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex};
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::DataTable;
-use octa::data::drift::{DEFAULT_CATEGORY_CAP, DriftOptions, compare_profiles, report_table};
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::data::DataTable;
+use dbmaster::data::drift::{DEFAULT_CATEGORY_CAP, DriftOptions, compare_profiles, report_table};
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
 
@@ -143,7 +143,7 @@ impl OctaApp {
         st.result_msg = None;
         let ctx = ctx.clone();
 
-        let task = self.long_tasks.start(octa::i18n::t("datadrift.title"));
+        let task = self.long_tasks.start(dbmaster::i18n::t("datadrift.title"));
         std::thread::spawn(move || {
             let _task = task;
             let outcome = (|| -> anyhow::Result<DriftOutcome> {
@@ -151,13 +151,13 @@ impl OctaApp {
                     match side {
                         ResolvedSide::Table(t) => Ok(*t),
                         ResolvedSide::File(p) => {
-                            Ok(octa::formats::read_table_auto(&p, None, cap_bytes)?)
+                            Ok(dbmaster::formats::read_table_auto(&p, None, cap_bytes)?)
                         }
                     }
                 };
                 let a = read(a)?;
                 let b = read(b)?;
-                let row_cap = octa::formats::initial_load_rows();
+                let row_cap = dbmaster::formats::initial_load_rows();
                 let capped = a.row_count() >= row_cap || b.row_count() >= row_cap;
                 let report = compare_profiles(&a, &b, &opts)?;
                 Ok(DriftOutcome {
@@ -255,7 +255,7 @@ fn side_row(
                 .on_hover_text(t("datadrift.source_tab_hint"));
         }
         DriftSource::File(path) => {
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 if ui
                     .button(t("datadrift.source_file"))
                     .on_hover_text(t("datadrift.source_file_hint"))
@@ -344,7 +344,7 @@ pub(crate) fn render_drift_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("drift_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if running {
                         ui.spinner();
                         ui.label(t("datadrift.running"));
@@ -395,7 +395,7 @@ pub(crate) fn render_drift_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             );
 
             ui.add_space(10.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 ui.label(t("datadrift.category_cap"))
                     .on_hover_text(t("datadrift.category_cap_hint"));
                 ui.add(

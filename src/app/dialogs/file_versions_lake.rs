@@ -12,9 +12,9 @@ use std::path::Path;
 use eframe::egui;
 use egui::RichText;
 
-use octa::formats::lakehouse_history::{History, LIST_LIMIT, TableVersion, VersionId};
-use octa::formats::lakehouse_reader::{self, LakehouseKind};
-use octa::i18n::t;
+use dbmaster::formats::lakehouse_history::{History, LIST_LIMIT, TableVersion, VersionId};
+use dbmaster::formats::lakehouse_reader::{self, LakehouseKind};
+use dbmaster::i18n::t;
 
 use super::file_versions::FileVersionsState;
 use crate::app::state::OctaApp;
@@ -134,7 +134,7 @@ pub(crate) fn render_lake_footer(
             own.unwrap_or_else(|| pick_first.clone())
         }
     };
-    octa::ui::control_row::control_line(ui, |ui| {
+    dbmaster::ui::control_row::control_line(ui, |ui| {
         if ui
             .add_enabled(
                 picked.is_some() && !busy,
@@ -223,7 +223,7 @@ pub(crate) fn render_lake_list(
         Ok(h) => h,
         Err(why) => {
             let colour = ui.visuals().error_fg_color;
-            octa::ui::message::selectable_message(ui, colour, why);
+            dbmaster::ui::message::selectable_message(ui, colour, why);
             return;
         }
     };
@@ -238,11 +238,11 @@ pub(crate) fn render_lake_list(
                 t("dialog.versions_lake_shown")
                     .replace(
                         "{shown}",
-                        &octa::ui::status_bar::format_number(history.versions.len()),
+                        &dbmaster::ui::status_bar::format_number(history.versions.len()),
                     )
                     .replace(
                         "{total}",
-                        &octa::ui::status_bar::format_number(history.total),
+                        &dbmaster::ui::status_bar::format_number(history.total),
                     ),
             )
             .small()
@@ -287,7 +287,7 @@ impl OctaApp {
         let history = match kind {
             LakehouseKind::Parts(_) => Err(t("dialog.versions_lake_none")),
             LakehouseKind::Lance => Err(t("dialog.versions_lance_none")),
-            _ => octa::formats::lakehouse_history::list(dir, kind, LIST_LIMIT)
+            _ => dbmaster::formats::lakehouse_history::list(dir, kind, LIST_LIMIT)
                 .map_err(|e| format!("{e:#}")),
         };
         let selected = history
@@ -296,11 +296,12 @@ impl OctaApp {
             .filter(|h| !h.versions.is_empty())
             .map(|_| 0);
         self.file_versions_dialog = Some(FileVersionsState {
-            size: octa::ui::settings::DialogSize::default(),
+            size: dbmaster::ui::settings::DialogSize::default(),
             tab_idx: self.active_tab,
             file: dir.to_path_buf(),
             versions: Vec::new(),
             selected,
+            cloud: None,
             lake: Some(LakeVersions {
                 kind,
                 history,
@@ -348,13 +349,13 @@ impl OctaApp {
         let result = std::sync::Arc::new(std::sync::Mutex::new(None));
         let slot = std::sync::Arc::clone(&result);
         let kind = lake.kind;
-        let cap = octa::formats::initial_load_rows();
+        let cap = dbmaster::formats::initial_load_rows();
         let ctx = ctx.clone();
         let (older_id, older_label) = older;
         let (newer_id, newer_label) = newer;
         let task = self
             .long_tasks
-            .start(octa::i18n::t("notify.task_lake_compare"));
+            .start(dbmaster::i18n::t("notify.task_lake_compare"));
         std::thread::spawn(move || {
             let _task = task;
             let out = lakehouse_reader::diff_versions(&conn, &dir, kind, &older_id, &newer_id, cap)

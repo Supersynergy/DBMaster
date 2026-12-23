@@ -1,5 +1,5 @@
 use super::data_objects;
-use octa::cloud::ObjectEntry;
+use dbmaster::cloud::ObjectEntry;
 use std::collections::HashSet;
 
 fn entry(key: &str, name: &str, is_prefix: bool) -> ObjectEntry {

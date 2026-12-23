@@ -10,8 +10,8 @@ use eframe::egui;
 
 use crate::app::state::{NavDir, TabState};
 use crate::ui;
-use octa::data::CellValue;
-use octa::i18n::t;
+use dbmaster::data::CellValue;
+use dbmaster::i18n::t;
 use ui::theme::{ThemeColors, ThemeMode};
 
 /// Width of the field-name column, in points.
@@ -171,7 +171,7 @@ fn render_fields(
                 // grid.
                 let formula = tab.table.formula(row, col).map(str::to_string);
 
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     ui.add_sized(
                         [NAME_WIDTH, row_height],
                         egui::Label::new(egui::RichText::new(field).weak()).truncate(),

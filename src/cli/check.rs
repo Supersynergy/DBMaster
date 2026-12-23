@@ -1,6 +1,6 @@
 //! `--check FILE --rules FILE`: does this data still satisfy its rules?
 //!
-//! A CI gate over the same `octa::data::validation` engine the GUI paints red
+//! A CI gate over the same `dbmaster::data::validation` engine the GUI paints red
 //! cells with, so a rule that passes here is a rule the user can reproduce by
 //! opening the file. Exits 1 on any violation **and** on any rule that could
 //! not run, because a rules file whose columns have been renamed would
@@ -9,9 +9,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use octa::data::validation::rules_file::{load, resolve};
-use octa::data::validation::{ValidationRule, violations};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::validation::rules_file::{load, resolve};
+use dbmaster::data::validation::{ValidationRule, violations};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -22,7 +22,7 @@ const MAX_SAMPLES: usize = 3;
 
 /// The on-disk kind name, for the report's `rule` column.
 fn rule_label(rule: &ValidationRule) -> String {
-    let named = octa::data::validation::rules_file::to_named(std::slice::from_ref(rule), &[]);
+    let named = dbmaster::data::validation::rules_file::to_named(std::slice::from_ref(rule), &[]);
     named
         .rule
         .first()
@@ -52,7 +52,7 @@ pub fn run(path: PathBuf, rules: PathBuf, format: OutputFormat) -> anyhow::Resul
         let samples: Vec<String> = coords
             .iter()
             .take(MAX_SAMPLES)
-            .map(|&(r, c)| octa::data::validation::sample_text(&table, rule, r, c))
+            .map(|&(r, c)| dbmaster::data::validation::sample_text(&table, rule, r, c))
             .collect();
         let column = rule
             .column

@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::ui::settings::SqlPanelPosition;
-use octa::data::num_format::SeparatorStyle;
+use dbmaster::data::num_format::SeparatorStyle;
 
 #[test]
 fn prefix_picks_up_word_before_cursor() {
@@ -37,22 +37,43 @@ fn prefix_takes_non_ascii_letters() {
 #[test]
 fn suggestions_match_columns_and_keywords() {
     let cols = vec!["name".to_string(), "age".to_string()];
-    let out = collect_suggestions("n", &cols, 8);
+    let out = collect_suggestions("n", &cols, SQL_KEYWORDS, 8);
     assert!(out.contains(&"name".to_string()));
     assert!(out.contains(&"NOT".to_string()));
+}
+
+/// The user's rule, 2026-11-29: `se` finds what contains it, not only what
+/// starts with it. The names that start with it still come first.
+#[test]
+fn suggestions_match_inside_a_name_after_the_ones_that_start_with_it() {
+    let cols = vec![
+        "house".to_string(),
+        "user_id".to_string(),
+        "Session".to_string(),
+        "age".to_string(),
+    ];
+    let out = collect_suggestions("se", &cols, SQL_KEYWORDS, 50);
+    let at = |name: &str| out.iter().position(|s| s == name);
+    assert_eq!(at("age"), None);
+    let starts = [at("Session"), at("SELECT")].map(Option::unwrap);
+    let inside = [at("house"), at("user_id"), at("CASE")].map(Option::unwrap);
+    assert!(
+        starts.iter().all(|s| inside.iter().all(|i| s < i)),
+        "{out:?}"
+    );
 }
 
 #[test]
 fn suggestions_respect_limit() {
     let cols: Vec<String> = (0..20).map(|i| format!("col_{i}")).collect();
-    let out = collect_suggestions("col", &cols, 5);
+    let out = collect_suggestions("col", &cols, SQL_KEYWORDS, 5);
     assert_eq!(out.len(), 5);
 }
 
 #[test]
 fn empty_prefix_yields_no_suggestions() {
     let cols = vec!["name".to_string()];
-    let out = collect_suggestions("", &cols, 8);
+    let out = collect_suggestions("", &cols, SQL_KEYWORDS, 8);
     assert!(out.is_empty());
 }
 
@@ -71,8 +92,8 @@ fn durations_switch_unit_at_one_second() {
 /// hand `TextEdit::desired_width` a negative number.
 #[test]
 fn the_ask_box_never_asks_for_a_negative_width() {
-    assert_eq!(ask_box_width(800.0, true), 570.0);
-    assert_eq!(ask_box_width(800.0, false), 640.0, "capped, not endless");
+    assert_eq!(ask_box_width(800.0, true), 440.0);
+    assert_eq!(ask_box_width(900.0, false), 640.0, "capped, not endless");
     assert_eq!(
         ask_box_width(180.0, true),
         160.0,
@@ -111,7 +132,7 @@ fn the_ask_row_shares_one_centre_line() {
             // A theme's padding, not egui's default: the defect only shows
             // with a button taller than a one-line text box.
             ui.spacing_mut().button_padding = egui::vec2(10.0, 6.0);
-            octa::ui::control_row::control_line(ui, |ui| {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
                 let pad = ui.spacing().button_padding.y.round() as i8;
                 let box_resp = ui.add(
                     egui::TextEdit::multiline(&mut buf)
@@ -255,7 +276,7 @@ fn run_sql_panel(
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
     tab.sql.query = (0..editor_lines)
         .map(|i| format!("SELECT {i} FROM data"))
         .collect::<Vec<_>>()
@@ -285,9 +306,9 @@ fn run_sql_panel(
                         autocomplete_enabled: false,
                         default_row_limit: 1000,
                         partial_rows: None,
-                        editor_font: octa::ui::settings::SqlEditorFont::SystemMonospace,
+                        editor_font: dbmaster::ui::settings::SqlEditorFont::SystemMonospace,
                         workspace_tables: &[],
-                        workspace_attachments: &[],
+                        workspace_libraries: &[],
                         inspector_selection: None,
                         inspector_entry: None,
                         history: &[],
@@ -298,9 +319,14 @@ fn run_sql_panel(
                         show_auto_register_notice: false,
                         chat_profile_available: false,
                         ask_profiles: Vec::new(),
+                        ask_running: None,
+                        ask_history: &[],
+                        ask_sends_values: false,
                         extra_identifiers: &[],
                         thousands_separators: true,
                         number_style: SeparatorStyle::English,
+                        highlight_max_bytes: 1024 * 1024,
+                        mark_problems: false,
                     },
                 );
             };
@@ -491,9 +517,9 @@ fn editor_frame_wide(
                         autocomplete_enabled: true,
                         default_row_limit: 1000,
                         partial_rows: None,
-                        editor_font: octa::ui::settings::SqlEditorFont::SystemMonospace,
+                        editor_font: dbmaster::ui::settings::SqlEditorFont::SystemMonospace,
                         workspace_tables: &[],
-                        workspace_attachments: &[],
+                        workspace_libraries: &[],
                         inspector_selection: None,
                         inspector_entry: None,
                         history: &[],
@@ -504,9 +530,14 @@ fn editor_frame_wide(
                         show_auto_register_notice: false,
                         chat_profile_available: false,
                         ask_profiles: Vec::new(),
+                        ask_running: None,
+                        ask_history: &[],
+                        ask_sends_values: false,
                         extra_identifiers: &[],
                         thousands_separators: true,
                         number_style: SeparatorStyle::English,
+                        highlight_max_bytes: 1024 * 1024,
+                        mark_problems: false,
                     },
                 );
             });
@@ -532,9 +563,9 @@ fn escape_closes_suggestions_and_keeps_the_editor() {
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
-    tab.table = octa::data::DataTable::empty();
-    tab.table.columns.push(octa::data::ColumnInfo {
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
+    tab.table = dbmaster::data::DataTable::empty();
+    tab.table.columns.push(dbmaster::data::ColumnInfo {
         name: "amount".into(),
         data_type: "Utf8".into(),
     });
@@ -575,9 +606,9 @@ fn suggestions_show_while_typing_and_never_for_marked_text() {
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
-    tab.table = octa::data::DataTable::empty();
-    tab.table.columns.push(octa::data::ColumnInfo {
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
+    tab.table = dbmaster::data::DataTable::empty();
+    tab.table.columns.push(dbmaster::data::ColumnInfo {
         name: "amount".into(),
         data_type: "Utf8".into(),
     });
@@ -630,9 +661,9 @@ fn a_long_column_name_is_suggested_in_full() {
 
     let long = "customer_lifetime_value_after_refunds_and_chargebacks_in_reporting_currency";
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
-    tab.table = octa::data::DataTable::empty();
-    tab.table.columns.push(octa::data::ColumnInfo {
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
+    tab.table = dbmaster::data::DataTable::empty();
+    tab.table.columns.push(dbmaster::data::ColumnInfo {
         name: long.into(),
         data_type: "Utf8".into(),
     });
@@ -694,9 +725,9 @@ fn editor_takes_paste_and_copy_with_a_table_open() {
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
-    tab.table = octa::data::DataTable::empty();
-    tab.table.columns.push(octa::data::ColumnInfo {
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
+    tab.table = dbmaster::data::DataTable::empty();
+    tab.table.columns.push(dbmaster::data::ColumnInfo {
         name: "a".into(),
         data_type: "Utf8".into(),
     });
@@ -729,11 +760,11 @@ fn editor_takes_paste_and_copy_with_a_table_open() {
     assert!(copied, "{:?}", out.platform_output.commands);
 }
 
-fn grid() -> octa::data::DataTable {
-    let mut t = octa::data::DataTable::empty();
+fn grid() -> dbmaster::data::DataTable {
+    let mut t = dbmaster::data::DataTable::empty();
     t.columns = ["a", "b", "c"]
         .iter()
-        .map(|n| octa::data::ColumnInfo {
+        .map(|n| dbmaster::data::ColumnInfo {
             name: (*n).into(),
             data_type: "Utf8".into(),
         })
@@ -768,6 +799,21 @@ fn result_selection_copies_cells_rows_and_columns() {
     // A column added with Ctrl: every row, only the selected columns.
     sel.click_line(0, false, ctrl);
     assert_eq!(selection_to_tsv(&t, &sel), "00\n10\t11\t12\n20\n");
+}
+
+/// A result cell holding a line break or a tab is copied in quotes, as the
+/// table copies it, so it pastes back as one cell.
+#[test]
+fn result_selection_quotes_a_cell_holding_a_line_break() {
+    let mut t = grid();
+    t.rows[0][1] = CellValue::String("two\nlines".into());
+    let mut sel = SqlResultSelection::default();
+    sel.click_cell(0, 1, egui::Modifiers::NONE);
+    assert_eq!(selection_to_tsv(&t, &sel), "\"two\nlines\"\n");
+    sel.click_cell(1, 1, egui::Modifiers::COMMAND);
+    assert_eq!(selection_to_tsv(&t, &sel), "\"two\nlines\"\n11\n");
+    let rows = dbmaster::data::copy_formats::parse_tsv(&selection_to_tsv(&t, &sel));
+    assert_eq!(rows, [["two\nlines"], ["11"]]);
 }
 
 #[test]
@@ -882,7 +928,7 @@ fn result_numbers_follow_the_thousand_separator_setting() {
 /// One frame of the real grid at `time`; where `text` was painted.
 fn result_frame(
     ctx: &egui::Context,
-    table: &octa::data::DataTable,
+    table: &dbmaster::data::DataTable,
     sel: &mut SqlResultSelection,
     time: f64,
     events: Vec<egui::Event>,
@@ -1084,8 +1130,8 @@ fn history_sources_resolve_to_names() {
     let dbs = vec![DbAttachEntry {
         id: "c1".into(),
         name: "prod".into(),
-        engine: octa::db::DbEngine::Postgres,
-        drill: None,
+        engine: dbmaster::db::DbEngine::Postgres,
+        database: String::new(),
     }];
     let clouds = vec![("s3".to_string(), "bucket".to_string())];
     assert_eq!(history_source_label("db:c1", &dbs, &clouds).0, "prod");
@@ -1105,7 +1151,7 @@ fn toggle(marked: &str) -> String {
     let start = marked.find('[').unwrap();
     let end = marked.find(']').unwrap() - 1;
     let text = marked.replace(['[', ']'], "");
-    let (out, sel) = toggle_line_comments(&text, start..end);
+    let (out, sel) = toggle_line_comments(&text, start..end, "--");
     let mut shown = out.clone();
     shown.insert(sel.end, ']');
     shown.insert(sel.start, '[');
@@ -1158,7 +1204,7 @@ fn side_by_side_editors_each_take_their_own_input() {
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
     tab.sql.query = "a".into();
     tab.add_sql_pane();
     tab.sql.query = "b".into();
@@ -1183,9 +1229,9 @@ fn side_by_side_editors_each_take_their_own_input() {
                         autocomplete_enabled: false,
                         default_row_limit: 1000,
                         partial_rows: None,
-                        editor_font: octa::ui::settings::SqlEditorFont::SystemMonospace,
+                        editor_font: dbmaster::ui::settings::SqlEditorFont::SystemMonospace,
                         workspace_tables: &[],
-                        workspace_attachments: &[],
+                        workspace_libraries: &[],
                         inspector_selection: None,
                         inspector_entry: None,
                         history: &[],
@@ -1196,9 +1242,14 @@ fn side_by_side_editors_each_take_their_own_input() {
                         show_auto_register_notice: false,
                         chat_profile_available: false,
                         ask_profiles: Vec::new(),
+                        ask_running: None,
+                        ask_history: &[],
+                        ask_sends_values: false,
                         extra_identifiers: &[],
                         thousands_separators: true,
                         number_style: SeparatorStyle::English,
+                        highlight_max_bytes: 1024 * 1024,
+                        mark_problems: false,
                     },
                 );
             });
@@ -1236,7 +1287,7 @@ fn accepting_a_suggestion_closes_the_list() {
     // The word just inserted still matches itself, so a list left open
     // stayed up until Escape.
     let ctx = egui::Context::default();
-    let mut tab = crate::app::state::TabState::new(octa::data::SearchMode::Plain);
+    let mut tab = crate::app::state::TabState::new(dbmaster::data::SearchMode::Plain);
     tab.sql.query = "SELECT cust".to_string();
     tab.sql.ac_visible = true;
     apply_suggestion_later(&mut tab, 7, 4, "customer_id", &ctx);
@@ -1253,15 +1304,15 @@ fn nothing_in_the_header_hides_behind_restore() {
 
     for width in [520.0_f32, 700.0, 900.0, 1100.0, 1400.0] {
         let ctx = egui::Context::default();
-        let mut tab = TabState::new(octa::data::SearchMode::Plain);
+        let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
         tab.sql_maximised = true;
-        let mut result = octa::data::DataTable::empty();
-        result.columns = vec![octa::data::ColumnInfo {
+        let mut result = dbmaster::data::DataTable::empty();
+        result.columns = vec![dbmaster::data::ColumnInfo {
             name: "a".into(),
             data_type: "Int64".into(),
         }];
         result.rows = (0..3)
-            .map(|i| vec![octa::data::CellValue::Int(i)])
+            .map(|i| vec![dbmaster::data::CellValue::Int(i)])
             .collect();
         tab.sql.result = Some(result);
         tab.sql.result_total = Some(1_234_567);
@@ -1283,9 +1334,9 @@ fn nothing_in_the_header_hides_behind_restore() {
                         autocomplete_enabled: false,
                         default_row_limit: 1000,
                         partial_rows: None,
-                        editor_font: octa::ui::settings::SqlEditorFont::SystemMonospace,
+                        editor_font: dbmaster::ui::settings::SqlEditorFont::SystemMonospace,
                         workspace_tables: &[],
-                        workspace_attachments: &[],
+                        workspace_libraries: &[],
                         inspector_selection: None,
                         inspector_entry: None,
                         history: &[],
@@ -1296,9 +1347,14 @@ fn nothing_in_the_header_hides_behind_restore() {
                         show_auto_register_notice: false,
                         chat_profile_available: false,
                         ask_profiles: Vec::new(),
+                        ask_running: None,
+                        ask_history: &[],
+                        ask_sends_values: false,
                         extra_identifiers: &[],
                         thousands_separators: true,
                         number_style: SeparatorStyle::English,
+                        highlight_max_bytes: 1024 * 1024,
+                        mark_problems: false,
                     },
                 );
             });
@@ -1316,7 +1372,7 @@ fn nothing_in_the_header_hides_behind_restore() {
             })
             .filter(|(_, r)| r.is_positive())
             .collect();
-        for corner in [octa::i18n::t("sql.restore"), "\u{00d7}".to_string()] {
+        for corner in [dbmaster::i18n::t("sql.restore"), "\u{00d7}".to_string()] {
             let (_, own) = texts
                 .iter()
                 .find(|(s, _)| *s == corner)
@@ -1334,7 +1390,7 @@ fn nothing_in_the_header_hides_behind_restore() {
 fn a_query_added_to_the_editor_goes_below_and_is_marked() {
     use crate::app::state::TabState;
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
     tab.sql.query = "SELECT 1\n".to_string();
     append_to_editor(&mut tab, "SELECT 2", &ctx);
     // What was there stays; a blank line keeps the two apart.
@@ -1346,7 +1402,7 @@ fn a_query_added_to_the_editor_goes_below_and_is_marked() {
     assert_eq!(query_to_run(&ctx, &tab.sql), "SELECT 2".to_string());
     assert!(tab.sql.focus_pending);
 
-    let mut empty = TabState::new(octa::data::SearchMode::Plain);
+    let mut empty = TabState::new(dbmaster::data::SearchMode::Plain);
     empty.sql.query = "  \n".to_string();
     append_to_editor(&mut empty, "SELECT 3", &ctx);
     assert_eq!(empty.sql.query, "SELECT 3");
@@ -1379,17 +1435,17 @@ fn a_narrow_panel_never_breaks_a_button_label() {
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
-    let mut result = octa::data::DataTable::empty();
-    result.columns.push(octa::data::ColumnInfo {
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
+    let mut result = dbmaster::data::DataTable::empty();
+    result.columns.push(dbmaster::data::ColumnInfo {
         name: "n".into(),
         data_type: "Int64".into(),
     });
-    result.rows.push(vec![octa::data::CellValue::Int(1)]);
+    result.rows.push(vec![dbmaster::data::CellValue::Int(1)]);
     tab.sql.result = Some(result);
     let labels: Vec<String> = ["sql.export", "sql.write_to_db", "sql.result_to_tab"]
         .iter()
-        .map(|k| octa::i18n::t(k))
+        .map(|k| dbmaster::i18n::t(k))
         .collect();
     for width in [520.0, 700.0, 1000.0] {
         let mut out = editor_frame_wide(&ctx, Vec::new(), &mut tab, width);
@@ -1422,7 +1478,7 @@ fn the_find_strip_steps_through_matches_and_hands_back_the_editor() {
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
     tab.sql.query = "select amount, AMOUNT from data".to_string();
     for _ in 0..2 {
         editor_frame(&ctx, Vec::new(), &mut tab);
@@ -1475,7 +1531,7 @@ fn the_find_box_floats_over_the_top_right_of_the_editor() {
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
     tab.sql.query = "SELECT * FROM data LIMIT 100".to_string();
     for _ in 0..2 {
         editor_frame(&ctx, Vec::new(), &mut tab);
@@ -1508,7 +1564,7 @@ fn enter_in_the_replace_field_replaces_match_after_match() {
     use crate::app::state::TabState;
 
     let ctx = egui::Context::default();
-    let mut tab = TabState::new(octa::data::SearchMode::Plain);
+    let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
     tab.sql.query = "select amount, amount from data".to_string();
     for _ in 0..2 {
         editor_frame(&ctx, Vec::new(), &mut tab);
@@ -1533,4 +1589,161 @@ fn enter_in_the_replace_field_replaces_match_after_match() {
     editor_frame(&ctx, vec![key(egui::Key::Enter)], &mut tab);
     editor_frame(&ctx, Vec::new(), &mut tab);
     assert_eq!(tab.sql.query, "select qty, qty from data");
+}
+
+/// Run on a MongoDB connection: the empty editor shows a mongosh query on
+/// the tab's collection, and Format, which writes SQL, is greyed there,
+/// while the same click formats on a Postgres connection.
+#[test]
+fn a_mongodb_editor_offers_its_own_language_and_formats_it() {
+    use crate::app::state::{DbOrigin, TabState};
+    use dbmaster::db::DbEngine;
+
+    let run = |engine: DbEngine| -> (Vec<String>, bool) {
+        let ctx = egui::Context::default();
+        let mut tab = TabState::new(dbmaster::data::SearchMode::Plain);
+        tab.sql_target = Some("c1".into());
+        tab.db_origin = Some(DbOrigin {
+            conn_id: "c1".into(),
+            catalog: None,
+            schema: "shop".into(),
+            table: "orders".into(),
+            identity: None,
+        });
+        let frame = |events: Vec<egui::Event>, tab: &mut TabState| {
+            let input = egui::RawInput {
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1400.0, 700.0),
+                )),
+                ..Default::default()
+            };
+            let mut action = SqlAction::default();
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    action = render_sql_view(
+                        ui,
+                        tab,
+                        SqlViewContext {
+                            autocomplete_enabled: false,
+                            default_row_limit: 1000,
+                            partial_rows: None,
+                            editor_font: dbmaster::ui::settings::SqlEditorFont::SystemMonospace,
+                            workspace_tables: &[],
+                            workspace_libraries: &[],
+                            inspector_selection: None,
+                            inspector_entry: None,
+                            history: &[],
+                            server_running: false,
+                            db_connections: vec![DbAttachEntry {
+                                id: "c1".into(),
+                                name: "store".into(),
+                                engine,
+                                database: "shop".into(),
+                            }],
+                            cloud_connections: Vec::new(),
+                            auto_registered: &[],
+                            show_auto_register_notice: false,
+                            chat_profile_available: false,
+                            ask_profiles: Vec::new(),
+                            ask_running: None,
+                            ask_history: &[],
+                            ask_sends_values: false,
+                            extra_identifiers: &[],
+                            thousands_separators: true,
+                            number_style: SeparatorStyle::English,
+                            highlight_max_bytes: 1024 * 1024,
+                            mark_problems: false,
+                        },
+                    );
+                });
+            });
+            out.textures_delta.clear();
+            (out.shapes, action)
+        };
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            shapes = frame(Vec::new(), &mut tab).0;
+        }
+        let texts: Vec<(String, egui::Pos2)> = shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((
+                    t.galley.text().to_string(),
+                    t.galley.rect.center() + t.pos.to_vec2(),
+                )),
+                _ => None,
+            })
+            .collect();
+        let format = dbmaster::i18n::t("sql.format");
+        let at = texts
+            .iter()
+            .find(|(t, _)| *t == format)
+            .map(|(_, p)| *p)
+            .expect("the Format button is drawn");
+        let click = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        frame(vec![egui::Event::PointerMoved(at)], &mut tab);
+        frame(vec![click(true)], &mut tab);
+        let formats = frame(vec![click(false)], &mut tab).1.format;
+        (texts.into_iter().map(|(t, _)| t).collect(), formats)
+    };
+
+    let (texts, formats) = run(DbEngine::MongoDb);
+    assert!(
+        texts.iter().any(|t| t == "db.orders.find({}).limit(1000)"),
+        "the template is a mongosh query: {texts:?}"
+    );
+    assert!(formats, "Format lays out MongoDB's language too");
+    let (texts, formats) = run(DbEngine::Postgres);
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "SELECT * FROM shop.orders LIMIT 1000")
+    );
+    assert!(formats, "the same click formats SQL");
+}
+
+/// The database is named only when the connection names another or none,
+/// and a collection name a dot cannot carry goes in quotes.
+#[test]
+fn the_mongodb_template_reads_like_mongosh() {
+    use super::editor::mongo_template;
+    assert_eq!(
+        mongo_template("shop", "orders", "shop", 50),
+        "db.orders.find({}).limit(50)"
+    );
+    assert_eq!(
+        mongo_template("shop", "2026 orders", "", 50),
+        r#"db.getSiblingDB("shop").getCollection("2026 orders").find({}).limit(50)"#
+    );
+    assert_eq!(
+        mongo_template("a\"b", "c", "other", 1),
+        r#"db.getSiblingDB("a\"b").c.find({}).limit(1)"#
+    );
+}
+
+#[test]
+fn a_mongodb_comment_is_two_slashes_and_toggles_back() {
+    let text = "db.a.find()\n  .limit(1)";
+    let (out, sel) = toggle_line_comments(text, 0..text.len(), "//");
+    assert_eq!(out, "//db.a.find()\n  //.limit(1)");
+    let (back, _) = toggle_line_comments(&out, sel, "//");
+    assert_eq!(back, text);
+}
+
+#[test]
+fn a_mongodb_editor_suggests_its_methods_and_dollar_operators() {
+    let s = "db.orders.aggregate([{ $ma";
+    let (start, typed) = current_prefix_at(s, s.len());
+    assert_eq!((typed, start), ("$ma", s.len() - 3));
+    let out = collect_suggestions(typed, &[], MONGO_WORDS, 8);
+    assert_eq!(out.first().map(String::as_str), Some("$match"));
+    let out = collect_suggestions("countD", &["country".into()], MONGO_WORDS, 8);
+    assert_eq!(out, ["countDocuments"]);
 }

@@ -5,13 +5,13 @@
 
 use eframe::egui;
 
-use octa::ui;
+use dbmaster::ui;
 
 use crate::app::state::{OctaApp, TabState};
 
 impl TabState {
     pub(crate) fn focus_guides_block(&self) -> Option<&'static str> {
-        use octa::data::ViewMode;
+        use dbmaster::data::ViewMode;
         if self.table.col_count() == 0 {
             Some("greyed.need_table")
         } else if self.view_mode != ViewMode::Table || self.is_chart_tab {
@@ -29,6 +29,9 @@ impl OctaApp {
         ctx: &egui::Context,
         action: &ui::toolbar::ToolbarAction,
     ) {
+        if action.open_named_views {
+            self.open_named_views(ctx);
+        }
         if action.zoom_in {
             self.set_zoom(ctx, self.zoom_percent + self.settings.zoom_step());
         }
@@ -90,6 +93,9 @@ impl OctaApp {
         }
         if let Some(reader_name) = action.open_as {
             self.reopen_active_as(reader_name);
+        }
+        if let Some(id) = action.reopen_charset {
+            self.reopen_active_with_charset(id);
         }
         if action.open_tab_memory {
             self.open_tab_memory();

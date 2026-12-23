@@ -18,15 +18,18 @@ mod credentials;
 pub use credentials::{
     AzureCreds, CloudAuthError, StaticKeys, auth_hint, aws_export_credentials,
     cache_cloud_browser_token, cached_cloud_browser_token, cloud_browser_oauth_config,
-    gcs_adc_path, has_cloud_browser_token, parse_export_credentials_json, parse_sas,
-    resolve_s3_keys, s3_keys_from_env,
+    forget_cli_logins, gcs_adc_path, has_cloud_browser_token, parse_export_credentials_json,
+    parse_sas, resolve_s3_keys, s3_keys_from_env,
 };
 
 mod connection;
-pub use connection::CloudConnection;
+pub use connection::{CloudConnection, bind_bucket, covering, covering_tie_message};
 
 mod parallel;
 pub use parallel::run_in_parallel;
+
+mod versions;
+pub use versions::{NO_VERSIONS, ObjectVersion, copy_version};
 
 mod provider;
 pub use provider::{
@@ -51,6 +54,9 @@ pub use azure::build_azure_provider;
 mod sftp;
 pub use sftp::{SftpProvider, build_sftp_provider};
 
+pub mod huggingface;
+pub use huggingface::{HuggingFaceProvider, build_huggingface_provider};
+
 mod webdav;
 pub use webdav::{
     WebDavProvider, build_webdav_provider, build_webdav_provider_for, split_server_url,
@@ -60,7 +66,10 @@ mod login;
 pub use login::{cli_available, cli_binary, interactive_login, login_command};
 
 mod factory;
-pub use factory::{ProviderCreds, build_provider, resolve_ambient_creds};
+pub use factory::{ProviderCreds, build_provider, resolve_ambient_creds, test_connection};
+
+#[cfg(test)]
+pub(crate) mod testing;
 
 mod fetch;
 pub use fetch::{

@@ -1,6 +1,6 @@
-//! `octa --describe FILE [--table NAME] [--sample-rows N]` - one-shot
+//! `dbmaster --describe FILE [--table NAME] [--sample-rows N]` - one-shot
 //! orientation snapshot of a tabular file. Delegates to
-//! `octa::data::describe::describe_file`.
+//! `dbmaster::data::describe::describe_file`.
 //!
 //! Output goes through the shared CLI formatter (`-f`); the layout is
 //! a vertical key/value table: each row is `field = value` for the
@@ -10,8 +10,8 @@
 
 use std::path::PathBuf;
 
-use octa::data::describe::{FileDescription, describe_file};
-use octa::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::data::describe::{FileDescription, describe_file};
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
 
 use super::OutputFormat;
 use super::output::write_table;
@@ -25,7 +25,7 @@ pub fn run(
 ) -> anyhow::Result<()> {
     let d = describe_file(&path, table.as_deref(), sample_rows)?;
     let internals = if deep {
-        Some(octa::data::file_internals::inspect(&path)?)
+        Some(dbmaster::data::file_internals::inspect(&path)?)
     } else {
         None
     };
@@ -54,11 +54,11 @@ pub fn run(
 }
 
 /// JSON output: hand-rolled to mirror the MCP tool's response shape
-/// so a `octa --describe -f json` matches what the MCP server returns
+/// so a `dbmaster --describe -f json` matches what the MCP server returns
 /// (minus the `cell_truncated` flag, which is MCP-specific).
 fn print_json(
     d: &FileDescription,
-    internals: Option<&octa::data::file_internals::FileInternals>,
+    internals: Option<&dbmaster::data::file_internals::FileInternals>,
 ) -> anyhow::Result<()> {
     use serde_json::{Map, Value};
     let mut out = Map::new();

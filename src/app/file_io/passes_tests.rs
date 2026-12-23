@@ -18,16 +18,16 @@ fn tabular_and_unknown_formats_still_trim() {
     assert!(!format_is_text_document(None));
 }
 
-fn dated(cells: &[&str]) -> octa::data::DataTable {
-    let mut t = octa::data::DataTable::empty();
+fn dated(cells: &[&str]) -> dbmaster::data::DataTable {
+    let mut t = dbmaster::data::DataTable::empty();
     t.format_name = Some("CSV".into());
-    t.columns = vec![octa::data::ColumnInfo {
+    t.columns = vec![dbmaster::data::ColumnInfo {
         name: "d".into(),
         data_type: "Utf8".into(),
     }];
     t.rows = cells
         .iter()
-        .map(|s| vec![octa::data::CellValue::String((*s).into())])
+        .map(|s| vec![dbmaster::data::CellValue::String((*s).into())])
         .collect();
     t
 }
@@ -60,8 +60,8 @@ fn dates_are_promoted_only_when_switched_on_and_after_the_trim() {
 #[test]
 fn the_load_passes_type_time_columns_before_dates_and_numbers() {
     use super::{PassSwitches, run_load_passes};
-    use octa::data::times::TimeKind;
-    use octa::data::{CellValue, ColumnInfo, DataTable};
+    use dbmaster::data::times::TimeKind;
+    use dbmaster::data::{CellValue, ColumnInfo, DataTable};
     let mut t = DataTable {
         columns: vec![ColumnInfo {
             name: "clock_in".into(),
@@ -83,4 +83,50 @@ fn the_load_passes_type_time_columns_before_dates_and_numbers() {
     assert_eq!(t.columns[0].data_type, "Time64(Microsecond)");
     assert!(matches!(t.rows[0][0], CellValue::Time(_)));
     assert_eq!(passes.time_casts, [(0, TimeKind::Time)]);
+}
+
+/// A column of `UTC` times keeps its zone at load, and the rows streamed in
+/// behind the first chunk still convert: the chunk cast compares the zoned
+/// type it gave the column, not the zone-less one.
+#[test]
+fn a_zoned_column_keeps_its_zone_and_converts_streamed_rows() {
+    use super::{PassSwitches, run_load_passes};
+    use crate::app::bg_rows::{ChunkCast, cast_chunk};
+    use dbmaster::data::CellValue;
+    let switches = PassSwitches {
+        trim: false,
+        clean_headers: false,
+        dates: true,
+    };
+    let mut t = dated(&["2020-07-01 07:35:48 UTC", "2020-07-02 08:59:31 UTC"]);
+    let passes = run_load_passes(&mut t, switches);
+    assert_eq!(
+        t.columns[0].data_type,
+        r#"Timestamp(Microsecond, Some("UTC"))"#
+    );
+    assert_eq!(
+        t.rows[0][0],
+        CellValue::DateTime("2020-07-01 07:35:48".into())
+    );
+
+    let casts: Vec<_> = passes
+        .dates
+        .casts
+        .iter()
+        .map(|&(c, p)| (c, ChunkCast::Date(p)))
+        .collect();
+    let mut later = vec![
+        vec![CellValue::String("2020-07-03 09:00:00 UTC".into())],
+        vec![CellValue::String("2020-07-03 11:00:00 +02:00".into())],
+    ];
+    cast_chunk(&mut later, &mut t.columns, &casts, false);
+    assert_eq!(
+        later[0][0],
+        CellValue::DateTime("2020-07-03 09:00:00".into())
+    );
+    assert_eq!(
+        later[1][0],
+        CellValue::DateTime("2020-07-03 09:00:00".into()),
+        "a later zone is given as the clock in the column's"
+    );
 }

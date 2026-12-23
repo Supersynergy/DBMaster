@@ -7,9 +7,9 @@ mod content;
 
 use eframe::egui;
 
-use octa::data::search::RowMatcher;
-use octa::ui;
-use octa::ui::settings::{DialogSize, draw_title_bar, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::search::RowMatcher;
+use dbmaster::ui;
+use dbmaster::ui::settings::{DialogSize, draw_title_bar, remember_dialog_rect, size_dialog_window};
 
 use content::*;
 
@@ -67,6 +67,9 @@ fn sections(shortcuts: &ui::shortcuts::Shortcuts) -> Vec<(&'static str, String)>
         ("Recipes", RECIPES.to_string()),
         ("Test Data", TEST_DATA.to_string()),
         ("Tables from PDFs", PDF_TABLES.to_string()),
+        ("Text recognition", TEXT_RECOGNITION.to_string()),
+        ("Tables in Word and Writer files", WORD_TABLES.to_string()),
+        ("E-invoices", E_INVOICES.to_string()),
         ("Log Files", LOG_FILES.to_string()),
         ("Relationship Map", REL_MAP.to_string()),
         ("Large Files", LARGE_FILES.to_string()),
@@ -87,6 +90,7 @@ fn sections(shortcuts: &ui::shortcuts::Shortcuts) -> Vec<(&'static str, String)>
         ("Funnel", FUNNEL.to_string()),
         ("Customer segments (RFM)", RFM.to_string()),
         ("Pivot / Unpivot", PIVOT.to_string()),
+        ("Rows behind a number", ROWS_BEHIND.to_string()),
         ("Correlation", CORRELATION.to_string()),
         ("Find lookup tables", LOOKUP_TABLES.to_string()),
         ("Compare distributions", DIST_COMPARE.to_string()),
@@ -108,13 +112,16 @@ fn sections(shortcuts: &ui::shortcuts::Shortcuts) -> Vec<(&'static str, String)>
         ("Transform Column", TRANSFORMS.to_string()),
         ("Enrich from web", WEB_ENRICH.to_string()),
         ("Anonymise Columns", ANONYMIZE.to_string()),
+        ("Pseudonymise Columns", PSEUDONYMISE.to_string()),
         ("Hash Columns", HASH_COLUMNS.to_string()),
         ("Calculated Columns", CALCULATED_COLUMNS.to_string()),
         ("Number Bands", NUMBER_BANDS.to_string()),
+        ("Convert Units", CONVERT_UNITS.to_string()),
         ("Reference Data", REFERENCE_DATA.to_string()),
         ("Classify with Jev", CLASSIFY_WITH_JEV.to_string()),
         ("Detect Outliers", OUTLIERS.to_string()),
         ("Detect PII", PII.to_string()),
+        ("Personal Data Map", PII_MAP.to_string()),
         ("Union Tables", UNION.to_string()),
         ("Join Tables", JOIN.to_string()),
         ("Spatial Join", SPATIAL_JOIN.to_string()),
@@ -141,9 +148,11 @@ fn sections(shortcuts: &ui::shortcuts::Shortcuts) -> Vec<(&'static str, String)>
         ("Cloud Inventory", CLOUD_INVENTORY.to_string()),
         ("Database Connections", DATABASES.to_string()),
         ("Analyses on Live Databases", DB_ANALYSES.to_string()),
+        ("Database Overview", DB_OVERVIEW.to_string()),
         ("Sidebar Search", SIDEBAR_SEARCH.to_string()),
         ("API Endpoints", API_ENDPOINTS.to_string()),
         ("SQL View", SQL_VIEW.to_string()),
+        ("Libraries", LIBRARIES.to_string()),
         ("Command-line & MCP", CLI_AND_MCP.to_string()),
         ("Assistant", ASSISTANT.to_string()),
         (
@@ -153,12 +162,13 @@ fn sections(shortcuts: &ui::shortcuts::Shortcuts) -> Vec<(&'static str, String)>
         ("Saving", SAVING.to_string()),
         ("Earlier Versions", EARLIER_VERSIONS.to_string()),
         ("Export to PDF", PDF_EXPORT.to_string()),
+        ("SEPA Transfer File", SEPA_TRANSFER.to_string()),
         ("Settings Reference", SETTINGS_REFERENCE.to_string()),
         ("Updates", UPDATES.to_string()),
         ("Notifications", NOTIFICATIONS.to_string()),
         ("Debug & Reports", DIAGNOSTICS.to_string()),
         (
-            "Other Programs Octa Works With",
+            "Other Programs DBMaster Works With",
             EXTERNAL_PROGRAMS.to_string(),
         ),
         (
@@ -184,7 +194,7 @@ pub(crate) fn render_documentation_dialog(app: &mut OctaApp, ctx: &egui::Context
     let inner = window.show(ctx, |ui| {
         if draw_title_bar(
             ui,
-            egui::RichText::new(octa::i18n::t("gui.documentation_title")),
+            egui::RichText::new(dbmaster::i18n::t("gui.documentation_title")),
             &mut app.documentation_size,
         ) {
             app.show_documentation_dialog = false;
@@ -229,14 +239,14 @@ pub(crate) fn render_documentation_dialog(app: &mut OctaApp, ctx: &egui::Context
                     ui.add(
                         egui::TextEdit::singleline(&mut app.docs_search_query)
                             .desired_width(SIDEBAR_WIDTH)
-                            .hint_text(octa::i18n::t("documentation.search")),
+                            .hint_text(dbmaster::i18n::t("documentation.search")),
                     );
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical()
                         .id_salt("docs_sidebar_scroll")
                         .show(ui, |ui| {
                             if matches.is_empty() {
-                                ui.weak(octa::i18n::t("documentation.no_matches"));
+                                ui.weak(dbmaster::i18n::t("documentation.no_matches"));
                             }
                             for &idx in &matches {
                                 let title = entries[idx].0;
@@ -265,7 +275,7 @@ pub(crate) fn render_documentation_dialog(app: &mut OctaApp, ctx: &egui::Context
                         let docs_hl: Option<(RowMatcher, egui::Color32)> = (!query.is_empty())
                             .then(|| {
                                 (
-                                    RowMatcher::new(&query, octa::data::SearchMode::Plain),
+                                    RowMatcher::new(&query, dbmaster::data::SearchMode::Plain),
                                     egui::Color32::from_rgba_premultiplied(150, 130, 0, 110),
                                 )
                             });

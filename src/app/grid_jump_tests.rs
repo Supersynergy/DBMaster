@@ -1,6 +1,6 @@
 use eframe::egui;
-use octa::data::CellValue;
-use octa::ui::settings::{AppSettings, IconVariant};
+use dbmaster::data::CellValue;
+use dbmaster::ui::settings::{AppSettings, IconVariant};
 
 use super::OctaApp;
 use crate::app::state::NavDir;
@@ -30,10 +30,10 @@ fn app() -> (OctaApp, egui::Context) {
     app.recompute_filter();
     let ctx = egui::Context::default();
     ctx.options_mut(|o| o.zoom_with_keyboard = false);
-    octa::ui::theme::apply_theme(
+    dbmaster::ui::theme::apply_theme(
         &ctx,
         app.theme_mode,
-        octa::ui::theme::FontSettings {
+        dbmaster::ui::theme::FontSettings {
             size: app.settings.font_size,
             body: app.settings.body_font,
             custom_path: None,

@@ -83,13 +83,31 @@ fn only_a_higher_version_is_an_update() {
     assert!(is_newer("1.0.0", "0.99.99"));
 }
 
+#[test]
+fn this_projects_tags_are_compared_by_version_and_build() {
+    let tag =
+        parse_release("https://github.com/Supersynergy/DBMaster/releases/tag/dbmaster-v0.23.0")
+            .unwrap();
+    assert_eq!(tag_version(&tag), "0.23.0");
+    for current in ["0.23.0", "0.23.0.20261223.149"] {
+        assert!(!is_newer(&tag, current), "{current}");
+        // The major number counts too, not only what follows the first dot.
+        assert!(is_newer("dbmaster-v1.0.0", current), "{current}");
+        assert!(!is_newer("dbmaster-v0.22.2-build.20261203.141", current));
+    }
+    // A rebuild of one version is told by its build number.
+    let built = "0.23.0.20261223.149";
+    assert!(is_newer("dbmaster-v0.23.0-build.20261230.150", built));
+    assert!(!is_newer("dbmaster-v0.23.0-build.20261223.149", built));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
-fn mac_update_dialog_opens_only_dbviewy_downloads_without_copying_a_command() {
+fn mac_update_dialog_opens_only_dbmaster_downloads_without_copying_a_command() {
     use crate::app::dialogs::update_dialog::render_update_dialog;
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
 
-    const RELEASES: &str = "https://github.com/Supersynergy/DBviewy/releases";
+    const RELEASES: &str = "https://github.com/Supersynergy/DBMaster/releases";
 
     fn hyperlink_in_shape(shape: &egui::Shape) -> Option<egui::Pos2> {
         match shape {
@@ -158,7 +176,11 @@ fn mac_update_dialog_opens_only_dbviewy_downloads_without_copying_a_command() {
                 _ => None,
             })
             .collect();
-        assert_eq!(opened, [RELEASES], "incorrect download destination for {name}");
+        assert_eq!(
+            opened,
+            [RELEASES],
+            "incorrect download destination for {name}"
+        );
         assert!(
             commands
                 .iter()

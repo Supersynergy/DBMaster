@@ -48,7 +48,7 @@ pub fn profile_key_id(profile_id: &str) -> String {
 /// The fallback to plaintext already triggers when the keyring *errors*, which
 /// covers most headless setups. This exists for the case it does not: a
 /// container with no D-Bus session where the Secret Service lookup is slow to
-/// fail rather than instant, on a code path (`octa --mcp`) that has no UI to
+/// fail rather than instant, on a code path (`dbmaster --mcp`) that has no UI to
 /// show a spinner. Set `OCTA_NO_KEYRING=1` and every secret goes to and comes
 /// from `settings.toml` directly.
 ///
@@ -76,9 +76,7 @@ fn keyring_entry(key_id: &str) -> Result<keyring::Entry, keyring::Error> {
 }
 
 fn settings_toml_path() -> PathBuf {
-    AppSettings::config_dir()
-        .map(|d| d.join("settings.toml"))
-        .unwrap_or_else(|| PathBuf::from("settings.toml"))
+    crate::config_paths::settings_file().unwrap_or_else(|| PathBuf::from("settings.toml"))
 }
 
 // ---------------------------------------------------------------------------

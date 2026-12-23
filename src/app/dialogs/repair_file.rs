@@ -8,7 +8,7 @@ use eframe::egui;
 use egui::RichText;
 
 use super::super::state::OctaApp;
-use octa::ui::settings::{
+use dbmaster::ui::settings::{
     DialogSize, center_on_first_show, dialog_header, remember_dialog_rect, size_dialog_window,
 };
 
@@ -56,7 +56,7 @@ pub(crate) fn render_repair_file_dialog(app: &mut OctaApp, ctx: &egui::Context) 
         if dialog_header(
             ui,
             "repair_file_header",
-            egui::RichText::new(octa::i18n::t("dialog.repair_title")),
+            egui::RichText::new(dbmaster::i18n::t("dialog.repair_title")),
             &mut size,
         ) {
             chrome_close = true;
@@ -68,12 +68,12 @@ pub(crate) fn render_repair_file_dialog(app: &mut OctaApp, ctx: &egui::Context) 
             ui.label(
                 RichText::new(format!(
                     "\"{file_name}\" {}",
-                    octa::i18n::t("dialog.repair_subtitle")
+                    dbmaster::i18n::t("dialog.repair_subtitle")
                 ))
                 .strong(),
             );
             ui.add_space(4.0);
-            ui.label(octa::i18n::t("dialog.repair_detected"));
+            ui.label(dbmaster::i18n::t("dialog.repair_detected"));
             for issue in &issues {
                 ui.label(format!("  - {issue}"));
             }
@@ -82,13 +82,13 @@ pub(crate) fn render_repair_file_dialog(app: &mut OctaApp, ctx: &egui::Context) 
             if has_ragged {
                 ui.checkbox(
                     &mut preserve_ragged,
-                    octa::i18n::t("dialog.repair_keep_extra"),
+                    dbmaster::i18n::t("dialog.repair_keep_extra"),
                 );
                 ui.add_space(8.0);
             }
 
             if !preview.is_empty() {
-                ui.label(RichText::new(octa::i18n::t("dialog.repair_preview")).strong());
+                ui.label(RichText::new(dbmaster::i18n::t("dialog.repair_preview")).strong());
                 ui.add_space(2.0);
                 egui::ScrollArea::horizontal()
                     .max_height(180.0)
@@ -114,23 +114,23 @@ pub(crate) fn render_repair_file_dialog(app: &mut OctaApp, ctx: &egui::Context) 
                 ui.add_space(8.0);
             }
 
-            octa::ui::control_row::control_line(ui, |ui| {
-                if ui.button(octa::i18n::t("dialog.repair_and_open")).clicked() {
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                if ui.button(dbmaster::i18n::t("dialog.repair_and_open")).clicked() {
                     do_repair = true;
                 }
                 if ui
-                    .button(octa::i18n::t("dialog.repair_open_as_is"))
+                    .button(dbmaster::i18n::t("dialog.repair_open_as_is"))
                     .clicked()
                 {
                     open_as_is = true;
                 }
-                if ui.button(octa::i18n::t("common.cancel")).clicked() {
+                if ui.button(dbmaster::i18n::t("common.cancel")).clicked() {
                     cancel = true;
                 }
             });
             ui.add_space(4.0);
             ui.label(
-                RichText::new(octa::i18n::t("dialog.repair_footer"))
+                RichText::new(dbmaster::i18n::t("dialog.repair_footer"))
                     .weak()
                     .size(11.0),
             );

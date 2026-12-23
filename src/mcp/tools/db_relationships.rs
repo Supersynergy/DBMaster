@@ -64,7 +64,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
             conn.engine.label()
         );
     }
-    octa::db::reject_catalog(conn.engine, p.catalog.as_deref())?;
+    dbmaster::db::reject_catalog(conn.engine, p.catalog.as_deref())?;
     let mut c = ctx.db_connect(&conn)?;
 
     let catalog = p.catalog.as_deref();
@@ -73,21 +73,21 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     } else {
         p.schemas.clone()
     };
-    let (columns, fks) = octa::db::relationships::scan(c.as_mut(), catalog, &schemas)?;
+    let (columns, fks) = dbmaster::db::relationships::scan(c.as_mut(), catalog, &schemas)?;
 
     let wanted: Option<std::collections::HashSet<String>> =
         p.tables.as_ref().map(|t| t.iter().cloned().collect());
     let max_tables = p
         .max_tables
-        .unwrap_or(octa::data::rel_map::DEFAULT_MAX_FILES);
-    let built = octa::db::relationships::build_db_map(&columns, &fks, wanted.as_ref(), max_tables);
+        .unwrap_or(dbmaster::data::rel_map::DEFAULT_MAX_FILES);
+    let built = dbmaster::db::relationships::build_db_map(&columns, &fks, wanted.as_ref(), max_tables);
     let mut map = built.map;
 
     if p.measure {
         // The same exact count the GUI's Measure runs, so no two surfaces can
         // report different numbers for one edge.
-        let froms = octa::db::pushdown::rel_measure::node_froms(&conn, catalog, &map);
-        octa::db::pushdown::rel_measure::run(
+        let froms = dbmaster::db::pushdown::rel_measure::node_froms(&conn, catalog, &map);
+        dbmaster::db::pushdown::rel_measure::run(
             c.as_mut(),
             conn.engine,
             &froms,

@@ -1,7 +1,7 @@
 //! Encode cell-only time edits without changing the worksheet's number format.
 use anyhow::{Result, bail, ensure};
 use calamine::Data;
-use octa::data::{CellValue, times::NANOS_PER_DAY};
+use dbmaster::data::{CellValue, times::NANOS_PER_DAY};
 
 #[derive(Clone, Copy)]
 pub(super) enum TimeCell {

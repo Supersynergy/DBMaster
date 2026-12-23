@@ -1,7 +1,7 @@
 //! MCP tool: `check_rules` - does this table still satisfy a rules file?
 //!
 //! Read-only, so it stays available under `--mcp-read-only`. Wraps the same
-//! `octa::data::validation` engine the GUI paints red cells with, and the same
+//! `dbmaster::data::validation` engine the GUI paints red cells with, and the same
 //! TOML rules file `--check` reads, so an agent and a CI step agree.
 
 use std::path::PathBuf;
@@ -11,8 +11,8 @@ use rmcp::model::{CallToolResult, ContentBlock};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use octa::data::validation::rules_file::{load, resolve, to_named};
-use octa::data::validation::{ValidationRule, violations};
+use dbmaster::data::validation::rules_file::{load, resolve, to_named};
+use dbmaster::data::validation::{ValidationRule, violations};
 
 use crate::mcp::OctaMcpServer;
 
@@ -26,7 +26,7 @@ their columns, and each supports one check: `not_null`, `unique`, `range` (min/m
 (pattern) or `max_length`. The response carries `passed`, one entry per failing rule with its \
 failure count and up to three offending values, and `unknown` for rules naming columns the table \
 does not have. A rule that cannot run counts as a failure, never as a pass. Use it to verify an \
-extract before trusting it; the same file works from the command line as `octa --check FILE \
+extract before trusting it; the same file works from the command line as `dbmaster --check FILE \
 --rules RULES`.";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -65,7 +65,7 @@ fn rule_label(rule: &ValidationRule) -> String {
 pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
     let _g = p
         .unlimited
-        .then(|| octa::formats::InitialLoadRowsGuard::new(usize::MAX));
+        .then(|| dbmaster::formats::InitialLoadRowsGuard::new(usize::MAX));
     ctx.ensure_readable(&p.rules_path)?;
     let table = ctx.resolve(&source_from(&p.open_tab, &p.path, &p.table))?;
     let file = load(&p.rules_path)?;
@@ -84,7 +84,7 @@ pub fn run(ctx: &ToolContext, p: &Params) -> anyhow::Result<Value> {
         let samples: Vec<String> = coords
             .iter()
             .take(MAX_SAMPLES)
-            .map(|&(r, c)| octa::data::validation::sample_text(&table, rule, r, c))
+            .map(|&(r, c)| dbmaster::data::validation::sample_text(&table, rule, r, c))
             .collect();
         failures.push(json!({
             "rule": rule_label(rule),

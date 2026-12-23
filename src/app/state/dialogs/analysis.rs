@@ -16,7 +16,7 @@ use super::*;
 /// Like [`SchemaDriftState`], the work runs on a worker thread with a polled
 /// slot: a full pass over a wide table takes seconds.
 pub(crate) struct ReportState {
-    pub(crate) sections: Vec<octa::data::report::ReportSection>,
+    pub(crate) sections: Vec<dbmaster::data::report::ReportSection>,
     pub(crate) sample_enabled: bool,
     /// Comma-tolerant text buffer, matching the other numeric inputs.
     pub(crate) sample_rows_text: String,
@@ -42,7 +42,7 @@ pub(crate) type ReportResultSlot =
 impl ReportState {
     pub(crate) fn new(destination: String) -> Self {
         Self {
-            sections: octa::data::report::ReportSection::ALL.to_vec(),
+            sections: dbmaster::data::report::ReportSection::ALL.to_vec(),
             sample_enabled: false,
             sample_rows_text: "10000".to_string(),
             destination,
@@ -75,7 +75,7 @@ pub(crate) struct SchemaDriftState {
 /// Shared slot the drift worker writes its outcome into. `Err` carries a
 /// user-facing reason (not a directory, nothing readable in it).
 pub(crate) type DriftResultSlot =
-    std::sync::Arc<std::sync::Mutex<Option<Result<octa::data::schema_drift::DriftReport, String>>>>;
+    std::sync::Arc<std::sync::Mutex<Option<Result<dbmaster::data::schema_drift::DriftReport, String>>>>;
 
 impl SchemaDriftState {
     pub(crate) fn new(folder: String) -> Self {
@@ -105,7 +105,7 @@ pub(crate) struct HarmoniseState {
     pub(crate) combine: bool,
     /// Filled by the combine worker; drained by the update loop.
     pub(crate) combine_slot: std::sync::Arc<
-        std::sync::Mutex<Option<Result<octa::data::normalise_folder::CombineReport, String>>>,
+        std::sync::Mutex<Option<Result<dbmaster::data::normalise_folder::CombineReport, String>>>,
     >,
     pub(crate) recursive: bool,
     pub(crate) ignore_case: bool,
@@ -114,7 +114,7 @@ pub(crate) struct HarmoniseState {
     /// Progress as `(done, total)` while a run is in flight.
     pub(crate) progress: std::sync::Arc<std::sync::Mutex<(usize, usize)>>,
     /// The plan, once scanned. `None` until the user presses Plan.
-    pub(crate) plan: Option<octa::data::harmonise::HarmonisePlan>,
+    pub(crate) plan: Option<dbmaster::data::harmonise::HarmonisePlan>,
     /// Filled by the run worker; drained by the update loop.
     pub(crate) result: HarmoniseResultSlot,
     /// Filled by the plan worker.
@@ -123,11 +123,11 @@ pub(crate) struct HarmoniseState {
 }
 
 pub(crate) type HarmoniseResultSlot = std::sync::Arc<
-    std::sync::Mutex<Option<Result<octa::data::harmonise::HarmoniseReport, String>>>,
+    std::sync::Mutex<Option<Result<dbmaster::data::harmonise::HarmoniseReport, String>>>,
 >;
 
 pub(crate) type HarmonisePlanSlot =
-    std::sync::Arc<std::sync::Mutex<Option<Result<octa::data::harmonise::HarmonisePlan, String>>>>;
+    std::sync::Arc<std::sync::Mutex<Option<Result<dbmaster::data::harmonise::HarmonisePlan, String>>>>;
 
 impl HarmoniseState {
     pub(crate) fn new(folder: String) -> Self {
@@ -152,7 +152,7 @@ impl HarmoniseState {
 /// Correlation-matrix dialog state: just the method (the engine correlates over
 /// every numeric column, so there is nothing else to pick).
 pub(crate) struct CorrelationState {
-    pub(crate) method: octa::data::correlation::CorrMethod,
+    pub(crate) method: dbmaster::data::correlation::CorrMethod,
     pub(crate) size: DialogSize,
 }
 
@@ -163,16 +163,16 @@ pub(crate) struct LookupsState {
     pub(crate) tab: usize,
     pub(crate) min_consistency_pct: f64,
     pub(crate) result:
-        std::sync::Arc<std::sync::Mutex<Option<Vec<octa::data::lookups::LookupFinding>>>>,
+        std::sync::Arc<std::sync::Mutex<Option<Vec<dbmaster::data::lookups::LookupFinding>>>>,
     pub(crate) running: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(crate) cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    pub(crate) findings: Option<Vec<octa::data::lookups::LookupFinding>>,
+    pub(crate) findings: Option<Vec<dbmaster::data::lookups::LookupFinding>>,
     /// Per finding (by index), the dependents ticked for Split out.
     pub(crate) ticked: Vec<std::collections::BTreeSet<usize>>,
     pub(crate) size: DialogSize,
     /// The scan running on the server: findings and the table's row count.
     pub(crate) server:
-        Option<crate::app::pushdown::ServerTask<(Vec<octa::data::lookups::LookupFinding>, usize)>>,
+        Option<crate::app::pushdown::ServerTask<(Vec<dbmaster::data::lookups::LookupFinding>, usize)>>,
     /// The table's row count from a server scan.
     pub(crate) total: Option<usize>,
     /// `Some` once the findings came from the server.
@@ -198,7 +198,7 @@ impl LookupsState {
     pub(crate) fn new(tab: usize) -> Self {
         Self {
             tab,
-            min_consistency_pct: octa::data::lookups::DEFAULT_MIN_CONSISTENCY * 100.0,
+            min_consistency_pct: dbmaster::data::lookups::DEFAULT_MIN_CONSISTENCY * 100.0,
             result: std::sync::Arc::new(std::sync::Mutex::new(None)),
             running: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -220,15 +220,15 @@ impl LookupsState {
 pub(crate) struct CellHistoryCache {
     /// HEAD when the versions were read; a different HEAD drops the cache.
     pub(crate) head: String,
-    pub(crate) versions: Vec<octa::data::cell_history::Version>,
-    pub(crate) unreadable: Vec<(octa::data::cell_history::CommitInfo, String)>,
+    pub(crate) versions: Vec<dbmaster::data::cell_history::Version>,
+    pub(crate) unreadable: Vec<(dbmaster::data::cell_history::CommitInfo, String)>,
     /// Whether older commits exist beyond what was read.
     pub(crate) more: bool,
 }
 
 /// A page of versions arriving from the Cell history worker.
 pub(crate) type CellHistoryPending =
-    std::sync::Arc<std::sync::Mutex<Option<anyhow::Result<octa::git::history::LoadedVersions>>>>;
+    std::sync::Arc<std::sync::Mutex<Option<anyhow::Result<dbmaster::git::history::LoadedVersions>>>>;
 
 /// Cell history dialog. Versions load on a worker into `pending`; the
 /// dialog moves them into the tab's `cell_history_cache`.
@@ -243,14 +243,14 @@ pub(crate) struct CellHistoryState {
     /// by a key suggested from the oldest version once one is in.
     pub(crate) keys_guessed: bool,
     /// The tab's current data, when it differs from HEAD.
-    pub(crate) working: Option<octa::data::cell_history::Version>,
+    pub(crate) working: Option<dbmaster::data::cell_history::Version>,
     /// Repository root, and the file's path and HEAD sha when opened.
     pub(crate) root: std::path::PathBuf,
     pub(crate) path: std::path::PathBuf,
     pub(crate) head: String,
     pub(crate) pending: CellHistoryPending,
     pub(crate) running: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    pub(crate) history: Option<octa::data::cell_history::History>,
+    pub(crate) history: Option<dbmaster::data::cell_history::History>,
     pub(crate) error: Option<String>,
     pub(crate) size: DialogSize,
 }
@@ -273,22 +273,45 @@ pub(crate) struct UnitsState {
     pub(crate) action: UnitsAction,
     /// What `units::detect_column` found, so the dialog can say it without
     /// re-scanning every frame.
-    pub(crate) detection: octa::data::units::Detection,
+    pub(crate) detection: dbmaster::data::units::Detection,
     /// `(original, number, unit)` for the first few rows.
     pub(crate) preview: Vec<(String, String, String)>,
     pub(crate) size: DialogSize,
 }
 
-/// Referential integrity: a parent key and the child column pointing at it.
-///
-/// Same two-row shape as the distribution comparison, and for the same reason:
-/// the two sides may be one tab or two.
+/// A selected column is tied to a tab identity, not to the current tab order.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct ReferentialPick {
+    pub(crate) tab: Option<crate::app::tabs::TabId>,
+    pub(crate) column: Option<(String, String)>,
+}
+
+/// One relationship, or an explicit before/after pair of relationships.
 pub(crate) struct ReferentialState {
-    pub(crate) parent_tab: usize,
-    pub(crate) parent_col: Option<usize>,
-    pub(crate) child_tab: usize,
-    pub(crate) child_col: Option<usize>,
+    pub(crate) picks: [ReferentialPick; 4],
+    pub(crate) compare: bool,
+    pub(crate) error: Option<String>,
     pub(crate) size: DialogSize,
+}
+
+impl ReferentialState {
+    pub(crate) fn new(tab: crate::app::tabs::TabId) -> Self {
+        let first = ReferentialPick {
+            tab: Some(tab),
+            column: None,
+        };
+        Self {
+            picks: [
+                first.clone(),
+                first,
+                ReferentialPick::default(),
+                ReferentialPick::default(),
+            ],
+            compare: false,
+            error: None,
+            size: DialogSize::default(),
+        }
+    }
 }
 
 /// Distribution comparison: two columns, each from any open tab.
@@ -314,8 +337,8 @@ pub(crate) enum PivotKind {
 }
 
 /// Aggregate function used by a Pivot. Re-exported from the shared
-/// `octa::data::pivot` module (same enum drives the MCP `pivot` tool).
-pub(crate) use octa::data::pivot::PivotAgg;
+/// `dbmaster::data::pivot` module (same enum drives the MCP `pivot` tool).
+pub(crate) use dbmaster::data::pivot::PivotAgg;
 
 /// State for the Pivot / Unpivot dialog. Column references are indices into the
 /// active table's `columns`.
@@ -340,9 +363,15 @@ pub(crate) struct PivotState {
     /// op on a capped source sample). `Ok` = preview table, `Err` = error text,
     /// `None` = not enough inputs chosen yet. Recomputed only when
     /// `preview_key` changes (see `dialogs::pivot`), never per frame.
-    pub(crate) preview: Option<Result<octa::data::DataTable, String>>,
+    pub(crate) preview: Option<Result<dbmaster::data::DataTable, String>>,
     /// Hash of the inputs the cached `preview` was computed from.
     pub(crate) preview_key: u64,
+    /// Why the last **Save as Excel pivot...** failed, shown beside its
+    /// button until the inputs change.
+    pub(crate) excel_error: Option<String>,
+    /// Why Excel would refuse these inputs (`ExcelPivot::problem`), worked
+    /// out with the preview so the button is greyed before a file is picked.
+    pub(crate) excel_problem: Option<String>,
 }
 
 impl Default for PivotState {
@@ -359,6 +388,8 @@ impl Default for PivotState {
             size: ui::settings::DialogSize::default(),
             preview: None,
             preview_key: 0,
+            excel_error: None,
+            excel_problem: None,
         }
     }
 }
@@ -377,8 +408,8 @@ pub(crate) struct TimeseriesState {
     /// Resample: the timestamp column bucketed.
     pub(crate) time_col: Option<usize>,
     pub(crate) value_cols: Vec<usize>,
-    pub(crate) interval: octa::data::timeseries::Interval,
-    pub(crate) agg: octa::data::timeseries::TimeAgg,
+    pub(crate) interval: dbmaster::data::timeseries::Interval,
+    pub(crate) agg: dbmaster::data::timeseries::TimeAgg,
     pub(crate) group_cols: Vec<usize>,
     /// Rolling: the ordering column, the single value column, the frame size.
     pub(crate) order_col: Option<usize>,
@@ -390,7 +421,7 @@ pub(crate) struct TimeseriesState {
     /// Cached bounded preview: the op run on a capped source sample. `Ok` =
     /// preview table, `Err` = error text, `None` = not enough inputs chosen.
     /// Recomputed only when `preview_key` changes, never per frame.
-    pub(crate) preview: Option<Result<octa::data::DataTable, String>>,
+    pub(crate) preview: Option<Result<dbmaster::data::DataTable, String>>,
     pub(crate) preview_key: u64,
     /// The Rolling question on a database tab: the row count being taken,
     /// then the answer. `Some` keeps the dialog open behind the question.
@@ -403,7 +434,7 @@ pub(crate) struct RollingAsk {
     pub(crate) count: Option<crate::app::pushdown::ServerTask<usize>>,
     pub(crate) total: Option<Result<usize, String>>,
     pub(crate) job: crate::app::pushdown::ReshapeJob,
-    pub(crate) src: octa::db::pushdown::ServerSource,
+    pub(crate) src: dbmaster::db::pushdown::ServerSource,
     /// The tab it was asked for: the answer runs there, even if another
     /// tab is active by then.
     pub(crate) source: crate::app::pushdown::SourceKey,
@@ -418,8 +449,8 @@ impl Default for TimeseriesState {
             kind: TimeseriesKind::Resample,
             time_col: None,
             value_cols: Vec::new(),
-            interval: octa::data::timeseries::Interval::Day,
-            agg: octa::data::timeseries::TimeAgg::Sum,
+            interval: dbmaster::data::timeseries::Interval::Day,
+            agg: dbmaster::data::timeseries::TimeAgg::Sum,
             group_cols: Vec::new(),
             order_col: None,
             roll_value_col: None,
@@ -433,31 +464,36 @@ impl Default for TimeseriesState {
     }
 }
 
-/// One sort key in the multi-column sort dialog: a column index and a
-/// direction (`true` = ascending).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SortKey {
-    pub(crate) col: usize,
-    pub(crate) ascending: bool,
-}
-
 /// State for the multi-column sort dialog. The ordered `keys` list is the sort
 /// priority: the first key is primary, later keys break ties. App-level (the
 /// sort applies to the active tab in place).
 pub(crate) struct MultiSortState {
-    pub(crate) keys: Vec<SortKey>,
+    pub(crate) keys: Vec<dbmaster::data::SortSpec>,
+    /// The value list open under the keys, for one key's own order.
+    pub(crate) editor: Option<OrderEditor>,
     /// Dialog window sizing (Normal / Maximized / Minimized).
     pub(crate) size: ui::settings::DialogSize,
+}
+
+/// One key's values as the user arranges them. Read from the column when
+/// the list opens, never per frame.
+pub(crate) struct OrderEditor {
+    /// Index into `MultiSortState::keys`.
+    pub(crate) key: usize,
+    /// The column the values came from; a key moved to another column
+    /// closes the list.
+    pub(crate) col: usize,
+    pub(crate) values: Vec<String>,
+    /// The column holds more values than the list shows.
+    pub(crate) more: bool,
 }
 
 impl Default for MultiSortState {
     fn default() -> Self {
         Self {
             // Start with one key so the dialog is never empty.
-            keys: vec![SortKey {
-                col: 0,
-                ascending: true,
-            }],
+            keys: vec![dbmaster::data::SortSpec::new(0, true)],
+            editor: None,
             size: ui::settings::DialogSize::default(),
         }
     }
@@ -472,7 +508,7 @@ pub(crate) struct GitCompareState {
     /// Original file extension (no dot), for the temp file.
     pub(crate) ext: String,
     /// Recent commits touching the file (newest first).
-    pub(crate) commits: Vec<octa::git::Commit>,
+    pub(crate) commits: Vec<dbmaster::git::Commit>,
     /// Selected revision; defaults to "HEAD".
     pub(crate) selected_rev: String,
     /// Human label for the selected revision (combo text / status message).
@@ -487,7 +523,7 @@ pub(crate) struct GitCompareState {
 /// because the dialog operates on the active tab's column list
 /// rather than per-tab persistent state.
 pub(crate) struct SchemaExportState {
-    pub(crate) target: octa::data::schema_export::SchemaTarget,
+    pub(crate) target: dbmaster::data::schema_export::SchemaTarget,
     pub(crate) size: ui::settings::DialogSize,
 }
 
@@ -515,12 +551,12 @@ pub(crate) type BinaryGunzipSlot =
 /// and the JSON layout are worked out when it opens; the picture on the first
 /// frame; the PDF text and the gunzip on worker threads.
 pub(crate) struct BinaryViewerState {
-    pub(crate) size: octa::ui::settings::DialogSize,
+    pub(crate) size: dbmaster::ui::settings::DialogSize,
     pub(crate) column: String,
     /// Table row, 0-based.
     pub(crate) row: usize,
     pub(crate) bytes: Vec<u8>,
-    pub(crate) kind: octa::data::binary_kind::BinaryKind,
+    pub(crate) kind: dbmaster::data::binary_kind::BinaryKind,
     /// The decoded picture, made on the first frame (it needs the context).
     pub(crate) texture: Option<eframe::egui::TextureHandle>,
     /// The picture's original size, before any shrinking for the GPU.
@@ -533,7 +569,7 @@ pub(crate) struct BinaryViewerState {
     pub(crate) pdf_done: Option<Result<(usize, String), String>>,
     /// Hex dump of `bytes`, built on the first frame that shows it.
     pub(crate) hex: Option<String>,
-    pub(crate) zip: Option<Result<Vec<octa::formats::archive_reader::ArchiveEntry>, String>>,
+    pub(crate) zip: Option<Result<Vec<dbmaster::formats::archive_reader::ArchiveEntry>, String>>,
     /// What the gzip unpacks to, filled by a worker thread.
     pub(crate) gunzip: BinaryGunzipSlot,
     /// The worker's answer, moved out of the slot once.
@@ -554,7 +590,7 @@ pub(crate) struct ImageItem {
 
 /// The current record in the filtered grid. Only its image cells are retained.
 pub(crate) struct ImageViewerState {
-    pub(crate) size: octa::ui::settings::DialogSize,
+    pub(crate) size: dbmaster::ui::settings::DialogSize,
     pub(crate) tab_id: crate::app::tabs::TabId,
     pub(crate) row: usize,
     pub(crate) row_pos: usize,

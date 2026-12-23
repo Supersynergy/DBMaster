@@ -79,7 +79,7 @@ macro_rules! define_chat_tools {
             if ctx.read_only && write_tool_names().contains(&name) {
                 return Err(
                     "writes are disabled: this chat profile does not allow writes \
-                     (enable \"Allow writes\" on the profile in Settings), or Octa is in \
+                     (enable \"Allow writes\" on the profile in Settings), or DBMaster is in \
                      Read-only mode (View > Read-only mode)"
                         .to_string(),
                 );
@@ -287,6 +287,7 @@ define_chat_tools! {
     "funnel"                   => funnel,
     "rfm_segments"             => rfm,
     "number_bands"             => bands,
+    "convert_units"            => convert_units,
     "reference_data"           => reference_data,
     "apply_recipe"             => apply_recipe,
     "union_tables"             => union,
@@ -300,6 +301,7 @@ define_chat_tools! {
     "data_drift"               => data_drift,
     "check_rules"              => check_rules,
     "create_report"            => create_report,
+    "sepa_transfer"            => sepa_transfer,
     "fuzzy_join"               => fuzzy_join,
     "suggest_join_keys"        => suggest_join_keys,
     "diagnose_join"            => diagnose_join,
@@ -319,7 +321,11 @@ define_chat_tools! {
     "move_object"              => move_object,
     "delete_object"            => delete_object,
     "list_db_connections"      => list_db_connections,
+    "list_libraries"           => list_libraries,
     "list_db_tables"           => list_db_tables,
+    "database_overview"        => database_overview,
+    "search_sources"           => search_sources,
+    "personal_data_map"        => personal_data_map,
     "db_relationships"         => db_relationships,
     "query_db"                 => query_db,
     "list_api_connections"     => list_api_connections,
@@ -335,6 +341,8 @@ define_chat_tools! {
     "enrich_rows"              => enrich_rows,
     "transform_columns"        => transform_columns,
     "anonymize"                => anonymize,
+    "pseudonymize"             => pseudonymize,
+    "restore_values"           => restore_values,
     "hash_columns"             => hash_columns,
     "calculate_column"         => calculate_column,
     "classify_rows"            => classify_rows,

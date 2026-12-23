@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use eframe::egui;
 use egui::RichText;
 
-use octa::i18n::t;
-use octa::ui::settings::{
+use dbmaster::i18n::t;
+use dbmaster::ui::settings::{
     DialogSize, dialog_header, draw_result_message, remember_dialog_rect, size_dialog_window,
 };
 
@@ -44,12 +44,12 @@ pub(crate) struct PendingUpload {
     pub(crate) path: PathBuf,
     pub(crate) conn_id: String,
     pub(crate) key: String,
-    pub(crate) dir: octa::formats::encrypt::ProtectedTempDir,
+    pub(crate) dir: dbmaster::formats::encrypt::ProtectedTempDir,
 }
 
 /// Where a file named `name` goes on `conn` by default: its start folder, or
 /// `folder` when the upload came from a folder in the tree.
-fn default_key(conn: &octa::cloud::CloudConnection, folder: Option<&str>, name: &str) -> String {
+fn default_key(conn: &dbmaster::cloud::CloudConnection, folder: Option<&str>, name: &str) -> String {
     let folder = folder
         .map(str::to_string)
         .unwrap_or_else(|| root_prefix(conn));
@@ -60,7 +60,7 @@ fn default_key(conn: &octa::cloud::CloudConnection, folder: Option<&str>, name: 
 }
 
 /// The address `key` on `conn` stands for, as the transfer dialog shows it.
-fn url_of(conn: &octa::cloud::CloudConnection, key: &str) -> String {
+fn url_of(conn: &dbmaster::cloud::CloudConnection, key: &str) -> String {
     let (bound, key) = bind_bucket(conn, key);
     format!("{}://{}/{key}", bound.kind.scheme(), bound.bucket)
 }
@@ -135,6 +135,9 @@ impl OctaApp {
         let Some(conn) = self.find_cloud_conn(&st.conn_id) else {
             return Some(t("upload.pick_conn"));
         };
+        if !conn.kind.writable() {
+            return Some(t("greyed.hf_read_only"));
+        }
         if !conn.allow_writes {
             return Some(t("cloud.conn_writes_off").replace("{name}", &conn.name));
         }
@@ -149,7 +152,7 @@ impl OctaApp {
             return None;
         }
         let writable = if tab.large.is_some() {
-            octa::formats::large::ExportFormat::for_path(
+            dbmaster::formats::large::ExportFormat::for_path(
                 Path::new(name),
                 None,
                 &self.settings.write_options.parquet,
@@ -175,7 +178,7 @@ impl OctaApp {
         };
         let key = st.key.trim().to_string();
         let name = key.rsplit('/').next().unwrap_or_default().to_string();
-        let dir = match octa::formats::encrypt::ProtectedTempDir::new() {
+        let dir = match dbmaster::formats::encrypt::ProtectedTempDir::new() {
             Ok(dir) => dir,
             Err(e) => {
                 st.error = Some(format!("{e:#}"));
@@ -259,7 +262,7 @@ pub(crate) fn render_cloud_upload_dialog(app: &mut OctaApp, ctx: &egui::Context)
                     draw_result_message(ui, false, msg);
                     ui.add_space(4.0);
                 }
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     let go = ui
                         .add_enabled(!no_conns, egui::Button::new(t("common.save")))
                         .on_hover_text(t("upload.go_hint"))
@@ -291,7 +294,7 @@ pub(crate) fn render_cloud_upload_dialog(app: &mut OctaApp, ctx: &egui::Context)
                 .num_columns(2)
                 .spacing([12.0, 8.0])
                 .show(ui, |ui| {
-                    octa::ui::control_row::pin_control_height(ui);
+                    dbmaster::ui::control_row::pin_control_height(ui);
                     ui.label(t("upload.conn"))
                         .on_hover_text(t("upload.conn_hint"));
                     let selected = app
@@ -362,8 +365,8 @@ pub(crate) fn render_cloud_upload_dialog(app: &mut OctaApp, ctx: &egui::Context)
                 ui.add_space(8.0);
                 ui.label(t("dialog.partial_save_as_body"));
                 ui.label(
-                    RichText::new(octa::ui::message::partial_note_text(loaded, known_total))
-                        .color(octa::ui::message::PARTIAL_NOTE_COLOR),
+                    RichText::new(dbmaster::ui::message::partial_note_text(loaded, known_total))
+                        .color(dbmaster::ui::message::PARTIAL_NOTE_COLOR),
                 );
                 if ui
                     .button(t("dialog.partial_save_load_all"))

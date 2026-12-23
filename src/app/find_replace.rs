@@ -2,7 +2,7 @@
 //! Replace-next and Replace-all.
 
 use eframe::egui;
-use octa::data;
+use dbmaster::data;
 
 use super::state::{OctaApp, TabState};
 use crate::view_modes::find_box;
@@ -11,7 +11,7 @@ use crate::view_modes::find_box;
 /// the rows on screen (the filtered set), in every column but the hidden
 /// ones, which the user cannot see change.
 fn box_cells(tab: &TabState, matcher: &data::search::RowMatcher) -> Vec<(usize, usize)> {
-    octa::ui::search_highlight::cell_matches(
+    dbmaster::ui::search_highlight::cell_matches(
         &tab.table,
         matcher,
         &tab.filtered_rows,
@@ -39,6 +39,7 @@ impl OctaApp {
             .filter(|&c| c < tab.table.col_count())
             .unwrap_or(0);
         tab.column_filter_picker_col = Some(col);
+        tab.column_colour_overview = Default::default();
         tab.column_filter_value_search.clear();
         tab.column_filter_shape_draft = None;
         // Seed the draft with the saved set. If nothing is saved, leave it
@@ -60,6 +61,18 @@ impl OctaApp {
     }
 
     pub(crate) fn recompute_filter(&mut self) {
+        let tab = &mut self.tabs[self.active_tab];
+        tab.filter_generation = tab.filter_generation.wrapping_add(1);
+        tab.column_colour_overview.invalidate();
+        // A refresh can change a complete table into a preview. Do not keep
+        // advertising a colour filter that could only inspect the loaded page.
+        if tab.colour_filter_needs_full_table() && !tab.colour_filters.is_empty() {
+            tab.colour_filters.clear();
+            self.status_message = Some((
+                dbmaster::i18n::t("facet.colour_full_table"),
+                std::time::Instant::now(),
+            ));
+        }
         // A large-file tab filters in SQL, against the file, not with a row
         // vector: `filtered_rows` over forty million rows is the allocation the
         // mode exists to avoid. It still needs one row per row of the *page*,
@@ -68,6 +81,7 @@ impl OctaApp {
         if self.tabs[self.active_tab].large.is_some() {
             let tab = &mut self.tabs[self.active_tab];
             tab.filtered_rows = (0..tab.table.row_count()).collect();
+            tab.named_view_row_positions = None;
             tab.filter_dirty = false;
             tab.search_cell_matches.clear();
             tab.validation_violations.clear();
@@ -100,7 +114,7 @@ impl OctaApp {
         let mark_mode = self.settings.mark_filter_cell_mode;
         let tab = &mut self.tabs[self.active_tab];
         let has_column_filters = server_left.is_none() && !tab.column_filters.is_empty();
-        let local_predicates: Vec<octa::data::predicate_filter::PredicateFilter> =
+        let local_predicates: Vec<dbmaster::data::predicate_filter::PredicateFilter> =
             match &server_left {
                 None => tab.predicate_filters.clone(),
                 Some(left) => left
@@ -116,7 +130,7 @@ impl OctaApp {
         // column filters below, consistent with every other filter.
         let mark_keep = tab
             .mark_filter_active
-            .then(|| octa::data::mark_filter::mark_keep_set(&tab.table.marks, mark_mode));
+            .then(|| dbmaster::data::mark_filter::mark_keep_set(&tab.table.marks, mark_mode));
         let mark_hides_rows = mark_keep.as_ref().is_some_and(|k| !k.rows.is_empty());
         // In highlight mode the text search no longer hides rows; it only paints
         // matches. Excel-style column filters still hide rows in both modes.
@@ -130,9 +144,27 @@ impl OctaApp {
             _ => (0, col_count),
         };
 
-        if !text_hides_rows && !has_column_filters && !has_predicates && !mark_hides_rows {
+        if !text_hides_rows
+            && !has_column_filters
+            && !has_predicates
+            && !mark_hides_rows
+            && tab.colour_filters.is_empty()
+        {
             tab.filtered_rows = (0..tab.table.row_count()).collect();
         } else {
+            let saved_colours = tab.saved_colour_matches();
+            let live_colours;
+            let colour_filters = if let Some((cols, _)) = &saved_colours {
+                live_colours = tab
+                    .colour_filters
+                    .iter()
+                    .filter(|(col, _)| !cols.contains(col))
+                    .map(|(&col, &colour)| (col, colour))
+                    .collect();
+                &live_colours
+            } else {
+                &tab.colour_filters
+            };
             tab.filtered_rows = (0..tab.table.row_count())
                 .filter(|&row_idx| {
                     // 0. Filter to marked (row set): keep only marked rows when
@@ -171,7 +203,16 @@ impl OctaApp {
                     }
                     // 3. Comparison filters (`amount > 1000`), which a value
                     //    allow-set cannot express. Also ANDed.
-                    octa::data::predicate_filter::row_passes(&local_predicates, &tab.table, row_idx)
+                    dbmaster::data::predicate_filter::row_passes(&local_predicates, &tab.table, row_idx)
+                        && dbmaster::data::mark_filter::row_passes_colours(
+                            &tab.table,
+                            &tab.conditional_format_rules,
+                            colour_filters,
+                            row_idx,
+                        )
+                        && saved_colours
+                            .as_ref()
+                            .is_none_or(|(_, matches)| matches[row_idx])
                 })
                 .collect();
         }
@@ -197,7 +238,7 @@ impl OctaApp {
                 // stamp moves. Incremental maintenance if a very large table
                 // ever makes the pause visible.
                 let set: std::collections::HashSet<usize> =
-                    octa::data::duplicates::find_duplicate_rows(&tab.table, &df.key_cols)
+                    dbmaster::data::duplicates::find_duplicate_rows(&tab.table, &df.key_cols)
                         .into_iter()
                         .collect();
                 tab.duplicate_filter_cache = Some((stamp, set));
@@ -208,15 +249,17 @@ impl OctaApp {
             }
         }
 
+        tab.sort_named_view_rows();
+
         // Highlight matches are a table-view concern; text/tree views compute
         // their own match count each frame, so only touch the nav bookkeeping
         // when the table is the active view.
         tab.search_cell_matches.clear();
-        if tab.view_mode == octa::data::ViewMode::Table {
+        if tab.view_mode == dbmaster::data::ViewMode::Table {
             if let Some(m) = box_matcher.as_ref() {
                 tab.search_cell_matches = box_cells(tab, m);
             } else if highlight && let Some(m) = matcher.as_ref() {
-                tab.search_cell_matches = octa::ui::search_highlight::cell_matches(
+                tab.search_cell_matches = dbmaster::ui::search_highlight::cell_matches(
                     &tab.table,
                     m,
                     &tab.filtered_rows,
@@ -236,7 +279,7 @@ impl OctaApp {
         tab.validation_violations = if tab.validation_rules.is_empty() {
             std::collections::HashSet::new()
         } else {
-            octa::data::validation::violations(&tab.table, &tab.validation_rules)
+            dbmaster::data::validation::violations(&tab.table, &tab.validation_rules)
         };
 
         tab.filter_dirty = false;
@@ -296,7 +339,7 @@ impl OctaApp {
             data::search::replace_next_target(&cells, tab.table_state.selected_cell, order)
         else {
             self.status_message = Some((
-                octa::i18n::t("search.no_matches"),
+                dbmaster::i18n::t("search.no_matches"),
                 std::time::Instant::now(),
             ));
             return;
@@ -311,7 +354,7 @@ impl OctaApp {
         }
         tab.filter_dirty = true;
         self.status_message = Some((
-            octa::i18n::t("search.replaced_at")
+            dbmaster::i18n::t("search.replaced_at")
                 .replace("{row}", &(target.0 + 1).to_string())
                 .replace("{col}", &(target.1 + 1).to_string()),
             std::time::Instant::now(),
@@ -342,7 +385,7 @@ impl OctaApp {
         tab.table.coalesce_undo_since(undo_len);
         tab.filter_dirty = true;
         self.status_message = Some((
-            octa::i18n::t("search.replaced_cells").replace("{n}", &count.to_string()),
+            dbmaster::i18n::t("search.replaced_cells").replace("{n}", &count.to_string()),
             std::time::Instant::now(),
         ));
     }
@@ -365,7 +408,7 @@ impl OctaApp {
         let ranges = matcher.find_ranges(&text);
         if ranges.is_empty() {
             self.status_message = Some((
-                octa::i18n::t("search.no_matches"),
+                dbmaster::i18n::t("search.no_matches"),
                 std::time::Instant::now(),
             ));
             return;
@@ -387,7 +430,7 @@ impl OctaApp {
         if let Err(e) = tab.refresh_tree_from_text() {
             tab.raw_content = Some(text);
             self.status_message = Some((
-                octa::i18n::t("search.replace_breaks_text").replace("{error}", &e),
+                dbmaster::i18n::t("search.replace_breaks_text").replace("{error}", &e),
                 std::time::Instant::now(),
             ));
             return;
@@ -395,7 +438,7 @@ impl OctaApp {
         tab.raw_content_modified = true;
         tab.markdown_render_cache = None;
         self.status_message = Some((
-            octa::i18n::t("search.replaced_text").replace("{n}", &count.to_string()),
+            dbmaster::i18n::t("search.replaced_text").replace("{n}", &count.to_string()),
             std::time::Instant::now(),
         ));
     }
@@ -423,7 +466,7 @@ impl OctaApp {
     /// shows what it searches. `corner` is the view's top right.
     pub(crate) fn draw_find_box(&mut self, ui: &mut egui::Ui, corner: egui::Pos2) {
         use super::state::NavDir;
-        use octa::i18n::t;
+        use dbmaster::i18n::t;
 
         if self.replace_review.is_some() {
             return;

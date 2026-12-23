@@ -1,18 +1,18 @@
 //! Anonymise-columns dialog (Edit -> Anonymise columns...). Pick per-rule
 //! columns + a strategy + one shared salt, then choose where the result goes
 //! (replace in place, add as new columns, or a new tab). The scrambling is the
-//! pure [`octa::data::transform::anonymize_table`]; this file is the picker +
+//! pure [`dbmaster::data::transform::anonymize_table`]; this file is the picker +
 //! dispatch only. A whole apply is one undo step (`coalesce_undo_since`).
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::DataTable;
-use octa::data::transform::{
+use dbmaster::data::DataTable;
+use dbmaster::data::transform::{
     AnonRule, AnonSource, AnonSpec, AnonStrategy, FakeKind, HashAlgo, KeepEnd, RedactToken,
     anonymize_table,
 };
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{
     AnonRuleDraft, AnonStrategyKind, AnonymizeOutput, AnonymizeState, OctaApp, TabState,
@@ -52,7 +52,7 @@ pub(crate) fn render_anonymize_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "anon_header",
-            RichText::new(octa::i18n::t("anonymize.title")),
+            RichText::new(dbmaster::i18n::t("anonymize.title")),
             &mut size,
         ) {
             close = true;
@@ -65,12 +65,12 @@ pub(crate) fn render_anonymize_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("anon_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    if ui.button(octa::i18n::t("anonymize.apply")).clicked() {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    if ui.button(dbmaster::i18n::t("anonymize.apply")).clicked() {
                         apply = true;
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(octa::i18n::t("common.close")).clicked() {
+                        if ui.button(dbmaster::i18n::t("common.close")).clicked() {
                             close = true;
                         }
                     });
@@ -82,7 +82,7 @@ pub(crate) fn render_anonymize_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new(octa::i18n::t("anonymize.desc"))
+                        RichText::new(dbmaster::i18n::t("anonymize.desc"))
                             .size(10.0)
                             .color(ui.visuals().weak_text_color()),
                     );
@@ -91,36 +91,36 @@ pub(crate) fn render_anonymize_dialog(app: &mut OctaApp, ctx: &egui::Context) {
                     ui.add_space(6.0);
                     ui.separator();
 
-                    octa::ui::control_row::control_line(ui, |ui| {
-                        ui.label(RichText::new(octa::i18n::t("anonymize.salt")).strong());
+                    dbmaster::ui::control_row::control_line(ui, |ui| {
+                        ui.label(RichText::new(dbmaster::i18n::t("anonymize.salt")).strong());
                         ui.add(
                             egui::TextEdit::singleline(&mut st.salt)
                                 .desired_width(220.0)
-                                .hint_text(octa::i18n::t("anonymize.salt_hint")),
+                                .hint_text(dbmaster::i18n::t("anonymize.salt_hint")),
                         )
-                        .on_hover_text(octa::i18n::t("anonymize.salt_tip"));
+                        .on_hover_text(dbmaster::i18n::t("anonymize.salt_tip"));
                     });
                     ui.add_space(4.0);
-                    ui.label(RichText::new(octa::i18n::t("anonymize.output")).strong());
+                    ui.label(RichText::new(dbmaster::i18n::t("anonymize.output")).strong());
                     ui.radio_value(
                         &mut st.output,
                         AnonymizeOutput::InPlace,
-                        octa::i18n::t("anonymize.out_in_place"),
+                        dbmaster::i18n::t("anonymize.out_in_place"),
                     );
                     ui.radio_value(
                         &mut st.output,
                         AnonymizeOutput::NewColumns,
-                        octa::i18n::t("anonymize.out_new_columns"),
+                        dbmaster::i18n::t("anonymize.out_new_columns"),
                     );
                     ui.radio_value(
                         &mut st.output,
                         AnonymizeOutput::NewTab,
-                        octa::i18n::t("anonymize.out_new_tab"),
+                        dbmaster::i18n::t("anonymize.out_new_tab"),
                     );
 
                     if let Some(err) = &st.error {
                         ui.add_space(6.0);
-                        octa::ui::message::selectable_message_sized(
+                        dbmaster::ui::message::selectable_message_sized(
                             ui,
                             ui.visuals().error_fg_color,
                             err,
@@ -156,10 +156,10 @@ fn rule_list(ui: &mut egui::Ui, st: &mut AnonymizeState, cols: &[String]) {
         .max_height(260.0)
         .show(ui, |ui| {
             for (i, rule) in st.rules.iter_mut().enumerate() {
-                octa::ui::control_row::control_row(ui, |ui| {
+                dbmaster::ui::control_row::control_row(ui, |ui| {
                     // Multi-column picker.
                     let label = if rule.columns.is_empty() {
-                        octa::i18n::t("anonymize.pick_column")
+                        dbmaster::i18n::t("anonymize.pick_column")
                     } else {
                         rule.columns
                             .iter()
@@ -183,7 +183,7 @@ fn rule_list(ui: &mut egui::Ui, st: &mut AnonymizeState, cols: &[String]) {
                             }
                         })
                         .response
-                        .on_hover_text(octa::i18n::t("anonymize.columns_hint"));
+                        .on_hover_text(dbmaster::i18n::t("anonymize.columns_hint"));
 
                     // Strategy.
                     egui::ComboBox::from_id_salt(("anon_strat", i))
@@ -197,13 +197,13 @@ fn rule_list(ui: &mut egui::Ui, st: &mut AnonymizeState, cols: &[String]) {
                             }
                         })
                         .response
-                        .on_hover_text(octa::i18n::t("anonymize.strategy_hint"));
+                        .on_hover_text(dbmaster::i18n::t("anonymize.strategy_hint"));
 
                     strategy_params(ui, i, rule);
 
                     // New-column name for a multi-source hash.
                     if rule.kind == AnonStrategyKind::Hash && rule.columns.len() >= 2 {
-                        ui.label(octa::i18n::t("anonymize.new_column_name"));
+                        ui.label(dbmaster::i18n::t("anonymize.new_column_name"));
                         ui.add(
                             egui::TextEdit::singleline(&mut rule.new_column)
                                 .desired_width(120.0)
@@ -213,7 +213,7 @@ fn rule_list(ui: &mut egui::Ui, st: &mut AnonymizeState, cols: &[String]) {
 
                     if ui
                         .small_button("\u{2716}")
-                        .on_hover_text(octa::i18n::t("dialog.cnf_remove"))
+                        .on_hover_text(dbmaster::i18n::t("dialog.cnf_remove"))
                         .clicked()
                     {
                         remove_idx = Some(i);
@@ -222,7 +222,7 @@ fn rule_list(ui: &mut egui::Ui, st: &mut AnonymizeState, cols: &[String]) {
             }
         });
 
-    if ui.button(octa::i18n::t("anonymize.add_rule")).clicked() {
+    if ui.button(dbmaster::i18n::t("anonymize.add_rule")).clicked() {
         st.rules.push(AnonRuleDraft::default());
     }
     if let Some(i) = remove_idx
@@ -236,62 +236,62 @@ fn rule_list(ui: &mut egui::Ui, st: &mut AnonymizeState, cols: &[String]) {
 fn strategy_params(ui: &mut egui::Ui, i: usize, rule: &mut AnonRuleDraft) {
     match rule.kind {
         AnonStrategyKind::Hash => {
-            ui.label(octa::i18n::t("anonymize.hash_algo"));
+            ui.label(dbmaster::i18n::t("anonymize.hash_algo"));
             egui::ComboBox::from_id_salt(("anon_algo", i))
                 .selected_text(match rule.hash_algo {
-                    HashAlgo::Sha256 => octa::i18n::t("hash_algo.sha256"),
-                    HashAlgo::Blake3 => octa::i18n::t("hash_algo.blake3"),
+                    HashAlgo::Sha256 => dbmaster::i18n::t("hash_algo.sha256"),
+                    HashAlgo::Blake3 => dbmaster::i18n::t("hash_algo.blake3"),
                 })
                 .width(100.0)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut rule.hash_algo,
                         HashAlgo::Sha256,
-                        octa::i18n::t("hash_algo.sha256"),
+                        dbmaster::i18n::t("hash_algo.sha256"),
                     );
                     ui.selectable_value(
                         &mut rule.hash_algo,
                         HashAlgo::Blake3,
-                        octa::i18n::t("hash_algo.blake3"),
+                        dbmaster::i18n::t("hash_algo.blake3"),
                     );
                 });
-            ui.checkbox(&mut rule.hash_full, octa::i18n::t("anonymize.hash_full"))
-                .on_hover_text(octa::i18n::t("anonymize.hash_full_hint"));
+            ui.checkbox(&mut rule.hash_full, dbmaster::i18n::t("anonymize.hash_full"))
+                .on_hover_text(dbmaster::i18n::t("anonymize.hash_full_hint"));
             if !rule.hash_full {
-                ui.label(octa::i18n::t("anonymize.hash_length"));
+                ui.label(dbmaster::i18n::t("anonymize.hash_length"));
                 ui.add(egui::TextEdit::singleline(&mut rule.hash_length).desired_width(40.0))
-                    .on_hover_text(octa::i18n::t("anonymize.hash_length_hint"));
+                    .on_hover_text(dbmaster::i18n::t("anonymize.hash_length_hint"));
             }
         }
         AnonStrategyKind::PartialMask => {
-            ui.label(octa::i18n::t("anonymize.keep_end"));
+            ui.label(dbmaster::i18n::t("anonymize.keep_end"));
             egui::ComboBox::from_id_salt(("anon_keep", i))
                 .selected_text(match rule.keep_end {
-                    KeepEnd::First => octa::i18n::t("keep_end.first"),
-                    KeepEnd::Last => octa::i18n::t("keep_end.last"),
+                    KeepEnd::First => dbmaster::i18n::t("keep_end.first"),
+                    KeepEnd::Last => dbmaster::i18n::t("keep_end.last"),
                 })
                 .width(90.0)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut rule.keep_end,
                         KeepEnd::First,
-                        octa::i18n::t("keep_end.first"),
+                        dbmaster::i18n::t("keep_end.first"),
                     );
                     ui.selectable_value(
                         &mut rule.keep_end,
                         KeepEnd::Last,
-                        octa::i18n::t("keep_end.last"),
+                        dbmaster::i18n::t("keep_end.last"),
                     );
                 });
-            ui.label(octa::i18n::t("anonymize.keep_count"));
+            ui.label(dbmaster::i18n::t("anonymize.keep_count"));
             ui.add(egui::TextEdit::singleline(&mut rule.mask_count).desired_width(40.0));
-            ui.label(octa::i18n::t("anonymize.mask_char"));
+            ui.label(dbmaster::i18n::t("anonymize.mask_char"));
             ui.add(egui::TextEdit::singleline(&mut rule.mask_char).desired_width(30.0));
             ui.checkbox(
                 &mut rule.mask_fixed_len_on,
-                octa::i18n::t("anonymize.mask_fixed_len"),
+                dbmaster::i18n::t("anonymize.mask_fixed_len"),
             )
-            .on_hover_text(octa::i18n::t("anonymize.mask_fixed_len_hint"));
+            .on_hover_text(dbmaster::i18n::t("anonymize.mask_fixed_len_hint"));
             if rule.mask_fixed_len_on {
                 ui.add(egui::TextEdit::singleline(&mut rule.mask_fixed_len).desired_width(40.0));
             }
@@ -299,15 +299,15 @@ fn strategy_params(ui: &mut egui::Ui, i: usize, rule: &mut AnonRuleDraft) {
         AnonStrategyKind::Redact => {
             ui.checkbox(
                 &mut rule.redact_use_null,
-                octa::i18n::t("anonymize.redact_use_null"),
+                dbmaster::i18n::t("anonymize.redact_use_null"),
             );
             ui.add_enabled_ui(!rule.redact_use_null, |ui| {
-                ui.label(octa::i18n::t("anonymize.redact_token"));
+                ui.label(dbmaster::i18n::t("anonymize.redact_token"));
                 ui.add(egui::TextEdit::singleline(&mut rule.redact_token).desired_width(110.0));
             });
         }
         AnonStrategyKind::Fake => {
-            ui.label(octa::i18n::t("anonymize.fake_kind"));
+            ui.label(dbmaster::i18n::t("anonymize.fake_kind"));
             egui::ComboBox::from_id_salt(("anon_fake", i))
                 .selected_text(fake_label(rule.fake_kind))
                 .width(110.0)
@@ -334,12 +334,12 @@ fn strategy_params(ui: &mut egui::Ui, i: usize, rule: &mut AnonRuleDraft) {
 
 fn fake_label(kind: FakeKind) -> String {
     match kind {
-        FakeKind::Name => octa::i18n::t("fake_kind.name"),
-        FakeKind::Email => octa::i18n::t("fake_kind.email"),
-        FakeKind::City => octa::i18n::t("fake_kind.city"),
-        FakeKind::Company => octa::i18n::t("fake_kind.company"),
-        FakeKind::Phone => octa::i18n::t("fake_kind.phone"),
-        FakeKind::Uuid => octa::i18n::t("fake_kind.uuid"),
+        FakeKind::Name => dbmaster::i18n::t("fake_kind.name"),
+        FakeKind::Email => dbmaster::i18n::t("fake_kind.email"),
+        FakeKind::City => dbmaster::i18n::t("fake_kind.city"),
+        FakeKind::Company => dbmaster::i18n::t("fake_kind.company"),
+        FakeKind::Phone => dbmaster::i18n::t("fake_kind.phone"),
+        FakeKind::Uuid => dbmaster::i18n::t("fake_kind.uuid"),
     }
 }
 
@@ -380,7 +380,7 @@ fn draft_strategy(rule: &AnonRuleDraft) -> AnonStrategy {
 /// Resolve drafts to an [`AnonSpec`] and apply per the chosen output mode.
 fn apply_anonymize(app: &mut OctaApp, st: &AnonymizeState) -> Result<(), String> {
     if app.is_readonly() {
-        return Err(octa::i18n::t("transform.readonly"));
+        return Err(dbmaster::i18n::t("transform.readonly"));
     }
     let rules: Vec<AnonRule> = st
         .rules
@@ -400,7 +400,7 @@ fn apply_anonymize(app: &mut OctaApp, st: &AnonymizeState) -> Result<(), String>
         })
         .collect();
     if rules.is_empty() {
-        return Err(octa::i18n::t("anonymize.need_rule"));
+        return Err(dbmaster::i18n::t("anonymize.need_rule"));
     }
     let spec = AnonSpec {
         rules,
@@ -424,7 +424,7 @@ fn apply_anonymize(app: &mut OctaApp, st: &AnonymizeState) -> Result<(), String>
         AnonymizeOutput::NewTab => {
             let mut copy = clone_table(&app.tabs[active].table);
             apply_outputs(&mut copy, &outputs, false);
-            copy.format_name = Some(octa::i18n::t("anonymize.new_tab_suffix"));
+            copy.format_name = Some(dbmaster::i18n::t("anonymize.new_tab_suffix"));
             let mut new_tab = TabState::new(app.settings.default_search_mode);
             new_tab.table = copy;
             new_tab.filter_dirty = true;
@@ -433,7 +433,7 @@ fn apply_anonymize(app: &mut OctaApp, st: &AnonymizeState) -> Result<(), String>
         }
     }
     app.status_message = Some((
-        octa::i18n::t("anonymize.done_in_place").replace("{n}", &n_out.to_string()),
+        dbmaster::i18n::t("anonymize.done_in_place").replace("{n}", &n_out.to_string()),
         std::time::Instant::now(),
     ));
     Ok(())
@@ -443,7 +443,7 @@ fn apply_anonymize(app: &mut OctaApp, st: &AnonymizeState) -> Result<(), String>
 /// every output into a fresh column; otherwise `Column` outputs replace.
 fn apply_outputs(
     tbl: &mut DataTable,
-    outputs: &[octa::data::transform::AnonOutput],
+    outputs: &[dbmaster::data::transform::AnonOutput],
     new_columns: bool,
 ) {
     let start = tbl.undo_stack.len();
@@ -469,7 +469,7 @@ fn apply_outputs(
 }
 
 /// Append a Utf8 column via insert_column (undoable) + set, uniquifying the name.
-fn append_anon_column(tbl: &mut DataTable, name: &str, values: &[octa::data::CellValue]) {
+fn append_anon_column(tbl: &mut DataTable, name: &str, values: &[dbmaster::data::CellValue]) {
     let unique = tbl.unique_column_name(name);
     let idx = tbl.col_count();
     tbl.insert_column(idx, unique, "Utf8".into());

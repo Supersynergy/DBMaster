@@ -6,8 +6,8 @@ every row changing, and renames are followed. When the file on disk differs
 from the last commit, its current state comes first as `(not committed)`.
 
 ```sh
-octa --cell-history prices.csv --history-column price --history-key id --history-value 2
-octa --cell-history prices.csv --history-column price --history-row 5
+dbmaster --cell-history prices.csv --history-column price --history-key id --history-value 2
+dbmaster --cell-history prices.csv --history-column price --history-row 5
 ```
 
 ## Flags

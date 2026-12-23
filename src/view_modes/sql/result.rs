@@ -127,7 +127,7 @@ impl SqlResultSelection {
 /// The name of column `c`, or of every selected column or marked title, left
 /// to right, one per line, when `c` is one of several: what the table header's
 /// Copy column name(s) copies.
-pub fn column_names(table: &octa::data::DataTable, sel: &SqlResultSelection, c: usize) -> String {
+pub fn column_names(table: &dbmaster::data::DataTable, sel: &SqlResultSelection, c: usize) -> String {
     let picked: BTreeSet<usize> = sel.cols.union(&sel.headers).copied().collect();
     let cols: Vec<usize> = if picked.contains(&c) && picked.len() > 1 {
         picked.into_iter().collect()
@@ -142,20 +142,20 @@ pub fn column_names(table: &octa::data::DataTable, sel: &SqlResultSelection, c: 
 
 /// The selected cells as TSV, rows top to bottom, each row's selected cells
 /// left to right, joined by tabs: what a spreadsheet puts on the clipboard for
-/// the same selection. Marked column titles come first, as one line. Cells
-/// past the loaded rows are skipped.
-pub fn selection_to_tsv(table: &octa::data::DataTable, sel: &SqlResultSelection) -> String {
+/// the same selection, a cell holding a tab or line break in quotes
+/// (`copy_formats::tsv_field`). Marked column titles come first, as one line.
+/// Cells past the loaded rows are skipped.
+pub fn selection_to_tsv(table: &dbmaster::data::DataTable, sel: &SqlResultSelection) -> String {
     let loaded = table.row_count();
     let ncols = table.col_count();
-    let mut out = String::new();
-    let titles: Vec<&str> = sel
+    let mut lines: Vec<Vec<String>> = Vec::new();
+    let titles: Vec<String> = sel
         .headers
         .iter()
-        .filter_map(|&c| table.columns.get(c).map(|col| col.name.as_str()))
+        .filter_map(|&c| table.columns.get(c).map(|col| col.name.clone()))
         .collect();
     if !titles.is_empty() {
-        out.push_str(&titles.join("\t"));
-        out.push('\n');
+        lines.push(titles);
     }
     let mut rows: BTreeSet<usize> = sel.rows.iter().copied().filter(|&r| r < loaded).collect();
     rows.extend(sel.cells.iter().map(|&(r, _)| r).filter(|&r| r < loaded));
@@ -163,12 +163,21 @@ pub fn selection_to_tsv(table: &octa::data::DataTable, sel: &SqlResultSelection)
         rows.extend(0..loaded);
     }
     for r in rows {
-        let line = (0..ncols)
-            .filter(|&c| sel.contains(r, c))
-            .map(|c| table.get(r, c).map(|v| v.to_string()).unwrap_or_default())
-            .collect::<Vec<_>>()
-            .join("\t");
-        out.push_str(&line);
+        lines.push(
+            (0..ncols)
+                .filter(|&c| sel.contains(r, c))
+                .map(|c| table.get(r, c).map(|v| v.to_string()).unwrap_or_default())
+                .collect(),
+        );
+    }
+    let lone = lines.len() == 1 && lines[0].len() == 1;
+    let mut out = String::new();
+    for line in &lines {
+        let cells: Vec<_> = line
+            .iter()
+            .map(|cell| dbmaster::data::copy_formats::tsv_field(cell, lone))
+            .collect();
+        out.push_str(&cells.join("\t"));
         out.push('\n');
     }
     out
@@ -178,7 +187,7 @@ pub fn selection_to_tsv(table: &octa::data::DataTable, sel: &SqlResultSelection)
 /// the first rows, clamped. Chars times an average glyph width rather than a
 /// real layout, because it runs every frame and only has to be about right;
 /// the user can drag from there.
-fn initial_col_width(table: &octa::data::DataTable, c: usize) -> f32 {
+fn initial_col_width(table: &dbmaster::data::DataTable, c: usize) -> f32 {
     let header = table.columns[c].name.chars().count();
     let longest = (0..table.row_count().min(200))
         .filter_map(|r| table.get(r, c))
@@ -196,11 +205,11 @@ fn initial_col_width(table: &octa::data::DataTable, c: usize) -> f32 {
 fn shown_text(
     v: &CellValue,
     thousands: bool,
-    style: octa::data::num_format::SeparatorStyle,
+    style: dbmaster::data::num_format::SeparatorStyle,
 ) -> String {
     match v {
         CellValue::Int(_) | CellValue::Float(_) => {
-            octa::data::num_format::format_cell_number(v, None, thousands, style)
+            dbmaster::data::num_format::format_cell_number(v, None, thousands, style)
                 .unwrap_or_else(|| v.to_string())
         }
         _ => v.to_string(),
@@ -214,7 +223,7 @@ fn shown_text(
 /// the main table's best fit uses, over every loaded row.
 pub(super) fn fitted_col_width(
     ui: &egui::Ui,
-    table: &octa::data::DataTable,
+    table: &dbmaster::data::DataTable,
     c: usize,
     shown: impl Fn(&CellValue) -> String,
 ) -> f32 {
@@ -230,7 +239,7 @@ pub(super) fn fitted_col_width(
         .columns
         .get(c)
         .map_or(0.0, |col| width(col.name.clone()));
-    let cells = octa::ui::table_view::autofit_candidates(table, 0..table.row_count(), c, shown)
+    let cells = dbmaster::ui::table_view::autofit_candidates(table, 0..table.row_count(), c, shown)
         .into_iter()
         .map(width)
         .fold(0.0, f32::max);
@@ -238,7 +247,7 @@ pub(super) fn fitted_col_width(
 }
 
 /// A single row or column of the result as TSV, for the context menu.
-fn line_to_tsv(table: &octa::data::DataTable, idx: usize, is_row: bool) -> String {
+fn line_to_tsv(table: &dbmaster::data::DataTable, idx: usize, is_row: bool) -> String {
     let mut sel = SqlResultSelection::default();
     if is_row {
         sel.rows.insert(idx);
@@ -263,17 +272,17 @@ const PREFETCH_ROWS: usize = 200;
 /// value need (**Fit columns**), replacing the widths it had.
 pub(super) fn render_result_table(
     ui: &mut egui::Ui,
-    table: &octa::data::DataTable,
+    table: &dbmaster::data::DataTable,
     selected: &mut SqlResultSelection,
     total: Option<usize>,
     thousands: bool,
-    style: octa::data::num_format::SeparatorStyle,
+    style: dbmaster::data::num_format::SeparatorStyle,
     fit: bool,
 ) -> bool {
     use egui_extras::{Column, TableBuilder};
 
     if table.col_count() == 0 {
-        ui.label(egui::RichText::new(octa::i18n::t("sql.no_columns")).weak());
+        ui.label(egui::RichText::new(dbmaster::i18n::t("sql.no_columns")).weak());
         return false;
     }
     let loaded = table.row_count();
@@ -304,7 +313,7 @@ pub(super) fn render_result_table(
             // button, and the clipped column cut the selection highlight off
             // at the top and bottom.
             let row_h =
-                octa::ui::control_row::control_height(ui).max(ui.spacing().interact_size.y) + 4.0;
+                dbmaster::ui::control_row::control_height(ui).max(ui.spacing().interact_size.y) + 4.0;
             let pad_x = ui.spacing().button_padding.x;
             let widths: Vec<f32> = (0..table.col_count())
                 .map(|c| {
@@ -357,7 +366,7 @@ pub(super) fn render_result_table(
                                 .on_hover_text(format!(
                                     "{}\n\n{}",
                                     col.name,
-                                    octa::i18n::t("sql.result_header_hint")
+                                    dbmaster::i18n::t("sql.result_header_hint")
                                 ));
                             // One click marks the title (Ctrl+C copies the
                             // name), a double click the whole column. egui
@@ -374,13 +383,13 @@ pub(super) fn render_result_table(
                             }
                             resp.context_menu(|ui| {
                                 if ui
-                                    .button(octa::i18n::t("header.copy_column_names"))
+                                    .button(dbmaster::i18n::t("header.copy_column_names"))
                                     .clicked()
                                 {
                                     ui.ctx().copy_text(column_names(table, selected, c));
                                     ui.close();
                                 }
-                                if ui.button(octa::i18n::t("sql.copy_column")).clicked() {
+                                if ui.button(dbmaster::i18n::t("sql.copy_column")).clicked() {
                                     ui.ctx().copy_text(line_to_tsv(table, c, false));
                                     ui.close();
                                 }
@@ -406,7 +415,7 @@ pub(super) fn render_result_table(
                                 resp.request_focus();
                             }
                             resp.context_menu(|ui| {
-                                if ui.button(octa::i18n::t("sql.copy_row")).clicked() {
+                                if ui.button(dbmaster::i18n::t("sql.copy_row")).clicked() {
                                     ui.ctx().copy_text(line_to_tsv(table, r, true));
                                     ui.close();
                                 }
@@ -442,27 +451,27 @@ pub(super) fn render_result_table(
                                         resp.request_focus();
                                     }
                                     resp.context_menu(|ui| {
-                                        if ui.button(octa::i18n::t("header.copy")).clicked() {
+                                        if ui.button(dbmaster::i18n::t("header.copy")).clicked() {
                                             ui.ctx().copy_text(text.clone());
                                             ui.close();
                                         }
-                                        if ui.button(octa::i18n::t("sql.copy_row")).clicked() {
+                                        if ui.button(dbmaster::i18n::t("sql.copy_row")).clicked() {
                                             ui.ctx().copy_text(line_to_tsv(table, r, true));
                                             ui.close();
                                         }
-                                        if ui.button(octa::i18n::t("sql.copy_column")).clicked() {
+                                        if ui.button(dbmaster::i18n::t("sql.copy_column")).clicked() {
                                             ui.ctx().copy_text(line_to_tsv(table, c, false));
                                             ui.close();
                                         }
                                         if !selected.is_empty()
                                             && ui
-                                                .button(octa::i18n::t("sql.copy_selection"))
+                                                .button(dbmaster::i18n::t("sql.copy_selection"))
                                                 .clicked()
                                         {
                                             ui.ctx().copy_text(selection_to_tsv(table, selected));
                                             ui.close();
                                         }
-                                        if ui.button(octa::i18n::t("view.copy_all")).clicked() {
+                                        if ui.button(dbmaster::i18n::t("view.copy_all")).clicked() {
                                             ui.ctx().copy_text(result_to_tsv(table));
                                             ui.close();
                                         }
@@ -478,13 +487,14 @@ pub(super) fn render_result_table(
 
 /// Serialise a result table to TSV (header row + one row per record, cells
 /// joined by tabs, rows by newlines) for the result table's "Copy all" action.
-pub(super) fn result_to_tsv(table: &octa::data::DataTable) -> String {
+pub(super) fn result_to_tsv(table: &dbmaster::data::DataTable) -> String {
     let mut out = String::new();
+    let field = |text: &str| dbmaster::data::copy_formats::tsv_field(text, false).into_owned();
     out.push_str(
         &table
             .columns
             .iter()
-            .map(|c| c.name.as_str())
+            .map(|c| field(&c.name))
             .collect::<Vec<_>>()
             .join("\t"),
     );
@@ -492,11 +502,13 @@ pub(super) fn result_to_tsv(table: &octa::data::DataTable) -> String {
     for r in 0..table.row_count() {
         let line = (0..table.col_count())
             .map(|c| {
-                table
-                    .get(r, c)
-                    .cloned()
-                    .unwrap_or(CellValue::Null)
-                    .to_string()
+                field(
+                    &table
+                        .get(r, c)
+                        .cloned()
+                        .unwrap_or(CellValue::Null)
+                        .to_string(),
+                )
             })
             .collect::<Vec<_>>()
             .join("\t");

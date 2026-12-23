@@ -1,4 +1,4 @@
-# `octa --describe`
+# `dbmaster --describe`
 
 One-shot orientation snapshot of a tabular file: format, file size,
 row count, schema, and a small sample of rows. Saves the usual
@@ -7,7 +7,7 @@ row count, schema, and a small sample of rows. Saves the usual
 ## Synopsis
 
 ```bash
-octa --describe FILE [--table NAME] [--sample-rows N] [-f FORMAT]
+dbmaster --describe FILE [--table NAME] [--sample-rows N] [-f FORMAT]
 ```
 
 | Flag                    | Required | Meaning                                                       |
@@ -23,7 +23,7 @@ octa --describe FILE [--table NAME] [--sample-rows N] [-f FORMAT]
 shells / `awk` can grep easily:
 
 ```bash
-$ octa --describe sales.parquet
+$ dbmaster --describe sales.parquet
 field                value
 path                 /home/me/data/sales.parquet
 format_name          Parquet
@@ -46,7 +46,7 @@ sample_row[1]        2, US, 9876.0, Q1, USD
 the [MCP `describe_file` shape](../mcp/tools/describe_file.md):
 
 ```bash
-$ octa --describe sales.parquet -f json
+$ dbmaster --describe sales.parquet -f json
 {
   "path": "/home/me/data/sales.parquet",
   "format_name": "Parquet",
@@ -68,31 +68,31 @@ $ octa --describe sales.parquet -f json
 ### First look at an unfamiliar file
 
 ```bash
-octa --describe data.parquet
+dbmaster --describe data.parquet
 ```
 
 ### Bigger preview
 
 ```bash
-octa --describe data.csv --sample-rows 20
+dbmaster --describe data.csv --sample-rows 20
 ```
 
 ### Pick a specific table inside a multi-table source
 
 ```bash
-octa --describe users.sqlite --table customers
+dbmaster --describe users.sqlite --table customers
 ```
 
 ### Machine-readable output for downstream tooling
 
 ```bash
-octa --describe data.parquet -f json | jq '.row_count, .column_count'
+dbmaster --describe data.parquet -f json | jq '.row_count, .column_count'
 ```
 
 ### How was this file written? (`--deep`)
 
 ```bash
-octa --describe data.parquet --deep
+dbmaster --describe data.parquet --deep
 ```
 
 `--deep` appends the file's **physical** layout to the normal snapshot:
@@ -138,9 +138,9 @@ Notes:
 
 ## See also
 
-- [`octa --schema`](schema.md): schema-only, no sample rows.
-- [`octa --head`](head.md): sample rows only, no schema summary.
+- [`dbmaster --schema`](schema.md): schema-only, no sample rows.
+- [`dbmaster --head`](head.md): sample rows only, no schema summary.
 - [MCP `describe_file`](../mcp/tools/describe_file.md): same feature
   over MCP.
-- In the app: [Summary](../usage/summary.md), [File Internals](../usage/file-internals.md)
+- In the app: [Summary](../usage/summary.md), [File Internals](../usage/file-internals.md), [Several tables on one sheet](../usage/sheet-tables.md) (`--table` takes their names)
 - MCP: [`profile`](../mcp/tools/profile.md)

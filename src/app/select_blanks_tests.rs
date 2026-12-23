@@ -1,5 +1,5 @@
 use super::*;
-use octa::data::{CellValue as C, ColumnInfo, DataTable, SearchMode};
+use dbmaster::data::{CellValue as C, ColumnInfo, DataTable, SearchMode};
 
 fn fixture() -> TabState {
     let mut tab = TabState::new(SearchMode::Plain);
@@ -145,7 +145,7 @@ fn choosing_blanks_only_changes_selection_on_a_readonly_loaded_page() {
     let mut app = OctaApp::new(
         vec![],
         Default::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.readonly_mode = true;
     let mut tab = fixture();
@@ -180,7 +180,7 @@ fn no_match_or_active_editor_preserves_the_previous_selection() {
     let mut app = OctaApp::new(
         vec![],
         Default::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs[0] = fixture();
     let tab = &mut app.tabs[0];

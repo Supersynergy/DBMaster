@@ -4,8 +4,8 @@
 //! as typed, and `options` reads it, either decimal mark accepted.
 
 use eframe::egui;
-use octa::data::compare::CompareOptions;
-use octa::i18n::t;
+use dbmaster::data::compare::CompareOptions;
+use dbmaster::i18n::t;
 
 /// What the user typed, kept between frames.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -24,7 +24,7 @@ impl ToleranceDraft {
     /// number, or negative means "exact" for that kind of value.
     pub fn options(&self, columns: &[String]) -> CompareOptions {
         let num =
-            |s: &str| octa::data::num_parse::parse_number_relaxed(s.trim()).filter(|v| *v >= 0.0);
+            |s: &str| dbmaster::data::num_parse::parse_number_relaxed(s.trim()).filter(|v| *v >= 0.0);
         CompareOptions {
             number_abs: num(&self.abs),
             number_pct: num(&self.pct),
@@ -50,17 +50,17 @@ pub fn tolerance_controls(
     let header = egui::CollapsingHeader::new(t("cmptol.title"))
         .id_salt(id)
         .show(ui, |ui| {
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 ui.label(t("cmptol.numbers"))
                     .on_hover_text(t("cmptol.numbers_hint"));
-                octa::ui::control_row::control_text_edit(
+                dbmaster::ui::control_row::control_text_edit(
                     ui,
                     70.0,
                     egui::TextEdit::singleline(&mut draft.abs).hint_text("0.01"),
                 )
                 .on_hover_text(t("cmptol.abs_hint"));
                 ui.label(t("cmptol.or"));
-                octa::ui::control_row::control_text_edit(
+                dbmaster::ui::control_row::control_text_edit(
                     ui,
                     50.0,
                     egui::TextEdit::singleline(&mut draft.pct).hint_text("1"),
@@ -70,7 +70,7 @@ pub fn tolerance_controls(
                 ui.add_space(12.0);
                 ui.label(t("cmptol.times"))
                     .on_hover_text(t("cmptol.times_hint"));
-                octa::ui::control_row::control_text_edit(
+                dbmaster::ui::control_row::control_text_edit(
                     ui,
                     60.0,
                     egui::TextEdit::singleline(&mut draft.secs).hint_text("60"),
@@ -78,7 +78,7 @@ pub fn tolerance_controls(
                 .on_hover_text(t("cmptol.secs_hint"));
                 ui.label(t("cmptol.seconds"));
             });
-            octa::ui::control_row::control_row(ui, |ui| {
+            dbmaster::ui::control_row::control_row(ui, |ui| {
                 ui.checkbox(&mut draft.ignore_case, t("cmptol.ignore_case"))
                     .on_hover_text(t("cmptol.ignore_case_hint"));
                 ui.checkbox(&mut draft.ignore_spaces, t("cmptol.ignore_spaces"))

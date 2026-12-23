@@ -22,8 +22,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use octa::data::DataTable;
-use octa::ui::toolbar::FullScanKind;
+use dbmaster::data::DataTable;
+use dbmaster::ui::toolbar::FullScanKind;
 
 use crate::app::state::{OctaApp, TabState};
 
@@ -55,7 +55,7 @@ pub(crate) struct FullScanJob {
 /// one shape every engine can express exactly, so anything else is refused
 /// rather than answered with a count for a different question.
 fn server_can_answer(tab: &TabState) -> bool {
-    matches!(tab.search_mode, octa::data::SearchMode::Plain) && !tab.search_whole_word
+    matches!(tab.search_mode, dbmaster::data::SearchMode::Plain) && !tab.search_whole_word
 }
 
 /// The columns a search covers: the whole table, or the one the scope
@@ -86,7 +86,7 @@ pub(crate) fn full_scan_kind(tab: &TabState) -> FullScanKind {
         .source_path
         .as_ref()
         .map(std::path::PathBuf::from)
-        .is_some_and(|p| octa::formats::large::ScanKind::for_path(&p).is_some());
+        .is_some_and(|p| dbmaster::formats::large::ScanKind::for_path(&p).is_some());
     if scannable {
         FullScanKind::ScanFile
     } else {
@@ -130,7 +130,7 @@ impl OctaApp {
         if filter.is_empty() {
             return;
         }
-        let cap = octa::formats::initial_load_rows();
+        let cap = dbmaster::formats::initial_load_rows();
         let slot: Arc<Mutex<Option<Result<FullScanDone, String>>>> = Arc::new(Mutex::new(None));
         self.full_scan_job = Some(FullScanJob {
             needle,
@@ -139,7 +139,7 @@ impl OctaApp {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let outcome = (|| -> Result<FullScanDone, String> {
-                let handle = octa::formats::large::open(&path).map_err(|e| format!("{e:#}"))?;
+                let handle = dbmaster::formats::large::open(&path).map_err(|e| format!("{e:#}"))?;
                 let total = handle.row_count();
                 let matches = handle
                     .filtered_count(Some(&filter))
@@ -181,7 +181,7 @@ impl OctaApp {
             .cloned()
         else {
             self.status_message = Some((
-                octa::i18n::t("sql.server_conn_gone"),
+                dbmaster::i18n::t("sql.server_conn_gone"),
                 std::time::Instant::now(),
             ));
             return;
@@ -207,7 +207,7 @@ impl OctaApp {
                 conn.engine.quote_ident(&origin.table)
             ),
         };
-        let cap = octa::formats::initial_load_rows();
+        let cap = dbmaster::formats::initial_load_rows();
         let slot: Arc<Mutex<Option<Result<FullScanDone, String>>>> = Arc::new(Mutex::new(None));
         self.full_scan_job = Some(FullScanJob {
             needle,
@@ -218,9 +218,9 @@ impl OctaApp {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let outcome = (|| -> Result<FullScanDone, String> {
-                let secret = octa::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
+                let secret = dbmaster::ui::settings::db_secrets::get_db_secret(&conn.id, &settings);
                 let ssh_secret =
-                    octa::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
+                    dbmaster::ui::settings::db_secrets::get_ssh_secret(&conn.id, &settings);
                 let (shared, _) = cache
                     .get_or_connect(&conn, secret.as_deref(), ssh_secret.as_deref())
                     .map_err(|e| format!("{e:#}"))?;
@@ -248,7 +248,7 @@ impl OctaApp {
                 let table = if matches == 0 {
                     None
                 } else {
-                    let sql = octa::db::paged_sql(
+                    let sql = dbmaster::db::paged_sql(
                         conn.engine,
                         &format!("SELECT * FROM {qualified} WHERE {predicate}"),
                         cap.min(matches),
@@ -279,16 +279,16 @@ impl OctaApp {
         if self.tabs[self.active_tab].table.source_path.is_none() {
             return;
         }
-        self.load_cap_to_restore = Some(octa::formats::initial_load_rows());
-        octa::formats::set_initial_load_rows(usize::MAX);
+        self.load_cap_to_restore = Some(dbmaster::formats::initial_load_rows());
+        dbmaster::formats::set_initial_load_rows(usize::MAX);
         self.status_message = Some((
-            octa::i18n::t("search.scan_loading_all"),
+            dbmaster::i18n::t("search.scan_loading_all"),
             std::time::Instant::now(),
         ));
         self.reload_active_file();
         // A file under the background-load threshold is already read by the
         // time `load_file` returns, so there is no pending load to wait for.
-        if self.pending_load.is_none() {
+        if self.pending_loads.is_empty() {
             self.restore_load_cap();
         }
     }
@@ -297,7 +297,7 @@ impl OctaApp {
     /// one-file decision, not a session-wide one.
     pub(crate) fn restore_load_cap(&mut self) {
         if let Some(cap) = self.load_cap_to_restore.take() {
-            octa::formats::set_initial_load_rows(cap);
+            dbmaster::formats::set_initial_load_rows(cap);
         }
     }
 
@@ -316,19 +316,19 @@ impl OctaApp {
             Ok(done) => done,
             Err(e) => {
                 self.status_message = Some((
-                    format!("{}: {e}", octa::i18n::t("search.scan_failed")),
+                    format!("{}: {e}", dbmaster::i18n::t("search.scan_failed")),
                     std::time::Instant::now(),
                 ));
                 return;
             }
         };
         self.status_message = Some((
-            octa::i18n::t("search.scan_result")
+            dbmaster::i18n::t("search.scan_result")
                 .replace(
                     "{matches}",
-                    &octa::ui::status_bar::format_number(done.matches),
+                    &dbmaster::ui::status_bar::format_number(done.matches),
                 )
-                .replace("{total}", &octa::ui::status_bar::format_number(done.total))
+                .replace("{total}", &dbmaster::ui::status_bar::format_number(done.total))
                 .replace("{needle}", &needle),
             std::time::Instant::now(),
         ));
@@ -339,7 +339,7 @@ impl OctaApp {
             table.total_rows = (table.row_count() < done.matches).then_some(done.matches);
             let mut new_tab = TabState::new(self.settings.default_search_mode);
             new_tab.custom_tab_label =
-                Some(octa::i18n::t("search.scan_tab_label").replace("{needle}", &needle));
+                Some(dbmaster::i18n::t("search.scan_tab_label").replace("{needle}", &needle));
             new_tab.table = table;
             new_tab.filter_dirty = true;
             self.push_result_tab(new_tab);

@@ -1,4 +1,4 @@
-//! `octa --fuzzy-join FILE --fuzzy-join-file FILE --fuzzy-on LEFT=RIGHT`
+//! `dbmaster --fuzzy-join FILE --fuzzy-join-file FILE --fuzzy-on LEFT=RIGHT`
 //!
 //! Joins tables on similarity rather than equality, for the case where two
 //! systems name the same thing differently: `Mueller GmbH` against
@@ -6,16 +6,16 @@
 //! (rows compared, matched, ambiguous, capped) goes to stderr so a pipe stays
 //! parseable.
 //!
-//! The engine is `octa::data::fuzzy_join`, shared with the GUI dialog and the
+//! The engine is `dbmaster::data::fuzzy_join`, shared with the GUI dialog and the
 //! `fuzzy_join` MCP tool.
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use octa::data::DataTable;
-use octa::data::fuzzy_duplicates::{NormalizeOpts, SimilarityMethod};
-use octa::data::fuzzy_join::{FuzzyJoinStep, fuzzy_join};
-use octa::data::join::JoinType;
+use dbmaster::data::DataTable;
+use dbmaster::data::fuzzy_duplicates::{NormalizeOpts, SimilarityMethod};
+use dbmaster::data::fuzzy_join::{FuzzyJoinStep, fuzzy_join};
+use dbmaster::data::join::JoinType;
 
 use super::OutputFormat;
 use super::output::write_table;

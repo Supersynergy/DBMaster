@@ -1,4 +1,4 @@
-# `octa --diff`
+# `dbmaster --diff`
 
 Compare two files and print what differs. Where
 [`--compare-schemas`](compare-schemas.md) diffs the column *metadata*,
@@ -9,7 +9,7 @@ cell-level change detection.
 ## Synopsis
 
 ```bash
-octa --diff FILE_A FILE_B [--diff-mode MODE] [--diff-on COLS] [-f FORMAT]
+dbmaster --diff FILE_A FILE_B [--diff-mode MODE] [--diff-on COLS] [-f FORMAT]
 ```
 
 | Flag                    | Required        | Meaning                                                              |
@@ -50,10 +50,10 @@ cells moved.
 ### `join` - key-matched added/removed/changed
 
 Rows are matched by the key column(s) you name with `--diff-on`
-(matched by **name**, so column order is irrelevant). Output keeps file A's
-column order and places values from B under their matching headers. If B
-has no column named in A, that field is blank. Ordered mode still uses
-positions. Keys present on only one side are tagged `only_in_a` / `only_in_b`; matched keys whose
+(matched by **name**, so column order is irrelevant). The output keeps file
+A's column order and prints B's values under the headings of the same name;
+a column B lacks is empty on B's rows. Keys present on
+only one side are tagged `only_in_a` / `only_in_b`; matched keys whose
 non-key cells differ are tagged `changed`, again with a
 `changed_columns` field. This is the database-style diff: "which `id`s
 were added, removed, or edited".
@@ -74,7 +74,7 @@ Unchanged rows are **not** printed. A one-line summary (per-mode counts)
 is written to **standard error**, so it does not pollute the parseable
 table on standard output.
 
-## Review the diff in DBviewy
+## Review the diff in DBMaster
 
 In the **Ordered** and **Join** comparison views, the column headers stay
 visible as you scroll. You can resize columns and hover over a shortened
@@ -87,7 +87,7 @@ only the rows on screen.
 ### What changed between two snapshots
 
 ```bash
-$ octa --diff users_v1.csv users_v2.csv
+$ dbmaster --diff users_v1.csv users_v2.csv
 status     id  name
 only_in_a  1   alice
 only_in_b  4   dave
@@ -99,7 +99,7 @@ shared 2 row(s) - only in A: 1 - only in B: 1
 ### Which cells changed, row for row
 
 ```bash
-$ octa --diff users_v1.csv users_v2.csv --diff-mode ordered
+$ dbmaster --diff users_v1.csv users_v2.csv --diff-mode ordered
 status   id  name   changed_columns
 changed  2   bobby  name
 mode ordered - unchanged: 1 - changed: 1 - only in A: 0 - only in B: 0
@@ -108,7 +108,7 @@ mode ordered - unchanged: 1 - changed: 1 - only in A: 0 - only in B: 0
 ### Added / removed / edited by key
 
 ```bash
-$ octa --diff users_v1.csv users_v2.csv --diff-mode join --diff-on id
+$ dbmaster --diff users_v1.csv users_v2.csv --diff-mode join --diff-on id
 status     id  name   changed_columns
 changed    2   bobby  name
 only_in_a  1   alice
@@ -119,7 +119,7 @@ mode join - unchanged: 1 - changed: 1 - only in A: 1 - only in B: 1
 ### Just the JSON, for piping to `jq`
 
 ```bash
-octa --diff a.parquet b.parquet -f json \
+dbmaster --diff a.parquet b.parquet -f json \
   | jq '[.[] | select(.status == "only_in_b")]'
 ```
 
@@ -146,7 +146,7 @@ With any of these set, the summary line on stderr ends with
 passed.
 
 ```bash
-octa --diff l.csv r.csv --diff-mode join --diff-on id --diff-tolerance 0.01
+dbmaster --diff l.csv r.csv --diff-mode join --diff-on id --diff-tolerance 0.01
 ```
 
 ## Exit codes
@@ -161,7 +161,7 @@ limits that on purpose, and a warning on stderr then says how many rows were rea
 
 ## See also
 
-- [`octa --compare-schemas`](compare-schemas.md): diff the column
+- [`dbmaster --compare-schemas`](compare-schemas.md): diff the column
   metadata instead of the rows.
 - [MCP `diff_tables`](../mcp/tools/diff_tables.md): the same feature
   over MCP.
@@ -171,7 +171,7 @@ limits that on purpose, and a warning on stderr then says how many rows were rea
 ## Comparing against a live database table
 
 ```bash
-octa --diff orders.csv \
+dbmaster --diff orders.csv \
      --diff-db warehouse --diff-db-table public.orders \
      --diff-mode join --diff-on id
 ```

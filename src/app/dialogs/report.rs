@@ -5,14 +5,14 @@
 //! with a polled result slot, modelled on `schema_drift.rs`: a full pass over
 //! a wide table takes seconds and must not sit on the UI thread.
 //!
-//! The engine (`octa::data::report`) is the same one the CLI `--report` flag
+//! The engine (`dbmaster::data::report`) is the same one the CLI `--report` flag
 //! and the `create_report` tool use, so all three produce the same document.
 
 use eframe::egui;
 use egui::RichText;
 
-use octa::data::report::{ReportOptions, ReportSection, build_report};
-use octa::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
+use dbmaster::data::report::{ReportOptions, ReportSection, build_report};
+use dbmaster::ui::settings::{DialogSize, dialog_header, remember_dialog_rect, size_dialog_window};
 
 use crate::app::state::{OctaApp, ReportState};
 
@@ -62,7 +62,7 @@ pub(crate) fn render_report_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         if dialog_header(
             ui,
             "report_header",
-            RichText::new(octa::i18n::t("report.title")),
+            RichText::new(dbmaster::i18n::t("report.title")),
             &mut size,
         ) {
             close = true;
@@ -75,38 +75,38 @@ pub(crate) fn render_report_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::Panel::bottom("report_footer")
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(0, 8)))
             .show(ui, |ui| {
-                octa::ui::control_row::control_line(ui, |ui| {
+                dbmaster::ui::control_row::control_line(ui, |ui| {
                     if running {
                         ui.spinner();
-                        ui.label(octa::i18n::t("report.running"));
-                        if ui.button(octa::i18n::t("report.cancel")).clicked() {
+                        ui.label(dbmaster::i18n::t("report.running"));
+                        if ui.button(dbmaster::i18n::t("report.cancel")).clicked() {
                             st.cancel.store(true, Ordering::Relaxed);
                         }
                     } else if st.done_path.is_some() {
                         if ui
-                            .button(octa::i18n::t("report.open"))
-                            .on_hover_text(octa::i18n::t("report.open_hint"))
+                            .button(dbmaster::i18n::t("report.open"))
+                            .on_hover_text(dbmaster::i18n::t("report.open_hint"))
                             .clicked()
                         {
                             open_now = true;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(octa::i18n::t("report.cancel")).clicked() {
+                            if ui.button(dbmaster::i18n::t("report.cancel")).clicked() {
                                 close = true;
                             }
                         });
                     } else {
                         let ready = !st.destination.trim().is_empty() && !st.sections.is_empty();
                         if ui
-                            .add_enabled(ready, egui::Button::new(octa::i18n::t("report.create")))
-                            .on_hover_text(octa::i18n::t("report.create_hint"))
-                            .on_disabled_hover_text(octa::i18n::t("report.destination_hint"))
+                            .add_enabled(ready, egui::Button::new(dbmaster::i18n::t("report.create")))
+                            .on_hover_text(dbmaster::i18n::t("report.create_hint"))
+                            .on_disabled_hover_text(dbmaster::i18n::t("report.destination_hint"))
                             .clicked()
                         {
                             create = true;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(octa::i18n::t("report.cancel")).clicked() {
+                            if ui.button(dbmaster::i18n::t("report.cancel")).clicked() {
                                 close = true;
                             }
                         });
@@ -117,17 +117,17 @@ pub(crate) fn render_report_dialog(app: &mut OctaApp, ctx: &egui::Context) {
         egui::CentralPanel::default().show(ui, |ui| {
             if let Some(done) = &st.done_path {
                 ui.label(
-                    octa::i18n::t("report.done").replace("{path}", &done.display().to_string()),
+                    dbmaster::i18n::t("report.done").replace("{path}", &done.display().to_string()),
                 );
                 ui.separator();
             }
-            ui.label(RichText::new(octa::i18n::t("report.sections")).strong());
+            ui.label(RichText::new(dbmaster::i18n::t("report.sections")).strong());
             for section in ReportSection::ALL {
                 let (label, hint) = section_keys(*section);
                 let mut on = st.sections.contains(section);
                 if ui
-                    .checkbox(&mut on, octa::i18n::t(label))
-                    .on_hover_text(octa::i18n::t(hint))
+                    .checkbox(&mut on, dbmaster::i18n::t(label))
+                    .on_hover_text(dbmaster::i18n::t(hint))
                     .changed()
                 {
                     if on {
@@ -145,25 +145,25 @@ pub(crate) fn render_report_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             }
 
             ui.add_space(8.0);
-            ui.checkbox(&mut st.sample_enabled, octa::i18n::t("report.sample"))
-                .on_hover_text(octa::i18n::t("report.sample_hint"));
+            ui.checkbox(&mut st.sample_enabled, dbmaster::i18n::t("report.sample"))
+                .on_hover_text(dbmaster::i18n::t("report.sample_hint"));
             if st.sample_enabled {
-                octa::ui::control_row::control_line(ui, |ui| {
-                    ui.label(octa::i18n::t("report.sample_rows"));
+                dbmaster::ui::control_row::control_line(ui, |ui| {
+                    ui.label(dbmaster::i18n::t("report.sample_rows"));
                     ui.add(
                         egui::TextEdit::singleline(&mut st.sample_rows_text).desired_width(90.0),
                     )
-                    .on_hover_text(octa::i18n::t("report.sample_hint"));
+                    .on_hover_text(dbmaster::i18n::t("report.sample_hint"));
                 });
             }
 
             ui.add_space(8.0);
-            octa::ui::control_row::control_line(ui, |ui| {
-                ui.label(octa::i18n::t("report.destination"))
-                    .on_hover_text(octa::i18n::t("report.destination_hint"));
+            dbmaster::ui::control_row::control_line(ui, |ui| {
+                ui.label(dbmaster::i18n::t("report.destination"))
+                    .on_hover_text(dbmaster::i18n::t("report.destination_hint"));
                 if ui
-                    .button(octa::i18n::t("report.browse"))
-                    .on_hover_text(octa::i18n::t("report.destination_hint"))
+                    .button(dbmaster::i18n::t("report.browse"))
+                    .on_hover_text(dbmaster::i18n::t("report.destination_hint"))
                     .clicked()
                 {
                     pick_file = true;
@@ -172,7 +172,7 @@ pub(crate) fn render_report_dialog(app: &mut OctaApp, ctx: &egui::Context) {
             ui.add(
                 egui::TextEdit::singleline(&mut st.destination)
                     .desired_width(f32::INFINITY)
-                    .hint_text(octa::i18n::t("report.destination_hint")),
+                    .hint_text(dbmaster::i18n::t("report.destination_hint")),
             );
         });
     });
@@ -301,7 +301,7 @@ impl OctaApp {
                     st.done_path = Some(path.clone());
                 }
                 self.status_message = Some((
-                    octa::i18n::t("report.done").replace("{path}", &path.display().to_string()),
+                    dbmaster::i18n::t("report.done").replace("{path}", &path.display().to_string()),
                     std::time::Instant::now(),
                 ));
             }
@@ -309,7 +309,7 @@ impl OctaApp {
                 // Keep the dialog open: the destination or the section choice
                 // is usually what needs changing.
                 self.status_message = Some((
-                    octa::i18n::t("report.failed").replace("{error}", &reason),
+                    dbmaster::i18n::t("report.failed").replace("{error}", &reason),
                     std::time::Instant::now(),
                 ));
             }
@@ -325,6 +325,6 @@ impl OctaApp {
             Ok(abs) => format!("file://{}", abs.display()),
             Err(_) => format!("file://{}", path.display()),
         };
-        octa::auth::oauth_browser::open_url_in_browser(&url);
+        dbmaster::auth::oauth_browser::open_url_in_browser(&url);
     }
 }

@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use octa::data::{CellValue, ColumnInfo, DataTable};
-use octa::sql::TableOrigin;
+use dbmaster::data::{CellValue, ColumnInfo, DataTable};
+use dbmaster::sql::TableOrigin;
 
 use crate::app::refresh::{ReloadSlot, ReloadTarget};
 use crate::app::sql_panel::{ServerQueryDone, SqlServerJob};
@@ -28,12 +28,12 @@ fn table(names: &[&str]) -> DataTable {
 fn app_with_tabs(names: &[&str]) -> OctaApp {
     let mut app = OctaApp::new(
         vec![],
-        octa::ui::settings::AppSettings::default(),
-        octa::ui::settings::IconVariant::Rose,
+        dbmaster::ui::settings::AppSettings::default(),
+        dbmaster::ui::settings::IconVariant::Rose,
     );
     app.tabs.clear();
     for name in names {
-        let mut tab = TabState::new(octa::data::SearchMode::default());
+        let mut tab = TabState::new(dbmaster::data::SearchMode::default());
         tab.table = table(&[name]);
         app.tabs.push(tab);
     }
@@ -255,7 +255,7 @@ fn the_message_only_comes_when_the_editor_itself_was_closed() {
     app.drain_sql_server_job();
     assert_eq!(
         app.status_message.as_ref().map(|(m, _)| m.as_str()),
-        Some(octa::i18n::t("sql.server_editor_gone").as_str())
+        Some(dbmaster::i18n::t("sql.server_editor_gone").as_str())
     );
 }
 
@@ -299,7 +299,7 @@ fn a_next_tab_using_its_own_editors_keeps_them_and_a_new_tab_takes_the_closed_on
 fn a_next_tab_that_cannot_show_the_panel_does_not_take_the_editors() {
     let mut app = app_with_tabs(&["a", "b"]);
     with_editor(&mut app.tabs[0], "q");
-    app.tabs[1].view_mode = octa::data::ViewMode::Raw;
+    app.tabs[1].view_mode = dbmaster::data::ViewMode::Raw;
 
     app.close_tab(0);
 
@@ -360,7 +360,7 @@ fn a_tab_of_nothing_but_editors_closes_when_no_other_tab_can_take_them() {
     let mut app = app_with_tabs(&["a"]);
     with_editor(&mut app.tabs[0], "a's own");
     app.tabs
-        .insert(0, TabState::new(octa::data::SearchMode::default()));
+        .insert(0, TabState::new(dbmaster::data::SearchMode::default()));
     with_editor(&mut app.tabs[0], "q");
     app.close_tab(0);
     assert_eq!(app.tabs.len(), 1);
@@ -429,7 +429,7 @@ fn a_blank_tab_taking_the_editors_has_no_data_but_keeps_what_was_attached() {
 
 #[test]
 fn a_tab_with_tables_added_to_its_workspace_is_not_free_to_take_editors() {
-    let mut tab = TabState::new(octa::data::SearchMode::default());
+    let mut tab = TabState::new(dbmaster::data::SearchMode::default());
     assert!(tab.sql_can_host());
     crate::app::sql_panel::ensure_workspace(&mut tab);
     let ws = tab.sql_workspace.as_mut().unwrap();
@@ -522,7 +522,7 @@ fn a_write_still_running_never_folds_over_the_tab_its_editor_moved_to() {
     assert_eq!(tab.table.rows[0][0], CellValue::String("b".into()));
     assert_eq!(
         tab.sql.error.as_deref(),
-        Some(octa::i18n::t("sql.write_table_gone").as_str())
+        Some(dbmaster::i18n::t("sql.write_table_gone").as_str())
     );
 }
 
@@ -580,10 +580,10 @@ fn a_refresh_only_spares_the_read_it_was_for() {
 fn a_result_tab_reusing_a_blank_tab_keeps_its_editors() {
     let mut app = app_with_tabs(&[]);
     app.tabs
-        .push(TabState::new(octa::data::SearchMode::default()));
+        .push(TabState::new(dbmaster::data::SearchMode::default()));
     let id = with_editor(&mut app.tabs[0], "q");
 
-    let mut result = TabState::new(octa::data::SearchMode::default());
+    let mut result = TabState::new(dbmaster::data::SearchMode::default());
     result.table = table(&["rows"]);
     app.push_result_tab(result);
 
@@ -620,7 +620,7 @@ fn a_database_refresh_replaces_only_the_rows() {
     });
 
     assert_eq!(app.take_reload_slot(&source), ReloadSlot::Replaced);
-    let mut read = TabState::new(octa::data::SearchMode::default());
+    let mut read = TabState::new(dbmaster::data::SearchMode::default());
     read.table = table(&["fresh", "rows"]);
     read.custom_tab_label = Some("public.t".into());
     read.sql_target = Some("conn".into());
@@ -643,10 +643,10 @@ fn a_database_refresh_replaces_only_the_rows() {
 fn a_database_tab_on_a_blank_tab_keeps_its_own_connection_when_nothing_was_typed() {
     let mut app = app_with_tabs(&[]);
     app.tabs
-        .push(TabState::new(octa::data::SearchMode::default()));
+        .push(TabState::new(dbmaster::data::SearchMode::default()));
     app.tabs[0].sql_panel_open = true;
 
-    let mut result = TabState::new(octa::data::SearchMode::default());
+    let mut result = TabState::new(dbmaster::data::SearchMode::default());
     result.table = table(&["rows"]);
     result.sql_target = Some("conn".into());
     app.push_result_tab(result);
@@ -660,7 +660,7 @@ fn a_database_tab_on_a_blank_tab_keeps_its_own_connection_when_nothing_was_typed
 fn a_file_opening_into_a_tab_keeps_the_text_of_a_hidden_panel() {
     let mut app = app_with_tabs(&[]);
     app.tabs
-        .push(TabState::new(octa::data::SearchMode::default()));
+        .push(TabState::new(dbmaster::data::SearchMode::default()));
     with_editor(&mut app.tabs[0], "q");
     app.tabs[0].sql_panel_open = false;
     app.apply_loaded_table(std::path::PathBuf::from("/data/a.csv"), table(&["rows"]));
@@ -674,7 +674,7 @@ fn a_file_opening_into_a_tab_keeps_the_text_of_a_hidden_panel() {
 fn a_view_without_room_for_the_panel_hides_it_rather_than_closing_it() {
     let mut app = app_with_tabs(&[]);
     app.tabs
-        .push(TabState::new(octa::data::SearchMode::default()));
+        .push(TabState::new(dbmaster::data::SearchMode::default()));
     let id = with_editor(&mut app.tabs[0], "q");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.json");
@@ -682,11 +682,11 @@ fn a_view_without_room_for_the_panel_hides_it_rather_than_closing_it() {
     let mut json = table(&["rows"]);
     json.format_name = Some("JSON".into());
     app.apply_loaded_table(path, json);
-    assert_eq!(app.tabs[0].view_mode, octa::data::ViewMode::JsonTree);
+    assert_eq!(app.tabs[0].view_mode, dbmaster::data::ViewMode::JsonTree);
     assert!(app.tabs[0].sql_panel_open);
 
     app.tabs
-        .push(TabState::new(octa::data::SearchMode::default()));
+        .push(TabState::new(dbmaster::data::SearchMode::default()));
     app.close_tab(0);
     assert_eq!(app.tabs[0].sql.id, id);
 }

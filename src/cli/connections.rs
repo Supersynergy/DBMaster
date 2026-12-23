@@ -20,10 +20,11 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, anyhow, bail};
 
-use octa::cloud::{CloudConnection, CloudKind, CloudSecret};
-use octa::db::tls::{self, DbTls, TlsMode};
-use octa::db::{DbAuth, DbConnection, DbEngine};
-use octa::ui::settings::AppSettings;
+use dbmaster::cloud::{CloudConnection, CloudKind, CloudSecret};
+use dbmaster::db::tls::{self, DbTls, TlsMode};
+use dbmaster::db::{DbAuth, DbAuthKind, DbConnection, DbEngine};
+use dbmaster::ui::settings::AppSettings;
+use dbmaster::ui::settings::named::{Named, SavedEntry, describe_ambiguous, find_named};
 
 /// Parse `key=value,key=value` into a map, lowercasing keys and trimming both
 /// sides. Values may not contain a comma; nothing Octa stores does (endpoints,
@@ -54,7 +55,7 @@ pub fn parse_spec(spec: &str) -> Result<BTreeMap<String, String>> {
 }
 
 /// Read a `true`/`false`-ish value, defaulting when the key is absent.
-fn flag(spec: &BTreeMap<String, String>, key: &str, default: bool) -> Result<bool> {
+pub(super) fn flag(spec: &BTreeMap<String, String>, key: &str, default: bool) -> Result<bool> {
     match spec.get(key) {
         None => Ok(default),
         Some(v) => match v.trim().to_ascii_lowercase().as_str() {
@@ -65,17 +66,17 @@ fn flag(spec: &BTreeMap<String, String>, key: &str, default: bool) -> Result<boo
     }
 }
 
-fn opt(spec: &BTreeMap<String, String>, key: &str) -> Option<String> {
+pub(super) fn opt(spec: &BTreeMap<String, String>, key: &str) -> Option<String> {
     spec.get(key).filter(|v| !v.is_empty()).cloned()
 }
 
-fn required(spec: &BTreeMap<String, String>, key: &str) -> Result<String> {
+pub(super) fn required(spec: &BTreeMap<String, String>, key: &str) -> Result<String> {
     opt(spec, key).ok_or_else(|| anyhow!("`{key}=` is required"))
 }
 
 /// Reject keys this version does not know, so a typo (`buckett=`) fails loudly
 /// instead of creating a connection that silently points nowhere.
-fn reject_unknown(spec: &BTreeMap<String, String>, known: &[&str]) -> Result<()> {
+pub(super) fn reject_unknown(spec: &BTreeMap<String, String>, known: &[&str]) -> Result<()> {
     let unknown: Vec<&str> = spec
         .keys()
         .map(String::as_str)
@@ -99,6 +100,7 @@ fn cloud_kind(name: &str) -> Option<CloudKind> {
         "gcs" | "gs" | "google" => Some(CloudKind::Gcs),
         "sftp" => Some(CloudKind::Sftp),
         "webdav" | "dav" | "davs" | "nextcloud" => Some(CloudKind::WebDav),
+        "hf" | "huggingface" | "hugging-face" => Some(CloudKind::HuggingFace),
         _ => None,
     }
 }
@@ -111,6 +113,16 @@ fn db_engine(name: &str) -> Option<DbEngine> {
         "mssql" | "sqlserver" => Some(DbEngine::Mssql),
         "oracle" => Some(DbEngine::Oracle),
         "redshift" => Some(DbEngine::Redshift),
+        "cockroachdb" | "cockroach" | "crdb" => Some(DbEngine::CockroachDb),
+        "yugabytedb" | "yugabyte" | "yb" => Some(DbEngine::YugabyteDb),
+        "hana" | "saphana" | "sap-hana" => Some(DbEngine::Hana),
+        "mongodb" | "mongo" => Some(DbEngine::MongoDb),
+        "cassandra" | "scylladb" | "scylla" => Some(DbEngine::Cassandra),
+        "elasticsearch" | "elastic" | "es" => Some(DbEngine::Elasticsearch),
+        "opensearch" => Some(DbEngine::OpenSearch),
+        "dynamodb" | "dynamo" => Some(DbEngine::DynamoDb),
+        "cosmosdb" | "cosmos" => Some(DbEngine::CosmosDb),
+        "firestore" => Some(DbEngine::Firestore),
         "clickhouse" => Some(DbEngine::ClickHouse),
         "exasol" => Some(DbEngine::Exasol),
         "trino" => Some(DbEngine::Trino),
@@ -146,6 +158,8 @@ const CLOUD_KEYS: &[&str] = &[
     "key",
     "accept_new_host_key",
     "parallel",
+    "dataset",
+    "revision",
 ];
 
 /// A DuckDB or SQLite file has a path and the write switch, nothing else:
@@ -164,6 +178,9 @@ const DB_KEYS: &[&str] = &[
     "sslmode",
     "sslrootcert",
     "hostaddr",
+    "srv",
+    "authsource",
+    "billing_project",
 ];
 
 /// Turn the value of `--secret-env`'s variable into a [`CloudSecret`].
@@ -216,8 +233,22 @@ pub fn parse_cloud_secret(kind: CloudKind, raw: &str) -> Result<CloudSecret> {
              stored secret. Run `gcloud auth application-default login`, or add the connection \
              without --secret-env."
         ),
-        CloudKind::Sftp | CloudKind::WebDav => Ok(CloudSecret::Password(raw.to_string())),
+        // A Hugging Face access token is stored like a password.
+        CloudKind::Sftp | CloudKind::WebDav | CloudKind::HuggingFace => {
+            Ok(CloudSecret::Password(raw.to_string()))
+        }
     }
+}
+
+/// A GCS HMAC key pair from `ACCESS_ID:SECRET`.
+pub fn parse_hmac(raw: &str) -> Result<(String, String)> {
+    let (id, secret) = raw
+        .trim()
+        .split_once(':')
+        .map(|(a, b)| (a.trim(), b.trim()))
+        .filter(|(a, b)| !a.is_empty() && !b.is_empty())
+        .ok_or_else(|| anyhow!("the HMAC keys must be ACCESS_ID:SECRET"))?;
+    Ok((id.to_string(), secret.to_string()))
 }
 
 /// The secret string named by `--secret-env`, if given.
@@ -232,17 +263,50 @@ fn secret_value(secret_env: Option<&str>) -> Result<Option<String>> {
 }
 
 /// `--add-connection SPEC`. Adds or replaces by name and prints what it did.
-pub fn add(spec: String, secret_env: Option<String>) -> Result<()> {
+pub fn add(spec: String, secret_env: Option<String>, hmac_env: Option<String>) -> Result<()> {
     let spec = parse_spec(&spec)?;
     let kind = required(&spec, "kind")?;
     let name = required(&spec, "name")?;
     let secret = secret_value(secret_env.as_deref())?;
+    let hmac = match hmac_env.as_deref() {
+        None => None,
+        Some(var) => Some(parse_hmac(&std::env::var(var).with_context(|| {
+            format!("environment variable {var} is not set (named by --hmac-env)")
+        })?)?),
+    };
     let mut settings = AppSettings::load();
 
     let target = if let Some(cloud) = cloud_kind(&kind) {
         reject_unknown(&spec, CLOUD_KEYS)?;
-        add_cloud(&mut settings, cloud, &name, &spec, secret.as_deref())?
+        if hmac.is_some() && cloud != CloudKind::Gcs {
+            bail!("--hmac-env is for a GCS connection (kind=gcs)");
+        }
+        let mut note = add_cloud(&mut settings, cloud, &name, &spec, secret.as_deref())?;
+        if let Some((access_id, secret)) = &hmac {
+            let id = settings
+                .cloud_connections
+                .iter()
+                .find(|c| c.name == name)
+                .map(|c| c.id.clone())
+                .ok_or_else(|| anyhow!("the connection `{name}` was not saved"))?;
+            match dbmaster::ui::settings::cloud_secrets::set_gcs_hmac(
+                &id,
+                access_id,
+                secret,
+                &mut settings,
+            ) {
+                Ok(true) => note.push_str("\nHMAC keys stored in the OS keyring"),
+                Ok(false) => note.push_str(
+                    "\nHMAC keys stored in settings.toml as plain text (no OS keyring available)",
+                ),
+                Err(e) => bail!("storing the HMAC keys: {e}"),
+            }
+        }
+        note
     } else if let Some(engine) = db_engine(&kind) {
+        if hmac.is_some() {
+            bail!("--hmac-env is for a GCS connection (kind=gcs)");
+        }
         reject_unknown(
             &spec,
             if engine.is_file() {
@@ -254,9 +318,10 @@ pub fn add(spec: String, secret_env: Option<String>) -> Result<()> {
         add_db(&mut settings, engine, &name, &spec, secret.as_deref())?
     } else {
         bail!(
-            "unknown kind `{kind}`. Cloud: s3, azure, gcs, sftp, webdav. Database: postgres, mysql, mssql, \
-             oracle, redshift, clickhouse, exasol, trino, athena, snowflake, \
-             databricks, bigquery, duckdb, sqlite."
+            "unknown kind `{kind}`. Cloud: s3, azure, gcs, sftp, webdav, hf. Database: postgres, mysql, mssql, \
+             oracle, redshift, cockroachdb, yugabytedb, hana, mongodb, cassandra, elasticsearch, \
+             opensearch, dynamodb, cosmosdb, firestore, clickhouse, exasol, trino, athena, \
+             snowflake, databricks, bigquery, duckdb, sqlite."
         );
     };
 
@@ -295,18 +360,29 @@ fn add_cloud(
             };
             username = Some(required(spec, "user")?);
             ssh_auth = Some(match opt(spec, "auth").as_deref() {
-                None | Some("agent") => octa::ssh::SshAuth::Agent,
-                Some("password") => octa::ssh::SshAuth::Password,
-                Some("key") => octa::ssh::SshAuth::PrivateKey {
+                None | Some("agent") => dbmaster::ssh::SshAuth::Agent,
+                Some("password") => dbmaster::ssh::SshAuth::Password,
+                Some("key") => dbmaster::ssh::SshAuth::PrivateKey {
                     path: required(spec, "key")?,
                 },
                 Some(other) => bail!("`auth={other}` is not one of agent, password, key"),
             });
-            octa::cloud::sftp_authority(&host, port)
+            dbmaster::cloud::sftp_authority(&host, port)
+        }
+        CloudKind::HuggingFace => {
+            let raw = required(spec, "dataset")?;
+            let dataset = dbmaster::cloud::huggingface::parse_dataset(&raw)
+                .ok_or_else(|| anyhow!("`dataset={raw}` is not a dataset id like owner/name"))?;
+            if flag(spec, "allow_writes", false)? {
+                bail!("Hugging Face datasets are read-only in DBMaster; drop `allow_writes`");
+            }
+            let (repo, pasted) = dbmaster::cloud::huggingface::split_dataset(&dataset);
+            let rev = opt(spec, "revision").unwrap_or(pasted);
+            dbmaster::cloud::huggingface::with_revision(&repo, Some(&rev))
         }
         CloudKind::WebDav => {
             let url = required(spec, "url")?;
-            let (_, authority, path) = octa::cloud::split_server_url(&url, allow_http)?;
+            let (_, authority, path) = dbmaster::cloud::split_server_url(&url, allow_http)?;
             prefix = (!path.is_empty()).then_some(path);
             endpoint = Some(url);
             username = opt(spec, "user");
@@ -333,10 +409,7 @@ fn add_cloud(
 
     // Replacing by name keeps the id (and therefore the keyring entry) stable,
     // so re-running a provisioning script is idempotent rather than additive.
-    let existing = settings
-        .cloud_connections
-        .iter()
-        .position(|c| c.name == name);
+    let existing = existing_by_name(&settings.cloud_connections, name, "cloud connection")?;
     // Same id scheme the Settings form uses, so a connection added here and
     // one added in the GUI are indistinguishable afterwards.
     let id = existing
@@ -387,7 +460,7 @@ fn add_cloud(
     let mut note = format!("{verb} cloud connection `{name}` (id {id})");
     if let Some(raw) = secret {
         let parsed = parse_cloud_secret(kind, raw)?;
-        match octa::ui::settings::cloud_secrets::set_cloud_secret(&id, &parsed, settings) {
+        match dbmaster::ui::settings::cloud_secrets::set_cloud_secret(&id, &parsed, settings) {
             Ok(true) => note.push_str("\nsecret stored in the OS keyring"),
             Ok(false) => note.push_str(
                 "\nsecret stored in settings.toml as plain text (no OS keyring available)",
@@ -409,7 +482,7 @@ fn add_db(
         if secret.is_some() {
             bail!("a {} file connection takes no secret", engine.label());
         }
-        let existing = settings.db_connections.iter().position(|c| c.name == name);
+        let existing = existing_by_name(&settings.db_connections, name, "database connection")?;
         let id = existing
             .map(|i| settings.db_connections[i].id.clone())
             .unwrap_or_else(DbConnection::fresh_id);
@@ -421,7 +494,7 @@ fn add_db(
             flag(spec, "allow_writes", false)?,
         );
         // Refuse a path that is not there now rather than at first use.
-        octa::db::file_db::file_path(&conn)?;
+        dbmaster::db::file_db::file_path(&conn)?;
         let verb = if existing.is_some() {
             "updated"
         } else {
@@ -440,7 +513,9 @@ fn add_db(
         None => engine.default_port(),
     };
     let tls = db_tls(engine, spec)?;
-    let existing = settings.db_connections.iter().position(|c| c.name == name);
+    let (srv, auth_database) = mongo_keys(engine, spec)?;
+    let billing_project = bigquery_keys(engine, spec)?;
+    let existing = existing_by_name(&settings.db_connections, name, "database connection")?;
     let id = existing
         .map(|i| settings.db_connections[i].id.clone())
         .unwrap_or_else(DbConnection::fresh_id);
@@ -450,14 +525,18 @@ fn add_db(
             id: id.clone(),
             name: name.to_string(),
             engine,
-            host: required(spec, "host")?,
+            host: if engine.needs_host() {
+                required(spec, "host")?
+            } else {
+                opt(spec, "host").unwrap_or_default()
+            },
             port,
             database: opt(spec, "database").unwrap_or_default(),
             username: opt(spec, "user").unwrap_or_default(),
             // Password is the only auth a spec can express: every other method
             // (AWS IAM, Azure AD, key-pair JWT, browser sign-in) needs fields and
             // interactive steps that do not belong in a one-line flag.
-            auth: DbAuth::Password,
+            auth: spec_auth(engine),
             allow_writes: flag(spec, "allow_writes", false)?,
             oauth_client_id: None,
             oauth_tenant: None,
@@ -467,11 +546,14 @@ fn add_db(
             athena_workgroup: None,
             athena_output_location: None,
             datetimeoffset_as_timestamp: false,
+            billing_project,
+            srv,
+            auth_database,
             query_timeout_secs: match opt(spec, "query_timeout") {
                 Some(v) => v.parse::<u32>().ok().filter(|n| *n >= 1).with_context(|| {
                     format!("`query_timeout={v}` is not a whole number of seconds")
                 })?,
-                None => octa::db::DEFAULT_QUERY_TIMEOUT_SECS,
+                None => dbmaster::db::DEFAULT_QUERY_TIMEOUT_SECS,
             },
             ssh: None,
             tls,
@@ -489,7 +571,7 @@ fn add_db(
 
     let mut note = format!("{verb} database connection `{name}` (id {id})");
     if let Some(raw) = secret {
-        match octa::ui::settings::db_secrets::set_db_secret(&id, raw, settings) {
+        match dbmaster::ui::settings::db_secrets::set_db_secret(&id, raw, settings) {
             Ok(true) => note.push_str("\nsecret stored in the OS keyring"),
             Ok(false) => note.push_str(
                 "\nsecret stored in settings.toml as plain text (no OS keyring available)",
@@ -511,7 +593,8 @@ fn db_tls(engine: DbEngine, spec: &BTreeMap<String, String>) -> Result<DbTls> {
     if !tls::applies_to(engine) {
         if !given.is_empty() {
             bail!(
-                "{} only applies to postgres, redshift and mysql connections",
+                "{} only applies to postgres, redshift, cockroachdb, yugabytedb, mysql, \
+                 hana, mongodb and cassandra connections",
                 given.join(", ")
             );
         }
@@ -545,28 +628,104 @@ fn db_tls(engine: DbEngine, spec: &BTreeMap<String, String>) -> Result<DbTls> {
     })
 }
 
+/// The sign-in a one-line spec can give: a password, or for the Google
+/// engines, which take none, Application Default Credentials. A BigQuery or
+/// Firestore connection saved with Password could never connect.
+fn spec_auth(engine: DbEngine) -> DbAuth {
+    let offers = engine.supported_auth();
+    if !offers.contains(&DbAuthKind::Password) && offers.contains(&DbAuthKind::GcpAdc) {
+        DbAuth::GcpAdc
+    } else {
+        DbAuth::Password
+    }
+}
+
+/// `billing_project=` (the project BigQuery runs query jobs in). BigQuery only,
+/// refused elsewhere like the MongoDB keys.
+fn bigquery_keys(engine: DbEngine, spec: &BTreeMap<String, String>) -> Result<Option<String>> {
+    if engine != DbEngine::BigQuery && spec.contains_key("billing_project") {
+        bail!("billing_project only applies to bigquery connections");
+    }
+    Ok(opt(spec, "billing_project"))
+}
+
+/// `srv=` (the Atlas `mongodb+srv` seed list) and `authsource=` (MongoDB's own
+/// name for the auth database). MongoDB only; refused elsewhere rather than
+/// saved and ignored.
+fn mongo_keys(engine: DbEngine, spec: &BTreeMap<String, String>) -> Result<(bool, Option<String>)> {
+    if engine != DbEngine::MongoDb {
+        let given: Vec<&str> = ["srv", "authsource"]
+            .into_iter()
+            .filter(|k| spec.contains_key(*k))
+            .collect();
+        if !given.is_empty() {
+            bail!("{} only applies to mongodb connections", given.join(", "));
+        }
+        return Ok((false, None));
+    }
+    Ok((flag(spec, "srv", false)?, opt(spec, "authsource")))
+}
+
+/// Index of the saved entry named `name` (ignoring case), if any. Two entries
+/// sharing the name (an old settings file) are refused, never resolved by order.
+fn existing_by_name<T: SavedEntry>(items: &[T], name: &str, what: &str) -> Result<Option<usize>> {
+    let hits: Vec<usize> = (0..items.len())
+        .filter(|&i| {
+            items[i]
+                .entry_name()
+                .trim()
+                .eq_ignore_ascii_case(name.trim())
+        })
+        .collect();
+    if hits.len() > 1 {
+        let found: Vec<&T> = hits.iter().map(|&i| &items[i]).collect();
+        bail!("{}", describe_ambiguous(what, name, &found));
+    }
+    Ok(hits.first().copied())
+}
+
+/// Ids a `--remove-connection` key selects: (cloud, database). Refuses a
+/// shared name in either list before anything is removed.
+fn removal_targets(settings: &AppSettings, key: &str) -> Result<(Option<String>, Option<String>)> {
+    fn pick<T: SavedEntry>(r: Named<'_, T>, what: &str, key: &str) -> Result<Option<String>> {
+        Ok(match r {
+            Named::Found(c) => Some(c.entry_id().to_string()),
+            Named::Missing => None,
+            Named::Ambiguous(f) => bail!("{}", describe_ambiguous(what, key, &f)),
+        })
+    }
+    let cloud = pick(
+        find_named(&settings.cloud_connections, key),
+        "cloud connection",
+        key,
+    )?;
+    let db = pick(
+        find_named(&settings.db_connections, key),
+        "database connection",
+        key,
+    )?;
+    Ok((cloud, db))
+}
+
 /// `--remove-connection NAME` (or id). Removes from both lists and drops the
 /// stored secret, so nothing is orphaned in the keyring.
 pub fn remove(name_or_id: String) -> Result<()> {
     let mut settings = AppSettings::load();
     let mut removed = Vec::new();
+    let (cloud_id, db_id) = removal_targets(&settings, &name_or_id)?;
 
-    if let Some(i) = settings
-        .cloud_connections
-        .iter()
-        .position(|c| c.name == name_or_id || c.id == name_or_id)
+    if let Some(id) = cloud_id
+        && let Some(i) = settings.cloud_connections.iter().position(|c| c.id == id)
     {
         let c = settings.cloud_connections.remove(i);
-        octa::ui::settings::cloud_secrets::delete_cloud_secret(&c.id, &mut settings);
+        dbmaster::ui::settings::cloud_secrets::delete_cloud_secret(&c.id, &mut settings);
         removed.push(format!("cloud connection `{}` (id {})", c.name, c.id));
     }
-    if let Some(i) = settings
-        .db_connections
-        .iter()
-        .position(|c| c.name == name_or_id || c.id == name_or_id)
+    if let Some(id) = db_id
+        && let Some(i) = settings.db_connections.iter().position(|c| c.id == id)
     {
         let c = settings.db_connections.remove(i);
-        octa::ui::settings::db_secrets::delete_db_secret(&c.id, &mut settings);
+        dbmaster::ui::settings::db_secrets::delete_db_secret(&c.id, &mut settings);
         removed.push(format!("database connection `{}` (id {})", c.name, c.id));
     }
     if removed.is_empty() {

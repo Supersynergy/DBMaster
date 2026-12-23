@@ -1,4 +1,4 @@
-use octa::data::value_frequency::ValueFrequencyRow;
+use dbmaster::data::value_frequency::ValueFrequencyRow;
 
 use super::*;
 
@@ -209,7 +209,7 @@ fn bins_and_overlapping_words_do_not_claim_a_cumulative_share() {
 
 #[test]
 fn frequency_table_roundtrips_to_a_typed_workbook() {
-    use octa::formats::{FormatReader, excel_reader::ExcelReader};
+    use dbmaster::formats::{FormatReader, excel_reader::ExcelReader};
     let report = make_report(&[("0007", 4), ("Tab\tline\n\"X\"", 2)], 8);
     let table = frequency_result_table(&report, false).unwrap();
     let temp = tempfile::tempdir().unwrap();
@@ -222,9 +222,9 @@ fn frequency_table_roundtrips_to_a_typed_workbook() {
         next.get(1, 0),
         Some(&CellValue::String("Tab\tline\n\"X\"".into()))
     );
-    assert_eq!(next.get(0, 1), Some(&CellValue::Float(4.0)));
-    assert_eq!(next.get(1, 2), Some(&CellValue::Float(25.0)));
-    assert_eq!(next.get(1, 3), Some(&CellValue::Float(75.0)));
+    assert_eq!(next.get(0, 1), Some(&CellValue::Int(4)));
+    assert_eq!(next.get(1, 2), Some(&CellValue::Int(25)));
+    assert_eq!(next.get(1, 3), Some(&CellValue::Int(75)));
 }
 
 fn report_frame(
@@ -258,7 +258,7 @@ fn open_report_button_is_keyboard_activatable_but_disabled_for_zero_rows() {
         assert!(two.enabled());
         two.request_focus();
     });
-    let label = format!("{} (2)", octa::i18n::t("dialog.vf_result_tab"));
+    let label = format!("{} (2)", dbmaster::i18n::t("dialog.vf_result_tab"));
     assert!(text_at(&frame, &label).is_some());
     assert!(result_scope_label(2).contains('2'));
     report_frame(
@@ -279,7 +279,7 @@ fn open_report_button_is_keyboard_activatable_but_disabled_for_zero_rows() {
 }
 
 fn report_app() -> OctaApp {
-    use octa::ui::settings::{AppSettings, IconVariant};
+    use dbmaster::ui::settings::{AppSettings, IconVariant};
     let mut app = OctaApp::new(vec![], AppSettings::default(), IconVariant::Rose);
     let tab = &mut app.tabs[0];
     tab.custom_tab_label = Some("Inventur".into());
@@ -311,7 +311,7 @@ fn activating_the_report_opens_a_separate_tab_and_keeps_the_source_intact() {
     let draw = |app: &mut OctaApp, ui: &mut egui::Ui| render_value_frequency_dialog(app, ui.ctx());
     report_frame(&ctx, Vec::new(), |ui| draw(&mut app, ui));
     let initial = report_frame(&ctx, Vec::new(), |ui| draw(&mut app, ui));
-    let label = format!("{} (2)", octa::i18n::t("dialog.vf_result_tab"));
+    let label = format!("{} (2)", dbmaster::i18n::t("dialog.vf_result_tab"));
     let (start, width) =
         text_at(&initial, &label).expect("result button visible within the dialog");
     let at = start + egui::vec2(width * 0.5, 6.0);
@@ -371,13 +371,13 @@ fn result_preserves_whether_counts_are_partial_or_from_a_server() {
     let local = frequency_result_tab(&app, 0, &snapshot).unwrap();
     assert_eq!(
         local.parse_error_banner,
-        Some(octa::i18n::t("cohort.loaded_note"))
+        Some(dbmaster::i18n::t("cohort.loaded_note"))
     );
     snapshot.server_total = Some(800);
     let remote = frequency_result_tab(&app, 0, &snapshot).unwrap();
     assert_eq!(
         remote.parse_error_banner,
-        Some(octa::i18n::t("pushdown.note_unsaved"))
+        Some(dbmaster::i18n::t("pushdown.note_unsaved"))
     );
     assert!(remote.tab_hint.as_deref().unwrap().contains("800"));
     assert!(remote.db_origin.is_none());

@@ -1,7 +1,7 @@
 use eframe::egui;
-use octa::data::{CellValue, ViewMode};
-use octa::formats::{FormatReader, excel_reader::ExcelReader};
-use octa::ui::settings::{AppSettings, IconVariant};
+use dbmaster::data::{CellValue, ViewMode};
+use dbmaster::formats::{FormatReader, excel_reader::ExcelReader};
+use dbmaster::ui::settings::{AppSettings, IconVariant};
 
 use super::{Direction, OctaApp};
 
@@ -191,7 +191,7 @@ fn edit_menu_dispatches_the_fill_without_needing_a_clipboard() {
     }
 
     let position = |items: &[(String, egui::Pos2)], key| {
-        let label = octa::i18n::t(key);
+        let label = dbmaster::i18n::t(key);
         items
             .iter()
             .find(|(name, _)| name == &label)
@@ -382,7 +382,7 @@ fn fill_right_preserves_typed_time_values_in_a_real_workbook() {
             };
             assert_eq!(serial.is_duration(), is_duration, "XLSX style at {r}:{c}");
             let exported_nanos =
-                (serial.as_f64() * octa::data::times::NANOS_PER_DAY as f64).round() as i64;
+                (serial.as_f64() * dbmaster::data::times::NANOS_PER_DAY as f64).round() as i64;
             assert_eq!(exported_nanos, nanos, "XLSX value at {r}:{c}");
             // Reopening a column that mixes clocks and durations promotes
             // both to Duration. The stored cell styles above remain distinct.

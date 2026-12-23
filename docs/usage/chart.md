@@ -31,6 +31,15 @@ kind expects a specific column shape:
 | Calendar  | Date / DateTime           | One numeric         | One coloured square per day, a band per year. See [Calendar](#calendar).              |
 | Pareto    | Categorical (or numeric)  | One numeric         | Bars sorted largest first plus the running share of the total. See [Pareto](#pareto). |
 
+### Missing values in a line
+
+A row with an X but an empty or non-numeric Y breaks its line: the line
+stops at the point before and starts again at the point after, on screen
+and in the exported SVG or PNG. A real `0` is a point like any other, so
+a gap in the data is never drawn as a dip to zero or as a straight
+segment across it. A series with a gap is drawn in its export colour (or
+the colour you chose) so both parts match.
+
 ## Heatmap
 
 A grid of coloured cells: the **X:** column makes the columns, the
